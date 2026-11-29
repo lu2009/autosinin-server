@@ -224,12 +224,22 @@ class TaskEngine(
         return when (taskKey) {
             "vip_sign" -> {
                 val q = vipSign.query(uin, qqVersion)
+                val vip = q.state?.isVip
                 if (q.ok && q.state?.status == 1) {
-                    Triple(true, false, "今日已签到 day=${q.state.currentDay}")
+                    Triple(true, false, "今日已签到 day=${q.state.currentDay} vip=$vip")
                 } else {
-                    val s = vipSign.sign(uin, qqVersion)
+                    var s = vipSign.sign(uin, qqVersion)
+                    if (s.result == 2) {
+                        ServerLog.i(TAG, "uin=$uin vip_sign 断签 result=2 day=${s.currentDay}，尝试重新开始周期")
+                        val r = vipSign.restart(uin, qqVersion)
+                        s = if (r.result == 0 || r.result == 1) {
+                            vipSign.sign(uin, qqVersion)
+                        } else {
+                            r
+                        }
+                    }
                     val ok = s.ok && (s.result == 0 || s.result == 1)
-                    Triple(ok, false, "result=${s.result} day=${s.currentDay} ${s.detail}")
+                    Triple(ok, false, "result=${s.result} day=${s.currentDay} vip=$vip ${s.detail}")
                 }
             }
             "daily_cards" -> {

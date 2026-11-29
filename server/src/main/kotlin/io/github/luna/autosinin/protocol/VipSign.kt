@@ -57,8 +57,22 @@ class VipSign(private val transport: ProtoTransport) {
         return QueryOutcome(true, raw.code, raw.msg, pkg.retcode, state, raw.detail)
     }
 
-    fun sign(uin: String, qqVersion: String = "9.3.85"): SignOutcome {
-        val raw = send(uin, WelfareSignProto.CMD_SIGN, CMD_SIGN, WelfareSignProto.signBody(), qqVersion)
+    fun sign(uin: String, qqVersion: String = "9.3.85"): SignOutcome =
+        submit(uin, qqVersion, WelfareSignProto.signBody(), "sign")
+
+    fun restart(uin: String, qqVersion: String = "9.3.85"): SignOutcome =
+        submit(uin, qqVersion, WelfareSignProto.restartBody(), "restart")
+
+    fun makeup(uin: String, qqVersion: String = "9.3.85"): SignOutcome =
+        submit(uin, qqVersion, WelfareSignProto.makeupBody(), "makeup")
+
+    private fun submit(
+        uin: String,
+        qqVersion: String,
+        business: ByteArray,
+        action: String,
+    ): SignOutcome {
+        val raw = send(uin, WelfareSignProto.CMD_SIGN, CMD_SIGN, business, qqVersion)
         if (raw.code != 0) {
             return failure(raw.code, raw.msg, -1, raw.detail)
         }
@@ -77,7 +91,7 @@ class VipSign(private val transport: ProtoTransport) {
             ?: return failure(raw.code, raw.msg, pkg.retcode, "签到回包解析失败 len=${pkg.body.size}")
         ServerLog.i(
             TAG,
-            "uin=$uin sign ok result=${sr.result} day=${sr.currentDay} card=${sr.cardNum} granted=${sr.cardGranted} missed=${sr.missedDays}",
+            "uin=$uin $action result=${sr.result} day=${sr.currentDay} card=${sr.cardNum} granted=${sr.cardGranted} missed=${sr.missedDays}",
         )
         return SignOutcome(
             ok = true,
