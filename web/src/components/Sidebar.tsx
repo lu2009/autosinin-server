@@ -6,6 +6,7 @@ import { QqAvatar } from './QqAvatar';
 
 interface SidebarProps {
   accounts: AccountDto[];
+  loading?: boolean;
   selectedUin: string | null;
   onSelect: (uin: string) => void;
   onAddAccount: () => void;
@@ -19,6 +20,7 @@ interface SidebarProps {
 
 export function Sidebar({
   accounts,
+  loading = false,
   selectedUin,
   onSelect,
   onAddAccount,
@@ -75,7 +77,8 @@ export function Sidebar({
         <div>
           <div className="text-[17px] font-semibold tracking-tight">AutoSinin</div>
           <div className="text-[11px] font-medium" style={{ color: 'var(--apple-text-tertiary)' }}>
-            {health?.day ?? '加载中'} · {accounts.length} 个账号
+            {health?.day ?? '加载中'} ·{' '}
+            {loading && accounts.length === 0 ? '加载中' : `${accounts.length} 个账号`}
           </div>
         </div>
         {onCloseMobile && (
@@ -115,7 +118,28 @@ export function Sidebar({
         托管账号
       </div>
       <div className="flex-1 space-y-1 overflow-y-auto px-2.5 pb-3">
-        {accounts.length === 0 ? (
+        {loading && accounts.length === 0 ? (
+          <div aria-hidden="true">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="flex items-center gap-3 rounded-xl px-2.5 py-2">
+                <div
+                  className="h-9 w-9 shrink-0 animate-pulse rounded-full"
+                  style={{ backgroundColor: 'var(--apple-surface-secondary)' }}
+                />
+                <div className="flex-1 space-y-1.5">
+                  <div
+                    className="h-3 animate-pulse rounded"
+                    style={{ width: `${58 + i * 9}%`, backgroundColor: 'var(--apple-surface-secondary)' }}
+                  />
+                  <div
+                    className="h-2.5 animate-pulse rounded"
+                    style={{ width: '44%', backgroundColor: 'var(--apple-surface-secondary)' }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : accounts.length === 0 ? (
           <div
             className="mx-1.5 rounded-xl px-3 py-6 text-center text-[13px]"
             style={{ color: 'var(--apple-text-tertiary)' }}

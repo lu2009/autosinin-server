@@ -4,6 +4,7 @@ import { Plus, Smartphone } from 'lucide-react';
 import { api } from './api';
 import { Sidebar } from './components/Sidebar';
 import { AccountDetail } from './components/AccountDetail';
+import { DetailSkeleton } from './components/DetailSkeleton';
 import { LoginSheet } from './components/LoginSheet';
 
 export default function App() {
@@ -32,6 +33,7 @@ export default function App() {
   });
 
   const accounts = accountsQuery.data ?? [];
+  const accountsLoading = accountsQuery.isPending;
   useEffect(() => {
     if (!selectedUin && accounts.length > 0) {
       setSelectedUin(accounts[0].uin);
@@ -40,7 +42,8 @@ export default function App() {
     }
   }, [accounts, selectedUin]);
 
-  const activeAccount = accounts.find((a) => a.uin === selectedUin) ?? null;
+  // 列表已到达但选中态还没落定时，也直接用第一个账号，避免闪一帧空状态
+  const activeAccount = accounts.find((a) => a.uin === selectedUin) ?? accounts[0] ?? null;
 
   const ledgerQuery = useQuery({
     queryKey: ['ledger', selectedUin],
@@ -151,7 +154,8 @@ export default function App() {
           await schedulerQuery.refetch();
           showToast(`每日调度已设为 ${start} – ${end}`);
         }}
-        selectedUin={selectedUin}
+        loading={accountsLoading}
+        selectedUin={selectedUin ?? activeAccount?.uin ?? null}
         onSelect={setSelectedUin}
         onAddAccount={() => {
           setLoginInitialUin('');
@@ -163,7 +167,9 @@ export default function App() {
         onCloseMobile={() => setMobileSidebarOpen(false)}
       />
 
-      {activeAccount ? (
+      {accountsLoading ? (
+        <DetailSkeleton />
+      ) : activeAccount ? (
         <AccountDetail
           account={activeAccount}
           tasks={tasksQuery.data ?? []}
