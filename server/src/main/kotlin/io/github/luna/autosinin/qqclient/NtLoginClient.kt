@@ -234,59 +234,71 @@ class NtLoginClient(private val sso: SsoClient) {
         write(v and 0xFF)
     }
 
-    private class PbReader(private val buf: ByteArray) {
+    internal class PbReader(private val buf: ByteArray) {
         private var pos = 0
 
         fun varint(field: Int): Long? {
+            pos = 0
             while (pos < buf.size) {
-                val tag = readVarint()
+                val tag = readVarint() ?: return null
                 val number = (tag ushr 3).toInt()
                 val wire = (tag and 7).toInt()
                 if (number == field && wire == 0) return readVarint()
-                skip(wire)
+                if (!skip(wire)) return null
             }
             return null
         }
 
         fun bytes(field: Int): ByteArray? {
+            pos = 0
             while (pos < buf.size) {
-                val tag = readVarint()
+                val tag = readVarint() ?: return null
                 val number = (tag ushr 3).toInt()
                 val wire = (tag and 7).toInt()
                 if (number == field && wire == 2) {
-                    val len = readVarint().toInt()
+                    val len = readVarint()?.toInt() ?: return null
+                    if (len < 0 || pos + len > buf.size) return null
                     val out = buf.copyOfRange(pos, pos + len)
                     pos += len
                     return out
                 }
-                skip(wire)
+                if (!skip(wire)) return null
             }
             return null
         }
 
-        private fun readVarint(): Long {
+        private fun readVarint(): Long? {
             var value = 0L
             var shift = 0
             while (shift < 64) {
+                if (pos >= buf.size) return null
                 val b = buf[pos++].toInt() and 0xFF
                 value = value or ((b and 0x7F).toLong() shl shift)
                 if (b and 0x80 == 0) return value
                 shift += 7
             }
-            error("varint too long")
+            return null
         }
 
-        private fun skip(wire: Int) {
+        private fun skip(wire: Int): Boolean {
             when (wire) {
-                0 -> readVarint()
-                1 -> pos += 8
+                0 -> return readVarint() != null
+                1 -> {
+                    if (pos + 8 > buf.size) return false
+                    pos += 8
+                }
                 2 -> {
-                    val len = readVarint().toInt()
+                    val len = readVarint()?.toInt() ?: return false
+                    if (len < 0 || pos + len > buf.size) return false
                     pos += len
                 }
-                5 -> pos += 4
-                else -> error("unsupported wire type $wire")
+                5 -> {
+                    if (pos + 4 > buf.size) return false
+                    pos += 4
+                }
+                else -> return false
             }
+            return true
         }
     }
 
