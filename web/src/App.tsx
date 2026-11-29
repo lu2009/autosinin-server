@@ -120,6 +120,16 @@ export default function App() {
     }
   };
 
+  const handleToggleTasks = async (uin: string, enabled: boolean) => {
+    try {
+      await api.setTasksEnabled(uin, enabled);
+      showToast(enabled ? '已开启每日任务' : '已关闭每日任务');
+      await queryClient.invalidateQueries({ queryKey: ['accounts'] });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '切换失败');
+    }
+  };
+
   const handleDelete = async (uin: string) => {
     if (!window.confirm(`确定要从控制台移除账号 ${uin} 吗？`)) return;
     try {
@@ -168,6 +178,7 @@ export default function App() {
           onRunAll={handleRunAll}
           onRunSingle={handleRunSingle}
           onReconcile={handleReconcile}
+          onToggleTasks={handleToggleTasks}
           onRelogin={(uin) => {
             setLoginInitialUin(uin);
             setLoginOpen(true);

@@ -14,6 +14,7 @@ export interface SignHealthDto {
 
 export interface AccountDto {
   uin: string;
+  tasksEnabled: boolean;
   nickname: string;
   enabled: boolean;
   qqVersion: string;
@@ -140,6 +141,15 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tasks, force }),
     }),
+  setTasksEnabled: (uin: string, enabled: boolean) =>
+    request<{ ok: boolean; uin: string; tasksEnabled: boolean }>(
+      `/api/accounts/${encodeURIComponent(uin)}/tasks-enabled`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      },
+    ),
   reconcile: (uin: string) =>
     request<TaskExecutionResult[]>(`/api/accounts/${encodeURIComponent(uin)}/reconcile`, {
       method: 'POST',

@@ -38,6 +38,7 @@ interface AccountDetailProps {
   onRunAll: (force: boolean) => void;
   onRunSingle: (taskKey: string) => void;
   onReconcile: () => void;
+  onToggleTasks: (uin: string, enabled: boolean) => void;
   onRelogin: (uin: string) => void;
   onDelete: (uin: string) => void;
   onRefreshRemote: () => void;
@@ -73,6 +74,7 @@ export function AccountDetail({
   onRunAll,
   onRunSingle,
   onReconcile,
+  onToggleTasks,
   onRelogin,
   onDelete,
   onRefreshRemote,
@@ -163,6 +165,29 @@ export function AccountDetail({
             >
               <RefreshCw className={`h-3.5 w-3.5 ${reconciling ? 'animate-spin' : ''}`} />
               0x9172 对账
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleTasks(account.uin, !account.tasksEnabled)}
+              className="flex items-center gap-2 rounded-full px-3.5 py-2 text-[13px] font-medium transition-opacity hover:opacity-80"
+              style={{
+                backgroundColor: 'var(--apple-surface)',
+                border: '0.5px solid var(--apple-border)',
+              }}
+              title={account.tasksEnabled ? '每日任务已开启，点击关闭' : '每日任务已关闭，点击开启'}
+            >
+              <span
+                className="relative inline-flex h-[18px] w-8 rounded-full transition-colors"
+                style={{
+                  backgroundColor: account.tasksEnabled ? 'var(--apple-green)' : 'var(--apple-surface-secondary)',
+                }}
+              >
+                <span
+                  className="absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition-all"
+                  style={{ left: account.tasksEnabled ? '16px' : '2px' }}
+                />
+              </span>
+              每日任务
             </button>
             <button
               onClick={() => onRelogin(account.uin)}

@@ -14,6 +14,7 @@ data class AccountInfo(
     val uin: String,
     val nickname: String = "",
     val enabled: Boolean = true,
+    val tasksEnabled: Boolean = true,
     val qqVersion: String = "9.3.85",
     val updatedAt: Long = System.currentTimeMillis(),
 )
@@ -52,6 +53,8 @@ data class TaskRunRecord(
  * 多账号每日任务账本与状态存储抽象，替代 Android SharedPreferences。
  */
 interface AccountLedger {
+    fun setTasksEnabled(uin: String, enabled: Boolean): Boolean
+
     fun upsertAccount(account: AccountInfo)
     fun getAccount(uin: String): AccountInfo?
     fun listAccounts(onlyEnabled: Boolean = false): List<AccountInfo>

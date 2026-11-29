@@ -65,7 +65,7 @@ class TaskEngine(
     val addFriendTask = AddFriendTask(transport, friendOperator)
 
     fun runAllEnabled(tasksFilter: Set<String>? = null, force: Boolean = false): List<TaskExecutionResult> {
-        val accounts = ledger.listAccounts(onlyEnabled = true)
+        val accounts = ledger.listAccounts(onlyEnabled = true).filter { it.tasksEnabled }
         val results = ArrayList<TaskExecutionResult>()
         accounts.forEachIndexed { index, account ->
             if (accountReady?.invoke(account.uin) == false) {
@@ -132,6 +132,10 @@ class TaskEngine(
         val account = ledger.getAccount(uin) ?: return listOf(
             TaskExecutionResult(uin, "account", ok = false, detail = "账号不存在"),
         )
+        if (!force && !account.tasksEnabled) {
+            ServerLog.i(TAG, "uin=$uin 已关闭每日任务，跳过（force 可强制执行）")
+            return emptyList()
+        }
         val day = AccountLedger.todayKey()
         val selected = if (tasksFilter.isNullOrEmpty()) DEFAULT_TASKS else DEFAULT_TASKS.filter { it in tasksFilter }
         val remoteSnapshot = if (!force) miniGameStatus.fetchAllTasks(uin) else null

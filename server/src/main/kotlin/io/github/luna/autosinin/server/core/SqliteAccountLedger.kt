@@ -27,11 +27,15 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
                         uin TEXT PRIMARY KEY,
                         nickname TEXT NOT NULL DEFAULT '',
                         enabled INTEGER NOT NULL DEFAULT 1,
+                        tasks_enabled INTEGER NOT NULL DEFAULT 1,
                         qq_version TEXT NOT NULL DEFAULT '9.3.85',
                         updated_at INTEGER NOT NULL
                     );
                     """.trimIndent(),
                 )
+                runCatching {
+                    st.execute("ALTER TABLE accounts ADD COLUMN tasks_enabled INTEGER NOT NULL DEFAULT 1")
+                }
                 st.execute(
                     """
                     CREATE TABLE IF NOT EXISTS tickets (
@@ -85,15 +89,32 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
         DriverManager.getConnection("jdbc:sqlite:$dbPath").use(block)
     }
 
+    private fun migrate(conn: java.sql.Connection) {
+        runCatching {
+            conn.createStatement().use { it.execute("ALTER TABLE accounts ADD COLUMN tasks_enabled INTEGER NOT NULL DEFAULT 1") }
+        }
+    }
+
+    override fun setTasksEnabled(uin: String, enabled: Boolean): Boolean = withConn { conn ->
+        migrate(conn)
+        conn.prepareStatement("UPDATE accounts SET tasks_enabled = ?, updated_at = ? WHERE uin = ?").use { ps ->
+            ps.setInt(1, if (enabled) 1 else 0)
+            ps.setLong(2, System.currentTimeMillis())
+            ps.setString(3, uin)
+            ps.executeUpdate() > 0
+        }
+    }
+
     override fun upsertAccount(account: AccountInfo) {
         withConn { conn ->
             conn.prepareStatement(
                 """
-                INSERT INTO accounts (uin, nickname, enabled, qq_version, updated_at)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO accounts (uin, nickname, enabled, tasks_enabled, qq_version, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(uin) DO UPDATE SET
                     nickname = excluded.nickname,
                     enabled = excluded.enabled,
+                    tasks_enabled = excluded.tasks_enabled,
                     qq_version = excluded.qq_version,
                     updated_at = excluded.updated_at;
                 """.trimIndent(),
@@ -101,15 +122,16 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
                 ps.setString(1, account.uin)
                 ps.setString(2, account.nickname)
                 ps.setInt(3, if (account.enabled) 1 else 0)
-                ps.setString(4, account.qqVersion)
-                ps.setLong(5, account.updatedAt)
+                ps.setInt(4, if (account.tasksEnabled) 1 else 0)
+                ps.setString(5, account.qqVersion)
+                ps.setLong(6, account.updatedAt)
                 ps.executeUpdate()
             }
         }
     }
 
     override fun getAccount(uin: String): AccountInfo? = withConn { conn ->
-        conn.prepareStatement("SELECT uin, nickname, enabled, qq_version, updated_at FROM accounts WHERE uin = ?").use { ps ->
+        conn.prepareStatement("SELECT uin, nickname, enabled, tasks_enabled, qq_version, updated_at FROM accounts WHERE uin = ?").use { ps ->
             ps.setString(1, uin)
             ps.executeQuery().use { rs ->
                 if (!rs.next()) null
@@ -117,6 +139,7 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
                     uin = rs.getString("uin"),
                     nickname = rs.getString("nickname"),
                     enabled = rs.getInt("enabled") != 0,
+                    tasksEnabled = rs.getInt("tasks_enabled") != 0,
                     qqVersion = rs.getString("qq_version"),
                     updatedAt = rs.getLong("updated_at"),
                 )
@@ -126,9 +149,9 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
 
     override fun listAccounts(onlyEnabled: Boolean): List<AccountInfo> = withConn { conn ->
         val sql = if (onlyEnabled) {
-            "SELECT uin, nickname, enabled, qq_version, updated_at FROM accounts WHERE enabled = 1 ORDER BY uin"
+            "SELECT uin, nickname, enabled, tasks_enabled, qq_version, updated_at FROM accounts WHERE enabled = 1 ORDER BY uin"
         } else {
-            "SELECT uin, nickname, enabled, qq_version, updated_at FROM accounts ORDER BY uin"
+            "SELECT uin, nickname, enabled, tasks_enabled, qq_version, updated_at FROM accounts ORDER BY uin"
         }
         conn.prepareStatement(sql).use { ps ->
             ps.executeQuery().use { rs ->
@@ -139,6 +162,7 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
                                 uin = rs.getString("uin"),
                                 nickname = rs.getString("nickname"),
                                 enabled = rs.getInt("enabled") != 0,
+                                tasksEnabled = rs.getInt("tasks_enabled") != 0,
                                 qqVersion = rs.getString("qq_version"),
                                 updatedAt = rs.getLong("updated_at"),
                             ),

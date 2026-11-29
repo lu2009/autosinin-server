@@ -24,6 +24,7 @@ import io.ktor.server.response.respondFile
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
+import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +48,7 @@ data class AccountDto(
     val uin: String,
     val nickname: String,
     val enabled: Boolean,
+    val tasksEnabled: Boolean,
     val qqVersion: String,
     val updatedAt: Long,
     val online: Boolean = false,
@@ -79,6 +81,18 @@ data class TicketDto(
     val pskeyPreview: String,
     val hasSkey: Boolean,
     val updatedAt: Long,
+)
+
+@Serializable
+data class ToggleTasksRequest(
+    val enabled: Boolean,
+)
+
+@Serializable
+data class ToggleTasksResponse(
+    val ok: Boolean,
+    val uin: String,
+    val tasksEnabled: Boolean,
 )
 
 @Serializable
@@ -232,6 +246,7 @@ fun Application.configureAutoSininModule(
                     uin = acc.uin,
                     nickname = acc.nickname,
                     enabled = acc.enabled,
+                    tasksEnabled = acc.tasksEnabled,
                     qqVersion = acc.qqVersion,
                     updatedAt = acc.updatedAt,
                     online = acc.uin in onlineSet,
@@ -260,7 +275,7 @@ fun Application.configureAutoSininModule(
             ledger.upsertAccount(info)
             call.respond(
                 HttpStatusCode.OK,
-                AccountDto(info.uin, info.nickname, info.enabled, info.qqVersion, info.updatedAt),
+                AccountDto(info.uin, info.nickname, info.enabled, info.tasksEnabled, info.qqVersion, info.updatedAt),
             )
         }
 
@@ -324,6 +339,19 @@ fun Application.configureAutoSininModule(
             val filter = req.tasks.map { it.trim() }.filter { it.isNotBlank() }.toSet().ifEmpty { null }
             backgroundScope.launch { engine.runAccount(uin, filter, req.force) }
             call.respond(RunAcceptedResponse(true, "已开始执行，任务间有随机间隔，稍后刷新查看结果"))
+        }
+
+        patch("/api/accounts/{uin}/tasks-enabled") {
+            val uin = call.parameters["uin"].orEmpty()
+            val req = runCatching { call.receive<ToggleTasksRequest>() }.getOrElse {
+                call.respond(HttpStatusCode.BadRequest, ErrorResponse("invalid body"))
+                return@patch
+            }
+            if (!ledger.setTasksEnabled(uin, req.enabled)) {
+                call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+                return@patch
+            }
+            call.respond(ToggleTasksResponse(true, uin, req.enabled))
         }
 
         post("/api/accounts/{uin}/renew") {
