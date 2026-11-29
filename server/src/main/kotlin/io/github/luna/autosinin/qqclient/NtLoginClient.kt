@@ -19,7 +19,14 @@ class NtLoginClient(private val sso: SsoClient) {
 
     sealed class Result {
         class Success(val tickets: Tickets) : Result()
-        class Failure(val code: Long, val title: String, val content: String) : Result()
+
+        /** [rejected] 为 true 表示服务端明确拒绝了这张 a1，重试没有意义，需要人工重新登录。 */
+        class Failure(
+            val code: Long,
+            val title: String,
+            val content: String,
+            val rejected: Boolean = false,
+        ) : Result()
     }
 
     private var sessionKey: ByteArray? = null
@@ -131,7 +138,7 @@ class NtLoginClient(private val sso: SsoClient) {
         if (errCode != 0L) {
             val title = errorInfo?.bytes(2)?.toString(Charsets.UTF_8).orEmpty()
             val content = errorInfo?.bytes(3)?.toString(Charsets.UTF_8).orEmpty()
-            return Result.Failure(errCode, title, content)
+            return Result.Failure(errCode, title, content, rejected = true)
         }
         val bodyRsp = PbReader(commonRsp.bytes(2) ?: ByteArray(0))
         val tickets = PbReader(bodyRsp.bytes(1) ?: return Result.Failure(-1, "no tickets", ""))

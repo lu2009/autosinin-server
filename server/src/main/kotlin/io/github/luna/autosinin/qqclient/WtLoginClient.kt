@@ -98,7 +98,11 @@ class WtLoginClient(
                 online()
             }
             is NtLoginClient.Result.Failure ->
-                error("EasyLogin failed code=${r.code} ${r.title} ${r.content}")
+                if (r.rejected) {
+                    throw RenewRejected(r.code, "EasyLogin 被拒绝 code=${r.code} ${r.title} ${r.content}".trim())
+                } else {
+                    error("EasyLogin failed code=${r.code} ${r.title} ${r.content}")
+                }
         }
     }
 
@@ -1099,3 +1103,6 @@ private fun readPrefixed16Bytes(r: ByteBuffer): ByteArray {
 }
 
 private fun readPrefixed16Str(r: ByteBuffer): String = readPrefixed16Bytes(r).toString(Charsets.UTF_8)
+
+/** 服务端明确拒绝了这张 a1：重试只会增加风控，必须人工重新登录。 */
+class RenewRejected(val code: Long, message: String) : Exception(message)

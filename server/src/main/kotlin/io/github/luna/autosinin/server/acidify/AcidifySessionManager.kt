@@ -5,6 +5,7 @@ import io.github.luna.autosinin.qqclient.AndroidAppInfo
 import io.github.luna.autosinin.qqclient.AndroidSessionStore
 import io.github.luna.autosinin.qqclient.DeviceProfile
 import io.github.luna.autosinin.qqclient.QsignClient
+import io.github.luna.autosinin.qqclient.RenewRejected
 import io.github.luna.autosinin.qqclient.SsoClient
 import io.github.luna.autosinin.qqclient.WtLoginClient
 import io.github.luna.autosinin.server.core.AccountInfo
@@ -416,19 +417,7 @@ class AcidifySessionManager(
     fun isReadyForTasks(uin: String): Boolean =
         clients[uin]?.isOnline == true && !needVerify.containsKey(uin)
 
-    suspend fun renewNow(uin: String): Boolean {
-        val client = clients[uin] ?: return false
-        return try {
-            WtLoginClient(client).renewSession()
-            saveAndroidSession(uin, client.sessionStore)
-            lastRenewSuccessAt[uin] = System.currentTimeMillis()
-            ServerLog.i(TAG, "uin=$uin 手动续期成功")
-            true
-        } catch (e: Exception) {
-            ServerLog.w(TAG, "uin=$uin 手动续期失败：${e.message}")
-            false
-        }
-    }
+    suspend fun renewNow(uin: String): Boolean = renewLocked(uin, "手动")
 
     suspend fun renewForRetry(uin: String, requestStartedAt: Long): Boolean {
         val lock = renewMutexes.computeIfAbsent(uin) { Mutex() }
@@ -443,19 +432,7 @@ class AcidifySessionManager(
                 return@withLock false
             }
             renewCooldownUntil[uin] = now + RENEW_COOLDOWN_MS
-            val client = clients[uin] ?: return@withLock false
-            try {
-                WtLoginClient(client).renewSession()
-                saveAndroidSession(uin, client.sessionStore)
-                lastRenewSuccessAt[uin] = System.currentTimeMillis()
-                ServerLog.i(TAG, "uin=$uin 收到 -10003 后自动续期成功")
-                true
-            } catch (e: Exception) {
-                needVerify[uin] = "自动续期失败：${e.message}"
-                clients.remove(uin)?.close()
-                ServerLog.w(TAG, "uin=$uin 收到 -10003 后自动续期失败，已熔断：${e.message}")
-                false
-            }
+            renewOnce(uin, "收到 -10003 后自动")
         }
     }
 
@@ -468,15 +445,32 @@ class AcidifySessionManager(
             ServerLog.i(TAG, "uin=$uin p_skey 仍新鲜（${ageMs / 60_000} 分钟），跳过刷新")
             return
         }
-        runBlocking {
-            runCatching {
-                WtLoginClient(client).renewSession()
-                saveAndroidSession(uin, client.sessionStore)
-                lastRenewSuccessAt[uin] = System.currentTimeMillis()
-                ServerLog.i(TAG, "uin=$uin 任务前刷新票据成功（原 p_skey 已 ${ageMs / 60_000} 分钟）")
-            }.onFailure { err ->
-                ServerLog.w(TAG, "uin=$uin 任务前刷新票据失败：${err.message}")
-            }
+        if (runBlocking { renewLocked(uin, "任务前") }) {
+            ServerLog.i(TAG, "uin=$uin 任务前刷新票据成功（原 p_skey 已 ${ageMs / 60_000} 分钟）")
+        }
+    }
+
+    /** 定时刷新鲜、任务前刷新、业务重试、手动续期共用同一把账号锁，避免并发 EasyLogin 互顶票据。 */
+    private suspend fun renewLocked(uin: String, reason: String): Boolean =
+        renewMutexes.computeIfAbsent(uin) { Mutex() }.withLock { renewOnce(uin, reason) }
+
+    /** 调用方必须已持有 renewMutexes[uin]；只有服务端明确拒绝 a1 才熔断，网络/签名抖动只算本次失败。 */
+    private suspend fun renewOnce(uin: String, reason: String): Boolean {
+        val client = clients[uin] ?: return false
+        return try {
+            WtLoginClient(client).renewSession()
+            saveAndroidSession(uin, client.sessionStore)
+            lastRenewSuccessAt[uin] = System.currentTimeMillis()
+            ServerLog.i(TAG, "uin=$uin ${reason}续期成功")
+            true
+        } catch (e: RenewRejected) {
+            needVerify[uin] = "需要人工重新登录：${reason}续期被拒绝（code=${e.code}）"
+            clients.remove(uin)?.close()
+            ServerLog.w(TAG, "uin=$uin ${reason}续期被服务端拒绝，已熔断：${e.message}")
+            false
+        } catch (e: Exception) {
+            ServerLog.w(TAG, "uin=$uin ${reason}续期遇到瞬时异常，本次放弃、不熔断：${e.message}")
+            false
         }
     }
 
@@ -493,19 +487,15 @@ class AcidifySessionManager(
                 refreshDue.keys.retainAll(clients.keys)
                 val snapshot = clients.entries.toList().filter { it.value.isOnline }
                 var renewed = 0
-                for ((uin, client) in snapshot) {
+                for ((uin, _) in snapshot) {
                     val due = refreshDue.getOrPut(uin) { nextRefreshAt() }
                     if (System.currentTimeMillis() < due) continue
                     if (renewed > 0) delay(Random.nextLong(STAGGER_MIN_MS, STAGGER_MAX_MS))
                     val next = nextRefreshAt()
-                    runCatching {
-                        WtLoginClient(client).renewSession()
-                        saveAndroidSession(uin, client.sessionStore)
-                        lastRenewSuccessAt[uin] = System.currentTimeMillis()
-                        ServerLog.i(TAG, "uin=$uin 定时续期成功（下次约 ${(next - System.currentTimeMillis()) / 60_000} 分钟后）")
-                    }.onFailure { err ->
-                        ServerLog.w(TAG, "uin=$uin 定时续期失败：${err.message}，转入自动恢复")
-                        scheduleRecovery(uin, "refresh failed: ${err.message}")
+                    if (renewLocked(uin, "定时")) {
+                        ServerLog.i(TAG, "uin=$uin 下次定时续期约 ${(next - System.currentTimeMillis()) / 60_000} 分钟后")
+                    } else {
+                        scheduleRecovery(uin, "refresh failed")
                     }
                     refreshDue[uin] = next
                     renewed++
@@ -582,7 +572,8 @@ class AcidifySessionManager(
         } catch (e: Exception) {
             sso.close()
             val msg = e.message.orEmpty()
-            if (msg.contains("Captcha") || msg.contains("人工")) {
+            // a1 被服务端明确拒绝时自动恢复没有意义，直接停下等人工登录
+            if (e is RenewRejected || msg.contains("Captcha") || msg.contains("人工")) {
                 throw NeedVerification("需要人工登录：$msg")
             }
             throw e
