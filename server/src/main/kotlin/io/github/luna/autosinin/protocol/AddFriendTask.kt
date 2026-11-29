@@ -37,6 +37,7 @@ class AddFriendTask(
         sleepFn: (Long) -> Unit = { Thread.sleep(it) },
     ): Result {
         var addedCount = 0
+        var rateLimited = 0
         val details = mutableListOf<String>()
 
         for ((idx, target) in targets.withIndex()) {
@@ -48,7 +49,10 @@ class AddFriendTask(
             val req = buildAddBuddyReq(targetUin = target)
             val resp = transport.sendOidb(uin, OIDB_CMD, OIDB_SVC, req, "${uin}_add_friend_${target}_${System.currentTimeMillis()}")
             ServerLog.i(TAG, "uin=$uin target=$target deleted=$deleted ${resp.detail}")
-            if (resp.code == 0) addedCount++
+            when (resp.code) {
+                0 -> addedCount++
+                RATE_LIMITED -> rateLimited++
+            }
             details += "$target:del=$deleted,code=${resp.code}"
 
             if (idx != targets.lastIndex) {
@@ -56,15 +60,24 @@ class AddFriendTask(
             }
         }
 
-        return if (addedCount > 0) {
-            Result(ok = true, pending = false, detail = "已发送 $addedCount/${targets.size} 个好友申请 (${details.joinToString("; ")})")
-        } else {
-            Result(ok = false, pending = false, detail = "好友申请发送失败 (${details.joinToString("; ")})")
+        return when {
+            addedCount > 0 -> Result(
+                ok = true,
+                pending = false,
+                detail = "已发送 $addedCount/${targets.size} 个好友申请 (${details.joinToString("; ")})",
+            )
+            rateLimited == targets.size -> Result(
+                ok = false,
+                pending = true,
+                detail = "好友申请触发频控（-10201），今日不再重试 (${details.joinToString("; ")})",
+            )
+            else -> Result(ok = false, pending = false, detail = "好友申请发送失败 (${details.joinToString("; ")})")
         }
     }
 
     companion object {
         private const val TAG = "ADDFRIEND"
+        private const val RATE_LIMITED = -10201
         const val OIDB_CMD = 0x7c2
         const val OIDB_SVC = 5
         private const val DEFAULT_SOURCE_ID = 3999L
