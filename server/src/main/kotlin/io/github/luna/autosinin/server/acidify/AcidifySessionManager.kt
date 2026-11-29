@@ -363,6 +363,7 @@ class AcidifySessionManager(
     private val refreshDue = ConcurrentHashMap<String, Long>()
     private val renewMutexes = ConcurrentHashMap<String, Mutex>()
     private val renewCooldownUntil = ConcurrentHashMap<String, Long>()
+    private val lastRenewSuccessAt = ConcurrentHashMap<String, Long>()
 
     /** 需要人工验证（滑块/短信），自动恢复到此为止。 */
     private class NeedVerification(message: String) : Exception(message)
@@ -371,12 +372,16 @@ class AcidifySessionManager(
     fun isReadyForTasks(uin: String): Boolean =
         clients[uin]?.isOnline == true && !needVerify.containsKey(uin)
 
-    suspend fun renewForRetry(uin: String): Boolean {
-        val lock = renewMutexes.getOrPut(uin) { Mutex() }
+    suspend fun renewForRetry(uin: String, requestStartedAt: Long): Boolean {
+        val lock = renewMutexes.computeIfAbsent(uin) { Mutex() }
         return lock.withLock {
+            if ((lastRenewSuccessAt[uin] ?: 0L) > requestStartedAt) {
+                ServerLog.i(TAG, "uin=$uin 本请求发起后已续期成功，直接复用新票据")
+                return@withLock true
+            }
             val now = System.currentTimeMillis()
             if (now < (renewCooldownUntil[uin] ?: 0L)) {
-                ServerLog.i(TAG, "uin=$uin 续期冷却中，跳过重复续期")
+                ServerLog.i(TAG, "uin=$uin 续期冷却中且本请求未赶上，跳过")
                 return@withLock false
             }
             renewCooldownUntil[uin] = now + RENEW_COOLDOWN_MS
@@ -384,6 +389,7 @@ class AcidifySessionManager(
             try {
                 WtLoginClient(client).renewSession()
                 saveAndroidSession(uin, client.sessionStore)
+                lastRenewSuccessAt[uin] = System.currentTimeMillis()
                 ServerLog.i(TAG, "uin=$uin 收到 -10003 后自动续期成功")
                 true
             } catch (e: Exception) {

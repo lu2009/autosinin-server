@@ -19,10 +19,11 @@ class AcidifyTransport(
         if (client == null || !client.isOnline) {
             return fallback.sendPbRaw(uin, cmd, body, trace)
         }
+        val startedAt = System.currentTimeMillis()
         val first = attempt(client, cmd, body)
         if (first.code != SESSION_EXPIRED) return first
 
-        val renewed = runBlocking { sessionManager.renewForRetry(uin) }
+        val renewed = runBlocking { sessionManager.renewForRetry(uin, startedAt) }
         if (!renewed) return first
         val fresh = sessionManager.getBot(uin) ?: return first
         return attempt(fresh, cmd, body)
