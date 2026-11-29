@@ -10,6 +10,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -100,8 +101,13 @@ class TaskScheduler(
         }
     }
 
-    private fun nextRunMillis(): Long {
-        val now = ZonedDateTime.now(zone)
+    private fun nextRunMillis(): Long = nextRunMillis(ZonedDateTime.now(zone), lastRunAt)
+
+    /** 一天只跑一轮：今天已经执行过就直接排到明天，否则同一天里会反复随机到未来时间点。 */
+    internal fun nextRunMillis(now: ZonedDateTime, lastRunAt: Long): Long {
+        val ranToday = lastRunAt > 0L &&
+            Instant.ofEpochMilli(lastRunAt).atZone(zone).toLocalDate() == now.toLocalDate()
+        if (ranToday) return randomRunAt(now.toLocalDate().plusDays(1))
         val today = randomRunAt(now.toLocalDate())
         return if (today > now.toInstant().toEpochMilli()) today else randomRunAt(now.toLocalDate().plusDays(1))
     }
