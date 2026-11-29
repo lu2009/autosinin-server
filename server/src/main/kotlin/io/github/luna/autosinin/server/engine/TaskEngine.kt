@@ -117,6 +117,14 @@ class TaskEngine(
         tasksFilter: Set<String>? = null,
         force: Boolean = false,
     ): List<TaskExecutionResult> {
+        // 先确认账号存在且开关打开，避免给已关闭任务的账号白做一次票据刷新
+        val account = ledger.getAccount(uin) ?: return listOf(
+            TaskExecutionResult(uin, "account", ok = false, detail = "账号不存在"),
+        )
+        if (!force && !account.tasksEnabled) {
+            ServerLog.i(TAG, "uin=$uin 已关闭每日任务，跳过（force 可强制执行）")
+            return emptyList()
+        }
         beforeRun?.invoke(uin)
         if (accountReady?.invoke(uin) == false) {
             return listOf(
@@ -128,13 +136,6 @@ class TaskEngine(
                     detail = "账号离线或需人工验证，已跳过",
                 ),
             )
-        }
-        val account = ledger.getAccount(uin) ?: return listOf(
-            TaskExecutionResult(uin, "account", ok = false, detail = "账号不存在"),
-        )
-        if (!force && !account.tasksEnabled) {
-            ServerLog.i(TAG, "uin=$uin 已关闭每日任务，跳过（force 可强制执行）")
-            return emptyList()
         }
         val day = AccountLedger.todayKey()
         val selected = if (tasksFilter.isNullOrEmpty()) DEFAULT_TASKS else DEFAULT_TASKS.filter { it in tasksFilter }
@@ -337,11 +338,12 @@ class TaskEngine(
             "video_ad",
             "add_friend",
         )
-        val TASK_ID_MAP = mapOf(
+        internal val TASK_ID_MAP = mapOf(
             "welfare_claim" to 1024,
             "vip_sign" to 1048,
             "drama" to 1043,
-            "publish_mood" to 1013,
+            "publish_mood" to 1010,
+            "publish_blind_box" to 1013,
             "feed_read" to 1019,
             "novel_read" to 1029,
             "minigame_arena" to 1045,

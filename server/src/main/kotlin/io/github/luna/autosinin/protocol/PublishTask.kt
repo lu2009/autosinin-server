@@ -6,7 +6,8 @@ import java.util.UUID
 
 /**
  * 空间说说/盲盒发布任务：
- *   - publish_mood (1013)：默认发公开 + 24h 自删，同时顺带完成 publish_feed (1010)。
+ *   - publish_mood 对应 0x9172 task 1010（发布一条空间说说），默认发公开 + 24h 自删
+ *   - publish_blind_box 对应 0x9172 task 1013（参与盲盒签并成功发布至空间）
  */
 class PublishTask(private val transport: ProtoTransport) {
 
