@@ -77,6 +77,14 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
                     );
                     """.trimIndent(),
                 )
+                st.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS kv_state (
+                        k TEXT PRIMARY KEY,
+                        v TEXT NOT NULL
+                    );
+                    """.trimIndent(),
+                )
             }
         }
     }
@@ -87,6 +95,28 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
             return block(mem)
         }
         DriverManager.getConnection("jdbc:sqlite:$dbPath").use(block)
+    }
+
+    override fun getState(key: String): String? = withConn { conn ->
+        conn.prepareStatement("SELECT v FROM kv_state WHERE k = ?").use { ps ->
+            ps.setString(1, key)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+        }
+    }
+
+    override fun setState(key: String, value: String) {
+        withConn { conn ->
+            conn.prepareStatement(
+                """
+                INSERT INTO kv_state (k, v) VALUES (?, ?)
+                ON CONFLICT(k) DO UPDATE SET v = excluded.v;
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setString(1, key)
+                ps.setString(2, value)
+                ps.executeUpdate()
+            }
+        }
     }
 
     override fun setTasksEnabled(uin: String, enabled: Boolean): Boolean = withConn { conn ->

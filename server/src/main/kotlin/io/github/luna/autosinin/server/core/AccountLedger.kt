@@ -53,6 +53,11 @@ data class TaskRunRecord(
  * 多账号每日任务账本与状态存储抽象，替代 Android SharedPreferences。
  */
 interface AccountLedger {
+    /** 进程重启后仍需保留的小状态（例如定时调度的上次执行时间）。 */
+    fun getState(key: String): String?
+
+    fun setState(key: String, value: String)
+
     fun setTasksEnabled(uin: String, enabled: Boolean): Boolean
 
     fun setNickname(uin: String, nickname: String): Boolean

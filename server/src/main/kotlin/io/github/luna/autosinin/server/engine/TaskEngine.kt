@@ -341,6 +341,7 @@ class TaskEngine(
         internal val TASK_ID_MAP = mapOf(
             "welfare_claim" to 1024,
             "vip_sign" to 1048,
+            "daily_cards" to 28,
             "drama" to 1043,
             "publish_mood" to 1010,
             "publish_blind_box" to 1013,
@@ -348,7 +349,9 @@ class TaskEngine(
             "novel_read" to 1029,
             "minigame_arena" to 1045,
             "minigame_trial" to 1036,
+            "farm_login" to 1037,
             "video_ad" to 1021,
+            "add_friend" to 23,
         )
     }
 }

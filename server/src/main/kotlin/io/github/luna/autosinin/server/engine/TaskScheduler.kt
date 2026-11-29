@@ -54,7 +54,7 @@ class TaskScheduler(
     private var endTime: LocalTime = parseTime(windowEnd, DEFAULT_END)
 
     @Volatile
-    private var lastRunAt: Long = 0L
+    private var lastRunAt: Long = ledger.getState(STATE_LAST_RUN_AT)?.toLongOrNull() ?: 0L
 
     @Volatile
     private var nextRunAt: Long = 0L
@@ -125,6 +125,7 @@ class TaskScheduler(
         return try {
             val results = engine.runAllEnabled(force = force)
             lastRunAt = System.currentTimeMillis()
+            runCatching { ledger.setState(STATE_LAST_RUN_AT, lastRunAt.toString()) }
             val okCount = results.count { it.ok }
             lastSummary = "total=${results.size} ok=$okCount fail=${results.size - okCount}"
             ServerLog.i(TAG, "scheduled sweep $lastSummary")
@@ -146,6 +147,7 @@ class TaskScheduler(
 
     companion object {
         private const val TAG = "SCHEDULER"
+        const val STATE_LAST_RUN_AT = "scheduler.last_run_at"
         const val DEFAULT_START = "09:00"
         const val DEFAULT_END = "11:00"
 

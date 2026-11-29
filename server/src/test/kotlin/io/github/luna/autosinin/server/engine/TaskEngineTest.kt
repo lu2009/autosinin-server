@@ -27,8 +27,22 @@ class TaskEngineTest {
     }
 
     @Test
-    fun moodAndBlindBoxUseTheirOwnRemoteIds() {
-        assertEquals(1010, TaskEngine.TASK_ID_MAP["publish_mood"])
-        assertEquals(1013, TaskEngine.TASK_ID_MAP["publish_blind_box"])
+    fun remoteIdMapMatchesTheTaskCatalog() {
+        val expected = mapOf(
+            "vip_sign" to 1048,
+            "daily_cards" to 28,
+            "welfare_claim" to 1024,
+            "drama" to 1043,
+            "publish_mood" to 1010,
+            "publish_blind_box" to 1013,
+            "feed_read" to 1019,
+            "novel_read" to 1029,
+            "minigame_arena" to 1045,
+            "minigame_trial" to 1036,
+            "farm_login" to 1037,
+            "video_ad" to 1021,
+            "add_friend" to 23,
+        )
+        assertEquals(expected, TaskEngine.TASK_ID_MAP)
     }
 }

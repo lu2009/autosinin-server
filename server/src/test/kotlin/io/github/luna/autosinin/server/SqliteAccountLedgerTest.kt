@@ -77,6 +77,18 @@ class SqliteAccountLedgerTest {
     }
 
     @Test
+    fun stateSurvivesLikeARealDatabase() {
+        val ledger = SqliteAccountLedger(":memory:")
+        assertNull(ledger.getState("scheduler.last_run_at"))
+
+        ledger.setState("scheduler.last_run_at", "1796000000000")
+        assertEquals("1796000000000", ledger.getState("scheduler.last_run_at"))
+
+        ledger.setState("scheduler.last_run_at", "1796000001000")
+        assertEquals("1796000001000", ledger.getState("scheduler.last_run_at"))
+    }
+
+    @Test
     fun setNicknameOnlyTouchesExistingRows() {
         val ledger = SqliteAccountLedger(":memory:")
         ledger.upsertAccount(AccountInfo("30002", "dave"))

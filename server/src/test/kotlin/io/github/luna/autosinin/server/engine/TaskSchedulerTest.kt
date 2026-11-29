@@ -2,8 +2,11 @@ package io.github.luna.autosinin.server.engine
 
 import io.github.luna.autosinin.server.core.SqliteAccountLedger
 import io.github.luna.autosinin.server.core.StubProtoTransport
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -11,8 +14,8 @@ class TaskSchedulerTest {
 
     private val zone = ZoneId.of("Asia/Shanghai")
 
-    private fun newScheduler(): TaskScheduler {
-        val ledger = SqliteAccountLedger(":memory:")
+    private fun newScheduler(ledger: SqliteAccountLedger = SqliteAccountLedger(":memory:")): TaskScheduler {
+
         val engine = TaskEngine(ledger, StubProtoTransport(), ledger, gapRangeMs = 0L..0L)
         return TaskScheduler(
             ledger,
@@ -48,5 +51,29 @@ class TaskSchedulerTest {
             val next = scheduler.nextRunMillis(now, 0L)
             assertTrue("08:00 还没跑过，应排到今天的窗口里：$next", next in todayStart until tomorrowStart)
         }
+    }
+
+    @Test
+    fun restoresLastRunAtFromLedger() {
+        val ledger = SqliteAccountLedger(":memory:")
+        val stored = Instant.parse("2026-11-29T02:30:00Z").toEpochMilli()
+        ledger.setState(TaskScheduler.STATE_LAST_RUN_AT, stored.toString())
+
+        val scheduler = newScheduler(ledger)
+
+        assertEquals(stored, scheduler.status().lastRunAt)
+    }
+
+    @Test
+    fun triggerNowPersistsLastRunAt() {
+        val ledger = SqliteAccountLedger(":memory:")
+        val scheduler = newScheduler(ledger)
+        assertEquals(0L, scheduler.status().lastRunAt)
+
+        scheduler.triggerNow()
+
+        val saved = ledger.getState(TaskScheduler.STATE_LAST_RUN_AT)
+        assertNotNull(saved)
+        assertEquals(scheduler.status().lastRunAt, saved!!.toLong())
     }
 }
