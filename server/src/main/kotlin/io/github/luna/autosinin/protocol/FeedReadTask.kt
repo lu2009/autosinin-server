@@ -15,6 +15,7 @@ class FeedReadTask(
     fun run(uin: String, sleep: (Long) -> Unit = { Thread.sleep(it) }): Result {
         val collected = ArrayList<ByteArray>(TARGET)
         var lastDetail = "未取到好友动态"
+        var emptyRounds = 0
         for (round in 0 until MAX_ROUNDS) {
             if (collected.size >= TARGET) break
             val ts = System.currentTimeMillis()
@@ -33,8 +34,18 @@ class FeedReadTask(
                 lastDetail = "回包没有可用 feed cell（cells=$cellCount）"
                 break
             }
-            val need = TARGET - collected.size
-            collected += records.take(need)
+            val fresh = records.filter { rec -> collected.none { it.contentEquals(rec) } }
+            if (fresh.isEmpty()) {
+                emptyRounds++
+                ServerLog.i(TAG, "uin=$uin round=${round + 1} 无新动态（连续 $emptyRounds 轮）")
+                if (emptyRounds >= MAX_EMPTY_ROUNDS) {
+                    lastDetail = "连续 $emptyRounds 轮无新动态"
+                    break
+                }
+                continue
+            }
+            emptyRounds = 0
+            collected += fresh.take(TARGET - collected.size)
         }
         if (collected.size < TARGET) {
             return Result(false, "$lastDetail；实际收集 ${collected.size} 条，未达到 $TARGET 条")
@@ -58,6 +69,7 @@ class FeedReadTask(
     companion object {
         private const val TAG = "FEED"
         private const val TARGET = 10
-        private const val MAX_ROUNDS = 6
+        private const val MAX_ROUNDS = 15
+        private const val MAX_EMPTY_ROUNDS = 2
     }
 }
