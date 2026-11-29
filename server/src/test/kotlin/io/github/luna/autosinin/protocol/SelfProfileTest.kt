@@ -22,21 +22,12 @@ class SelfProfileTest {
     }
 
     @Test
-    fun fallsBackToUinQueryWhenUidIsRejected() {
+    fun skipsRequestWithoutUid() {
         val sent = mutableListOf<ByteArray>()
-        val transport = object : ProtoTransport {
-            override fun sendPbRaw(uin: String, cmd: String, body: ByteArray, trace: String): ProtoTransport.RawResponse {
-                sent += body
-                val response = if (sent.size == 1) errorBody(316) else okBody("", "666", 2475318409L)
-                return ProtoTransport.RawResponse(code = 0, msg = "", bytes = response)
-            }
-        }
+        val transport = transportReturning(okBody("u_x", "666", 1L), sent)
 
-        val profile = SelfProfile(transport).fetch("2475318409", "u_broken")
-
-        assertEquals("666", profile?.nickname)
-        assertEquals(2, sent.size)
-        assertTrue(hasUinFlag(sent.last()))
+        assertNull(SelfProfile(transport).fetch("2475318409", ""))
+        assertEquals(0, sent.size)
     }
 
     @Test
@@ -45,9 +36,11 @@ class SelfProfileTest {
         assertNull(SelfProfile(transport).fetch("1", "u_x"))
     }
 
-    /** 按 uin 查询会在请求体尾部补 12:1（0x60 0x01），该标记不应出现在 uid 查询中。 */
-    private fun hasUinFlag(body: ByteArray): Boolean =
-        body.toList().windowed(2).any { it[0] == 0x60.toByte() && it[1] == 1.toByte() }
+    @Test
+    fun returnsNullWhenServerRejectsQuery() {
+        val transport = transportReturning(errorBody(316), mutableListOf())
+        assertNull(SelfProfile(transport).fetch("1", "u_x"))
+    }
 
     private fun transportReturning(
         response: ByteArray,

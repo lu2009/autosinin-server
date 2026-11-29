@@ -6,29 +6,23 @@ import io.github.luna.autosinin.server.core.ServerLog
 /**
  * 自身资料查询：OidbSvcTrpcTcp.0xfe1_2。
  *
- * 优先按 uid 查询（服务端已不接受 uin，返回 oidb 316 "one of uid/openid is invalid"）。
- * 请求体 = 1:uid|uin 2:0 3:重复{1:字段号}，按 uin 查询时末尾补 12:1；
+ * 只支持按 uid 查询：按 uin 查询会被服务端拒绝（oidb 316 "one of uid/openid is invalid"）。
+ * 请求体 = 1:uid 2:0 3:重复{1:字段号}；
  * 响应体 = 1:用户{1:uid 2:属性表{2:重复{1:字段号 2:值}}} 3:uin，字段 20002 即昵称。
  */
 class SelfProfile(private val transport: ProtoTransport) {
 
     data class Profile(val uin: String, val nickname: String)
 
-    fun fetch(uin: String, uid: String = ""): Profile? {
-        val uinLong = uin.trim().toLongOrNull()
-        val attempts = buildList {
-            if (uid.isNotBlank()) add(uidBody(uid))
-            if (uinLong != null) add(uinBody(uinLong))
+    fun fetch(uin: String, uid: String): Profile? {
+        if (uid.isBlank()) {
+            ServerLog.w(TAG, "uin=$uin 缺少 uid，跳过昵称查询")
+            return null
         }
-        val last = attempts.lastIndex
-        for ((index, body) in attempts.withIndex()) {
-            val profile = request(uin, body, quiet = index != last)
-            if (profile != null) return profile
-        }
-        return null
+        return request(uin, uidBody(uid.trim()))
     }
 
-    private fun request(uin: String, body: ByteArray, quiet: Boolean = false): Profile? {
+    private fun request(uin: String, body: ByteArray): Profile? {
         val rsp = transport.sendOidb(
             uin = uin,
             cmd = CMD,
@@ -38,7 +32,7 @@ class SelfProfile(private val transport: ProtoTransport) {
         )
         val raw = rsp.bytes
         if (raw == null) {
-            if (!quiet) ServerLog.w(TAG, "uin=$uin self profile 无响应：${rsp.detail}")
+            ServerLog.w(TAG, "uin=$uin self profile 无响应：${rsp.detail}")
             return null
         }
 
@@ -46,12 +40,10 @@ class SelfProfile(private val transport: ProtoTransport) {
         val code = fields.firstOrNull { it.number == ERROR_CODE_FIELD && it.wire == WIRE_VARINT }?.varint ?: -1L
         val payload = fields.firstOrNull { it.number == BODY_FIELD && it.wire == WIRE_BYTES }?.payload
         if (code != 0L || payload == null) {
-            if (!quiet) {
-                ServerLog.w(
-                    TAG,
-                    "uin=$uin self profile 失败：oidbCode=$code msg=${rsp.msg} len=${raw.size} head=${raw.copyOf(minOf(raw.size, 64)).toHex()}",
-                )
-            }
+            ServerLog.w(
+                TAG,
+                "uin=$uin self profile 失败：oidbCode=$code msg=${rsp.msg} len=${raw.size} head=${raw.copyOf(minOf(raw.size, 64)).toHex()}",
+            )
             return null
         }
 
@@ -63,23 +55,15 @@ class SelfProfile(private val transport: ProtoTransport) {
         val resolvedUin = bodyFields.firstOrNull { it.number == RESPONSE_UIN_FIELD && it.wire == WIRE_VARINT }?.varint?.toString()
 
         if (nickname.isNullOrBlank()) {
-            if (!quiet) {
-                ServerLog.w(
-                    TAG,
-                    "uin=$uin self profile 未返回昵称（len=${raw.size}）head=${payload.copyOf(minOf(payload.size, 120)).toHex()}",
-                )
-            }
+            ServerLog.w(
+                TAG,
+                "uin=$uin self profile 未返回昵称（len=${raw.size}）head=${payload.copyOf(minOf(payload.size, 120)).toHex()}",
+            )
             return null
         }
         ServerLog.i(TAG, "uin=$uin self profile 昵称=$nickname")
         return Profile(resolvedUin ?: uin, nickname)
     }
-
-    private fun uinBody(uin: Long): ByteArray =
-        PbEdit.varintField(1, uin) +
-            PbEdit.varintField(2, 0L) +
-            keyList() +
-            PbEdit.varintField(UIN_FLAG_FIELD, 1L)
 
     private fun uidBody(uid: String): ByteArray =
         PbEdit.bytes(1, uid.toByteArray(Charsets.UTF_8)) +
@@ -180,6 +164,5 @@ class SelfProfile(private val transport: ProtoTransport) {
         private const val PROPERTY_ENTRY_FIELD = 2
         private const val RESPONSE_UIN_FIELD = 3
         private const val USER_ENTRY_FIELD = 1
-        private const val UIN_FLAG_FIELD = 12
     }
 }
