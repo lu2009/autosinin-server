@@ -19,21 +19,37 @@ class AcidifyTransport(
         if (client == null || !client.isOnline) {
             return fallback.sendPbRaw(uin, cmd, body, trace)
         }
-        return runCatching {
-            runBlocking {
-                val rsp = client.sendPacket(cmd, body, timeoutMs)
-                ProtoTransport.RawResponse(
-                    code = rsp.retCode,
-                    msg = rsp.extra,
-                    bytes = rsp.response,
-                )
-            }
-        }.getOrElse {
+        val first = attempt(client, cmd, body)
+        if (first.code != SESSION_EXPIRED) return first
+
+        val renewed = runBlocking { sessionManager.renewForRetry(uin) }
+        if (!renewed) return first
+        val fresh = sessionManager.getBot(uin) ?: return first
+        return attempt(fresh, cmd, body)
+    }
+
+    private fun attempt(
+        client: io.github.luna.autosinin.qqclient.SsoClient,
+        cmd: String,
+        body: ByteArray,
+    ): ProtoTransport.RawResponse = runCatching {
+        runBlocking {
+            val rsp = client.sendPacket(cmd, body, timeoutMs)
             ProtoTransport.RawResponse(
-                code = -1,
-                msg = "sso sendPacket error: ${it.javaClass.simpleName}: ${it.message}",
-                bytes = null,
+                code = rsp.retCode,
+                msg = rsp.extra,
+                bytes = rsp.response,
             )
         }
+    }.getOrElse {
+        ProtoTransport.RawResponse(
+            code = -1,
+            msg = "sso sendPacket error: ${it.javaClass.simpleName}: ${it.message}",
+            bytes = null,
+        )
+    }
+
+    companion object {
+        private const val SESSION_EXPIRED = -10003
     }
 }

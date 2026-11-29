@@ -56,6 +56,7 @@ fun main() {
         tickets = tickets,
         friendOperator = friendOperator,
         beforeRun = { uin -> sessionManager.refreshIfStale(uin) },
+        accountReady = { uin -> sessionManager.isReadyForTasks(uin) },
     )
     val scheduler = TaskScheduler(
         ledger = ledger,

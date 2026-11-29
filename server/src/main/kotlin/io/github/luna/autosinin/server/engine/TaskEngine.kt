@@ -45,6 +45,7 @@ class TaskEngine(
     friendOperator: AddFriendTask.FriendOperator = AddFriendTask.FriendOperator.NOOP,
     private val beforeRun: ((String) -> Unit)? = null,
     private val gapRangeMs: LongRange = 3_000L..15_000L,
+    private val accountReady: ((String) -> Boolean)? = null,
 ) {
     val miniGameStatus = MiniGameStatus(transport)
     val dramaSso = DramaSso(transport)
@@ -67,6 +68,10 @@ class TaskEngine(
         val accounts = ledger.listAccounts(onlyEnabled = true)
         val results = ArrayList<TaskExecutionResult>()
         accounts.forEachIndexed { index, account ->
+            if (accountReady?.invoke(account.uin) == false) {
+                ServerLog.i(TAG, "uin=${account.uin} 离线或需人工验证，跳过本轮")
+                return@forEachIndexed
+            }
             if (index > 0) pause("account", account.uin)
             results += runAccount(account.uin, tasksFilter, force)
         }
@@ -113,6 +118,17 @@ class TaskEngine(
         force: Boolean = false,
     ): List<TaskExecutionResult> {
         beforeRun?.invoke(uin)
+        if (accountReady?.invoke(uin) == false) {
+            return listOf(
+                TaskExecutionResult(
+                    uin = uin,
+                    taskKey = "account",
+                    ok = false,
+                    skipped = true,
+                    detail = "账号离线或需人工验证，已跳过",
+                ),
+            )
+        }
         val account = ledger.getAccount(uin) ?: return listOf(
             TaskExecutionResult(uin, "account", ok = false, detail = "账号不存在"),
         )
@@ -123,6 +139,16 @@ class TaskEngine(
         var executed = 0
 
         for (taskKey in selected) {
+            if (accountReady?.invoke(uin) == false) {
+                results += TaskExecutionResult(
+                    uin = uin,
+                    taskKey = "account",
+                    ok = false,
+                    skipped = true,
+                    detail = "会话失效且续期失败，终止本轮剩余任务",
+                )
+                break
+            }
             val existing = ledger.getTaskEntry(uin, day, taskKey)
             if (!force && existing?.state == TaskState.DONE) {
                 results += TaskExecutionResult(

@@ -31,6 +31,8 @@ import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
@@ -359,11 +361,40 @@ class AcidifySessionManager(
     private val recoveryJobs = ConcurrentHashMap<String, Job>()
     private val needVerify = ConcurrentHashMap<String, String>()
     private val refreshDue = ConcurrentHashMap<String, Long>()
+    private val renewMutexes = ConcurrentHashMap<String, Mutex>()
+    private val renewCooldownUntil = ConcurrentHashMap<String, Long>()
 
     /** 需要人工验证（滑块/短信），自动恢复到此为止。 */
     private class NeedVerification(message: String) : Exception(message)
 
     /** 每隔一段时间用 a1 主动换新令牌，避免"放一夜就掉"。 */
+    fun isReadyForTasks(uin: String): Boolean =
+        clients[uin]?.isOnline == true && !needVerify.containsKey(uin)
+
+    suspend fun renewForRetry(uin: String): Boolean {
+        val lock = renewMutexes.getOrPut(uin) { Mutex() }
+        return lock.withLock {
+            val now = System.currentTimeMillis()
+            if (now < (renewCooldownUntil[uin] ?: 0L)) {
+                ServerLog.i(TAG, "uin=$uin 续期冷却中，跳过重复续期")
+                return@withLock false
+            }
+            renewCooldownUntil[uin] = now + RENEW_COOLDOWN_MS
+            val client = clients[uin] ?: return@withLock false
+            try {
+                WtLoginClient(client).renewSession()
+                saveAndroidSession(uin, client.sessionStore)
+                ServerLog.i(TAG, "uin=$uin 收到 -10003 后自动续期成功")
+                true
+            } catch (e: Exception) {
+                needVerify[uin] = "自动续期失败：${e.message}"
+                clients.remove(uin)?.close()
+                ServerLog.w(TAG, "uin=$uin 收到 -10003 后自动续期失败，已熔断：${e.message}")
+                false
+            }
+        }
+    }
+
     fun refreshIfStale(uin: String) {
         val client = clients[uin] ?: return
         if (!client.isOnline) return
@@ -613,7 +644,8 @@ class AcidifySessionManager(
         private const val REFRESH_MIN_MS = 3 * 24 * 60 * 60 * 1000L
         private const val REFRESH_MAX_MS = 5 * 24 * 60 * 60 * 1000L
         private const val REFRESH_JITTER_RATIO = 0.05
-        private const val PSKEY_MAX_AGE_MS = 20 * 60 * 60 * 1000L
+        private const val PSKEY_MAX_AGE_MS = 6 * 60 * 60 * 1000L
+        private const val RENEW_COOLDOWN_MS = 5 * 60 * 1000L
         private const val STAGGER_MIN_MS = 30_000L
         private const val STAGGER_MAX_MS = 90_000L
         private const val WATCHDOG_INTERVAL_MS = 2 * 60 * 1000L       // 2 分钟巡检

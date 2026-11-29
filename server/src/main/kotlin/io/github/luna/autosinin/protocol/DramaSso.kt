@@ -132,8 +132,8 @@ class DramaSso(private val transport: ProtoTransport) {
             val service = parts.getOrNull(1)?.toIntOrNull() ?: 0
             val trace = "${uin}_drama_${ts}_${cmdSuffix}"
             val r = transport.sendOidb(uin, cmd, service, body, trace)
-            if (r.code == 0 || r.bytes != null) sent++ else failed++
-            ServerLog.i(TAG, "uin=$uin 0x${parts[0]} service=$service -> ${r.detail}")
+            if (r.code == 0) sent++ else failed++
+            ServerLog.i(TAG, "uin=$uin 0x${parts[0]} service=$service code=${r.code} -> ${r.detail}")
             sleepFn(200)
         }
         return Outcome(sent, failed, "sent=$sent failed=$failed")
