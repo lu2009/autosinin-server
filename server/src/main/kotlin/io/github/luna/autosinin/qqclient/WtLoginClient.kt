@@ -99,7 +99,10 @@ class WtLoginClient(
             }
             is NtLoginClient.Result.Failure ->
                 if (r.rejected) {
-                    throw RenewRejected(r.code, "EasyLogin 被拒绝 code=${r.code} ${r.title} ${r.content}".trim())
+                    throw RenewRejected(
+                        r.code,
+                        "需要人工重新登录：a1 被拒绝 code=${r.code} ${r.title} ${r.content}".trim(),
+                    )
                 } else {
                     error("EasyLogin failed code=${r.code} ${r.title} ${r.content}")
                 }
