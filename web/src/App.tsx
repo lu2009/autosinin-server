@@ -59,6 +59,12 @@ export default function App() {
     retry: false,
   });
 
+  const allowlistQuery = useQuery({
+    queryKey: ['allowlist', selectedUin],
+    queryFn: () => api.taskAllowlist(selectedUin!),
+    enabled: Boolean(selectedUin),
+  });
+
   const runsQuery = useQuery({
     queryKey: ['runs', selectedUin],
     queryFn: () => api.runs(selectedUin!, 40),
@@ -133,6 +139,23 @@ export default function App() {
     }
   };
 
+  const handleToggleAllow = async (taskKey: string, enabled: boolean) => {
+    if (!selectedUin) return;
+    const current = new Set(
+      allowlistQuery.data?.allowed ?? (tasksQuery.data ?? []).map((t) => t.key),
+    );
+    if (enabled) current.add(taskKey);
+    else current.delete(taskKey);
+    try {
+      await api.setTaskAllowlist(selectedUin, Array.from(current));
+      await queryClient.invalidateQueries({ queryKey: ['allowlist', selectedUin] });
+      await queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      showToast(enabled ? '已加入每日任务' : '已从每日任务移除');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '保存失败');
+    }
+  };
+
   const handleDelete = async (uin: string) => {
     if (!window.confirm(`确定要从控制台移除账号 ${uin} 吗？`)) return;
     try {
@@ -185,6 +208,8 @@ export default function App() {
           onRunSingle={handleRunSingle}
           onReconcile={handleReconcile}
           onToggleTasks={handleToggleTasks}
+          allowlist={allowlistQuery.data}
+          onToggleAllow={handleToggleAllow}
           onRelogin={(uin) => {
             setLoginInitialUin(uin);
             setLoginOpen(true);

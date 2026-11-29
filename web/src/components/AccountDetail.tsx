@@ -18,6 +18,7 @@ import {
   LedgerEntryDto,
   SignHealthDto,
   StatusTaskDto,
+  TaskAllowlistDto,
   TaskMetaDto,
   TaskRunDto,
 } from '../api';
@@ -39,6 +40,8 @@ interface AccountDetailProps {
   onRunSingle: (taskKey: string) => void;
   onReconcile: () => void;
   onToggleTasks: (uin: string, enabled: boolean) => void;
+  allowlist?: TaskAllowlistDto;
+  onToggleAllow: (taskKey: string, enabled: boolean) => void;
   onRelogin: (uin: string) => void;
   onDelete: (uin: string) => void;
   onRefreshRemote: () => void;
@@ -75,6 +78,8 @@ export function AccountDetail({
   onRunSingle,
   onReconcile,
   onToggleTasks,
+  allowlist,
+  onToggleAllow,
   onRelogin,
   onDelete,
   onRefreshRemote,
@@ -86,6 +91,7 @@ export function AccountDetail({
 
   const ledgerByKey = new Map(ledger.map((e) => [e.taskKey, e]));
   const categories = Array.from(new Set(tasks.map((t) => t.category)));
+  const allowedSet = new Set(allowlist?.allowed ?? tasks.map((t) => t.key));
   const lastRun = runs[0];
 
   const filteredRemote = (remoteStatus ?? []).filter((t) => {
@@ -336,6 +342,11 @@ export function AccountDetail({
             </div>
 
             {/* Inset Grouped Task Lists */}
+            <div className="px-1 text-[11px]" style={{ color: 'var(--apple-text-tertiary)' }}>
+              {allowlist?.customized
+                ? '每日任务：自定义（绿色开关 = 纳入每日自动执行）'
+                : '每日任务：默认（手动任务如元宝默认关闭，可单独打开）'}
+            </div>
             {categories.map((cat) => {
               const items = tasks.filter((t) => t.category === cat);
               return (
@@ -382,6 +393,36 @@ export function AccountDetail({
                               {entry?.detail || '今日尚未执行'}
                             </div>
                           </div>
+
+                          <button
+                            onClick={() => onToggleAllow(task.key, !allowedSet.has(task.key))}
+                            title={
+                              allowedSet.has(task.key)
+                                ? '每日自动执行中，点击移出'
+                                : '未纳入每日任务，点击加入（手动任务也可用「执行」单独跑）'
+                            }
+                            className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium"
+                            style={{
+                              color: allowedSet.has(task.key)
+                                ? 'var(--apple-green)'
+                                : 'var(--apple-text-tertiary)',
+                            }}
+                          >
+                            <span
+                              className="relative inline-block h-[18px] w-[30px] rounded-full transition-colors"
+                              style={{
+                                backgroundColor: allowedSet.has(task.key)
+                                  ? 'var(--apple-green)'
+                                  : 'var(--apple-surface-secondary)',
+                              }}
+                            >
+                              <span
+                                className="absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition-all"
+                                style={{ left: allowedSet.has(task.key) ? '14px' : '2px' }}
+                              />
+                            </span>
+                            每日
+                          </button>
 
                           <button
                             onClick={() => onRunSingle(task.key)}

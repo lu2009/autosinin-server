@@ -29,6 +29,14 @@ export interface AccountDto {
   verifyReason: string;
 }
 
+export interface TaskAllowlistDto {
+  uin: string;
+  allowed: string[];
+  customized: boolean;
+  defaultAllowed: string[];
+  manualOnly: string[];
+}
+
 export interface TaskMetaDto {
   key: string;
   title: string;
@@ -152,6 +160,14 @@ export const api = {
         body: JSON.stringify({ enabled }),
       },
     ),
+  taskAllowlist: (uin: string) =>
+    request<TaskAllowlistDto>(`/api/accounts/${encodeURIComponent(uin)}/task-allowlist`),
+  setTaskAllowlist: (uin: string, allowed: string[]) =>
+    request<TaskAllowlistDto>(`/api/accounts/${encodeURIComponent(uin)}/task-allowlist`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ allowed }),
+    }),
   reconcile: (uin: string) =>
     request<TaskExecutionResult[]>(`/api/accounts/${encodeURIComponent(uin)}/reconcile`, {
       method: 'POST',

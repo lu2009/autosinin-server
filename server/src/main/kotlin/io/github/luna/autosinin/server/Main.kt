@@ -57,6 +57,11 @@ fun main() {
         friendOperator = friendOperator,
         beforeRun = { uin -> sessionManager.refreshIfStale(uin) },
         accountReady = { uin -> sessionManager.isReadyForTasks(uin) },
+        deviceInfo = { uin ->
+            sessionManager.getBot(uin)?.sessionStore?.let {
+                io.github.luna.autosinin.server.core.DeviceInfo(it.androidId, it.qimei)
+            }
+        },
     )
     val scheduler = TaskScheduler(
         ledger = ledger,

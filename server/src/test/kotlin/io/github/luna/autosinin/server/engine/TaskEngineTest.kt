@@ -42,6 +42,8 @@ class TaskEngineTest {
             "farm_login" to 1037,
             "video_ad" to 1021,
             "add_friend" to 23,
+            "song_exchange" to 1020,
+            "yuanbao_try" to 1052,
         )
         assertEquals(expected, TaskEngine.TASK_ID_MAP)
     }

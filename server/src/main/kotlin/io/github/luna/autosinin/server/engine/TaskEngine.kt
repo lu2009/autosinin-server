@@ -14,12 +14,18 @@ import io.github.luna.autosinin.protocol.MiniGameProtocolSession
 import io.github.luna.autosinin.protocol.MiniGameStatus
 import io.github.luna.autosinin.protocol.NovelSession
 import io.github.luna.autosinin.protocol.PublishTask
+import io.github.luna.autosinin.protocol.QqMusicAuth
+import io.github.luna.autosinin.protocol.SongExchangeTask
 import io.github.luna.autosinin.protocol.TaskPageAction
 import io.github.luna.autosinin.protocol.VideoAdTask
 import io.github.luna.autosinin.protocol.VipSign
 import io.github.luna.autosinin.protocol.VisitReport
 import io.github.luna.autosinin.protocol.WelfareClaim
+import io.github.luna.autosinin.protocol.YuanbaoAttributionTask
+import io.github.luna.autosinin.protocol.YuanbaoAuthClient
+import io.github.luna.autosinin.protocol.YuanbaoChatTask
 import io.github.luna.autosinin.server.core.AccountLedger
+import io.github.luna.autosinin.server.core.DeviceInfo
 import io.github.luna.autosinin.server.core.ProtoTransport
 import io.github.luna.autosinin.server.core.ServerLog
 import io.github.luna.autosinin.server.core.TaskRunRecord
@@ -46,6 +52,7 @@ class TaskEngine(
     private val beforeRun: ((String) -> Unit)? = null,
     private val gapRangeMs: LongRange = 3_000L..15_000L,
     private val accountReady: ((String) -> Boolean)? = null,
+    private val deviceInfo: ((String) -> DeviceInfo?)? = null,
 ) {
     val miniGameStatus = MiniGameStatus(transport)
     val dramaSso = DramaSso(transport)
@@ -63,6 +70,13 @@ class TaskEngine(
     val farmGateway = FarmGateway()
     val videoAdTask = VideoAdTask(transport)
     val addFriendTask = AddFriendTask(transport, friendOperator)
+
+    val qqMusicAuth = QqMusicAuth(transport, tickets, ledger)
+    val songExchangeTask = SongExchangeTask(qqMusicAuth, miniGameStatus)
+
+    val yuanbaoAuth = YuanbaoAuthClient(transport, ledger)
+    val yuanbaoChatTask = YuanbaoChatTask(yuanbaoAuth, ledger) { uin -> deviceInfo?.invoke(uin) }
+    val yuanbaoAttributionTask = YuanbaoAttributionTask(transport) { uin -> deviceInfo?.invoke(uin) }
 
     fun runAllEnabled(tasksFilter: Set<String>? = null, force: Boolean = false): List<TaskExecutionResult> {
         val accounts = ledger.listAccounts(onlyEnabled = true).filter { it.tasksEnabled }
@@ -138,7 +152,8 @@ class TaskEngine(
             )
         }
         val day = AccountLedger.todayKey()
-        val selected = if (tasksFilter.isNullOrEmpty()) DEFAULT_TASKS else DEFAULT_TASKS.filter { it in tasksFilter }
+        // 任务级白名单：手动 /run 带 filter 时以 filter 为准，否则按 账号白名单 > 全局 AUTOSININ_TASKS > 默认（去掉手动任务）
+        val selected = selectedTasks(uin, tasksFilter)
         val remoteSnapshot = if (!force) miniGameStatus.fetchAllTasks(uin) else null
         val results = ArrayList<TaskExecutionResult>(selected.size)
         var executed = 0
@@ -225,6 +240,27 @@ class TaskEngine(
         return results
     }
 
+    /** 本轮要跑的任务；跑法见 [allowedTaskKeys]。 */
+    internal fun selectedTasks(uin: String, tasksFilter: Set<String>?): List<String> {
+        val allow = allowedTaskKeys(uin)
+        val requested = tasksFilter?.takeIf { it.isNotEmpty() } ?: allow
+        return DEFAULT_TASKS.filter { it in requested }
+    }
+
+    /** kv_state `tasks.allow.<uin>`（逗号/空格分隔）优先，其次环境变量，最后默认白名单。 */
+    private fun allowedTaskKeys(uin: String): Set<String> {
+        val local = ledger.getState(allowKey(uin)).orEmpty()
+        if (local.isNotBlank()) return parseTaskKeys(local)
+        val global = System.getenv("AUTOSININ_TASKS").orEmpty()
+        if (global.isNotBlank()) return parseTaskKeys(global)
+        return DEFAULT_TASKS.toSet() - MANUAL_ONLY_TASKS
+    }
+
+    internal fun parseTaskKeys(raw: String): Set<String> =
+        raw.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
+    internal fun allowKey(uin: String): String = "tasks.allow.$uin"
+
     private fun executeSingle(uin: String, qqVersion: String, taskKey: String): Triple<Boolean, Boolean, String> {
         return when (taskKey) {
             "vip_sign" -> {
@@ -304,6 +340,29 @@ class TaskEngine(
                 val r = feedReadTask.run(uin)
                 Triple(r.ok, r.pending, r.detail)
             }
+            "yuanbao_try" -> {
+                val info = miniGameStatus.fetchTask(uin, 1052, "元宝")
+                if (info?.done == true) {
+                    Triple(true, false, "0x9172 已完成 1052")
+                } else {
+                    val attr = yuanbaoAttributionTask.run(uin, info?.jumpUrl.orEmpty(), qqVersion)
+                    if (!attr.ok) {
+                        Triple(false, false, "元宝归因失败: ${attr.detail}")
+                    } else {
+                        val chat = yuanbaoChatTask.run(uin)
+                        val done = runCatching { miniGameStatus.fetchTask(uin, 1052, "元宝")?.done }.getOrNull()
+                        Triple(
+                            chat.ok,
+                            false,
+                            "归因 ok; ${chat.detail}; 0x9172 done=$done（1052 为自确认任务）",
+                        )
+                    }
+                }
+            }
+            "song_exchange" -> {
+                val r = songExchangeTask.run(uin)
+                Triple(r.ok, r.pending, r.detail)
+            }
             "novel_read" -> {
                 val r = novelSession.run(uin)
                 Triple(r.ok, false, r.detail)
@@ -337,7 +396,12 @@ class TaskEngine(
             "farm_login",
             "video_ad",
             "add_friend",
+            "song_exchange",
+            "yuanbao_try",
         )
+        /** 默认不跑、只能手动 /run 触发的任务（元宝会注册账号+发消息）。 */
+        val MANUAL_ONLY_TASKS = setOf("yuanbao_try")
+
         internal val TASK_ID_MAP = mapOf(
             "welfare_claim" to 1024,
             "vip_sign" to 1048,
@@ -352,6 +416,8 @@ class TaskEngine(
             "farm_login" to 1037,
             "video_ad" to 1021,
             "add_friend" to 23,
+            "song_exchange" to 1020,
+            "yuanbao_try" to 1052,
         )
     }
 }

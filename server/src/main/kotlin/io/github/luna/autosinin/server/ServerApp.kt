@@ -26,6 +26,7 @@ import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -213,6 +214,23 @@ fun Application.configureAutoSininModule(
 
     val staticDir = resolveStaticDir()
 
+    val defaultAllowedTasks: Set<String> = TaskEngine.DEFAULT_TASKS.toSet() - TaskEngine.MANUAL_ONLY_TASKS
+    fun currentAllowlist(uin: String): Set<String> {
+        val custom = ledger.getState(engine.allowKey(uin)).orEmpty()
+        return if (custom.isNotBlank()) {
+            engine.parseTaskKeys(custom).intersect(TaskEngine.DEFAULT_TASKS.toSet())
+        } else {
+            defaultAllowedTasks
+        }
+    }
+    fun allowlistDto(uin: String): TaskAllowlistDto = TaskAllowlistDto(
+        uin = uin,
+        allowed = currentAllowlist(uin).sorted(),
+        customized = ledger.getState(engine.allowKey(uin)).orEmpty().isNotBlank(),
+        defaultAllowed = defaultAllowedTasks.sorted(),
+        manualOnly = TaskEngine.MANUAL_ONLY_TASKS.sorted(),
+    )
+
     routing {
         if (staticDir != null) {
             staticFiles("/assets", File(staticDir, "assets"))
@@ -377,6 +395,38 @@ fun Application.configureAutoSininModule(
                 return@patch
             }
             call.respond(ToggleTasksResponse(true, uin, req.enabled))
+        }
+
+        get("/api/accounts/{uin}/task-allowlist") {
+            val uin = call.parameters["uin"].orEmpty()
+            if (ledger.getAccount(uin) == null) {
+                call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+                return@get
+            }
+            call.respond(allowlistDto(uin))
+        }
+
+        put("/api/accounts/{uin}/task-allowlist") {
+            val uin = call.parameters["uin"].orEmpty()
+            if (ledger.getAccount(uin) == null) {
+                call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+                return@put
+            }
+            val req = runCatching { call.receive<SetTaskAllowlistRequest>() }.getOrElse {
+                call.respond(HttpStatusCode.BadRequest, ErrorResponse("invalid body"))
+                return@put
+            }
+            val normalized = req.allowed
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+                .intersect(TaskEngine.DEFAULT_TASKS.toSet())
+            val effective = if (normalized.isEmpty()) defaultAllowedTasks else normalized
+            ledger.setState(
+                engine.allowKey(uin),
+                if (effective == defaultAllowedTasks) "" else effective.joinToString(","),
+            )
+            call.respond(allowlistDto(uin))
         }
 
         post("/api/accounts/{uin}/renew") {
@@ -547,6 +597,18 @@ private fun resolveStaticDir(): File? {
     return candidates.firstOrNull { File(it, "index.html").isFile }
 }
 
+@Serializable
+data class TaskAllowlistDto(
+    val uin: String,
+    val allowed: List<String>,
+    val customized: Boolean,
+    val defaultAllowed: List<String>,
+    val manualOnly: List<String>,
+)
+
+@Serializable
+data class SetTaskAllowlistRequest(val allowed: List<String> = emptyList())
+
 private val TASK_CATALOG: List<TaskMetaDto> = listOf(
     TaskMetaDto("vip_sign", "会员官网连续签到奖励", "每日签到与权益", 1048),
     TaskMetaDto("daily_cards", "去日签卡打一次卡", "每日签到与权益", 28),
@@ -561,6 +623,8 @@ private val TASK_CATALOG: List<TaskMetaDto> = listOf(
     TaskMetaDto("farm_login", "每日登录QQ经典农场", "小游戏与广告", 1037),
     TaskMetaDto("video_ad", "完成视频任务获得加速时长", "小游戏与广告", 1021),
     TaskMetaDto("add_friend", "加一位好友", "社交关系", 23),
+    TaskMetaDto("song_exchange", "听歌领金币兑换加速", "小游戏与广告", 1020),
+    TaskMetaDto("yuanbao_try", "去元宝体验技能", "小游戏与广告", 1052),
 )
 
 private val backgroundScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
