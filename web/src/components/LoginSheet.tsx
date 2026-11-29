@@ -19,6 +19,9 @@ interface LoginSheetProps {
   onSuccess: (uin: string) => void;
 }
 
+// 底层仍是手机 QQ 9.3.85 协议，FetchQRCode 会直接返回 status=1（请求超时），被扫登录走不通
+const QR_ENABLED = false;
+
 export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginSheetProps) {
   const [mode, setMode] = useState<'android' | 'qr'>('android');
   const [uin, setUin] = useState(initialUin);
@@ -218,21 +221,31 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
           </button>
           <button
             type="button"
+            disabled={!QR_ENABLED}
+            title={QR_ENABLED ? undefined : '移动端协议不支持被扫，请改用 QQ 号码 + 密码登录'}
             onClick={() => {
+              if (!QR_ENABLED) return;
               setMode('qr');
               setLoginState(null);
               setError('');
             }}
-            className="flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[13px] font-medium transition-all"
+            className="flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[13px] font-medium transition-all disabled:cursor-not-allowed"
             style={{
               backgroundColor: mode === 'qr' ? 'var(--apple-surface)' : 'transparent',
               boxShadow: mode === 'qr' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+              opacity: QR_ENABLED ? 1 : 0.4,
             }}
           >
             <QrCode className="h-3.5 w-3.5" />
             扫码登录
           </button>
         </div>
+
+        {!QR_ENABLED && (
+          <p className="-mt-3 mb-4 text-[11px] leading-relaxed" style={{ color: 'var(--apple-text-secondary)' }}>
+            扫码登录暂不可用：手机 QQ 协议已不接受被扫，请使用左侧密码登录。
+          </p>
+        )}
 
         {/* Android Login Form */}
         {mode === 'android' && (
@@ -284,7 +297,7 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
         )}
 
         {/* QR Login */}
-        {mode === 'qr' && (
+        {QR_ENABLED && mode === 'qr' && (
           <div className="flex flex-col items-center py-2 text-center">
             {!loginState?.pngBase64 ? (
               <button
