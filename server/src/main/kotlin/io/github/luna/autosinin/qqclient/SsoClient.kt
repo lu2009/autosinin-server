@@ -586,6 +586,8 @@ class SsoClient(
             "HttpConn.0x6ff_501",
             "trpc.commercial.dataworks.UserActionReport_sso.SsoReport",
             "trpc.lplan.feed_svr.StatusWrite.SsoPostStatus",
+            "trpc.login.ecdh.EcdhService.SsoKeyExchange",
+            "trpc.login.ecdh.EcdhService.SsoNTLoginEasyLogin",
             "wtlogin.login",
             "wtlogin.trans_emp",
             "wtlogin.exchange_emp",

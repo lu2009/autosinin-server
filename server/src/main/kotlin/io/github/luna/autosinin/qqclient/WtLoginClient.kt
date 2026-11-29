@@ -85,15 +85,21 @@ class WtLoginClient(
     suspend fun renewSession() = renewWithA1()
 
     private suspend fun renewWithA1() {
-        val result = sendWtLogin(0x09) {
-            buildQrExchangeTlv(
-                energy = fetchEnergy(0x09),
-                debugXwid = fetchDebugXwid(0x09),
-            )
+        when (val r = NtLoginClient(sso).easyLogin(store.wloginSigs.a1)) {
+            is NtLoginClient.Result.Success -> {
+                if (r.tickets.a1.isNotEmpty()) store.wloginSigs.a1 = r.tickets.a1
+                store.wloginSigs.a2 = r.tickets.a2
+                store.wloginSigs.d2 = r.tickets.d2
+                if (r.tickets.d2Key.isNotEmpty()) store.wloginSigs.d2Key = r.tickets.d2Key
+                ServerLog.i(
+                    TAG,
+                    "uin=${store.uin} EasyLogin 续期成功 a2=${r.tickets.a2.size}B d2=${r.tickets.d2.size}B",
+                )
+                online()
+            }
+            is NtLoginClient.Result.Failure ->
+                error("EasyLogin failed code=${r.code} ${r.title} ${r.content}")
         }
-        check(result.state == 0) { "A1 renewal failed with state=${result.state}" }
-        applyLoginSuccessTlvs(result.tlvPack)
-        online()
     }
 
     suspend fun online() {
