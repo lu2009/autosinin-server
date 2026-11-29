@@ -27,6 +27,8 @@ class WelfareClaim(
         val detail: String,
         val benefitName: String? = null,
         val billNo: String? = null,
+        val attempts: Int = 0,
+        val alreadyClaimed: Boolean = false,
     )
 
     data class Benefit(val id: Long, val name: String, val merchantId: Long = 0)
@@ -48,7 +50,10 @@ class WelfareClaim(
         val candidates = prioritize(picked, lastSuccessId)
 
         ServerLog.i(TAG, "uin=$uin candidates(${candidates.size})=${candidates.take(20).joinToString { "${it.id}:${it.name}" }}")
+        var attempts = 0
+        var alreadyName: String? = null
         for (b in candidates.take(40)) {
+            attempts++
             val detail = post(
                 "$CLUB/mono/api/trpc/qqva/vipopen_benefits_center_server/benefit_service/Vipopen/GetBenefitsDetail" +
                     "?ADTAG=level&g_tk=${TicketProvider.bkn(clubPskey)}",
@@ -70,12 +75,20 @@ class WelfareClaim(
             if (code == 0) {
                 lastSuccessId = b.id
                 val bill = exec.optString("bill_no").orEmpty()
-                ServerLog.i(TAG, "uin=$uin claimed ${b.name} bill=$bill")
-                return Result(true, "领取成功", b.name, bill)
+                ServerLog.i(TAG, "uin=$uin 第 $attempts 次尝试成功领取 ${b.name} bill=$bill")
+                return Result(true, "第 $attempts 次尝试领取成功", b.name, bill, attempts)
             }
-            ServerLog.w(TAG, "uin=$uin ExecAct code=$code for ${b.id}")
+            if (code == ALREADY_CLAIMED) {
+                alreadyName = b.name
+                ServerLog.i(TAG, "uin=$uin ${b.name} 今日已领取（第 $attempts 次尝试）")
+                break
+            }
+            ServerLog.w(TAG, "uin=$uin 第 $attempts 次尝试 code=$code for ${b.id}")
         }
-        return Result(false, "领取失败（无可领券或接口拒绝）")
+        if (alreadyName != null) {
+            return Result(true, "今日已领取（第 $attempts 次尝试）", alreadyName, null, attempts, alreadyClaimed = true)
+        }
+        return Result(false, "领取失败（试了 $attempts 张券均不可领）", attempts = attempts)
     }
 
     private fun findTianxuan(o: JSONObject?, depth: Int = 0): JSONObject? {
@@ -116,6 +129,7 @@ class WelfareClaim(
 
     companion object {
         private const val TAG = "WELFARE"
+        private const val ALREADY_CLAIMED = -4020
         private const val CLUB = "https://club.vip.qq.com"
         private const val ACT = "https://act.qzone.qq.com"
         private val jsonType = "application/json; charset=utf-8".toMediaType()
