@@ -2,7 +2,7 @@ package io.github.luna.autosinin.server.acidify
 
 import io.github.luna.autosinin.protocol.AddFriendTask
 import io.github.luna.autosinin.protocol.PbEdit
-import io.github.luna.autosinin.qqclient.SsoClient
+import io.github.luna.autosinin.server.core.ProtoTransport
 import io.github.luna.autosinin.server.core.ServerLog
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
@@ -12,6 +12,7 @@ import java.io.ByteArrayOutputStream
  */
 class AcidifyFriendOperator(
     private val sessionManager: AcidifySessionManager,
+    private val transport: ProtoTransport = AcidifyTransport(sessionManager),
 ) : AddFriendTask.FriendOperator {
 
     override fun deleteFriendIfPresent(uin: String, targetUin: Long): Boolean {
@@ -19,15 +20,13 @@ class AcidifyFriendOperator(
         if (!client.isOnline) return false
         return runCatching {
             runBlocking {
-                val uid = findFriendUid(client, targetUin) ?: return@runBlocking false
-                val delBody = buildDeleteFriendBody(uid)
-                val oidbReq = buildOidbPkg(0x126b, 0, delBody)
-                val rsp = client.sendPacket("OidbSvcTrpcTcp.0x126b_0", oidbReq, 15_000L)
-                if (rsp.retCode != 0) {
-                    ServerLog.w("ADDFRIEND", "uin=$uin delete friend=$targetUin failed: sso code=${rsp.retCode} ${rsp.extra}")
+                val uid = findFriendUid(uin, targetUin) ?: return@runBlocking false
+                val rsp = transport.sendOidb(uin, 0x126b, 0, buildDeleteFriendBody(uid), "delete_friend")
+                if (rsp.code != 0) {
+                    ServerLog.w("ADDFRIEND", "uin=$uin delete friend=$targetUin failed: sso code=${rsp.code} ${rsp.msg}")
                     return@runBlocking false
                 }
-                val oidbCode = readVarintField(rsp.response, 3) ?: -1L
+                val oidbCode = readVarintField(rsp.bytes ?: ByteArray(0), 3) ?: -1L
                 if (oidbCode != 0L) {
                     ServerLog.w("ADDFRIEND", "uin=$uin delete friend=$targetUin failed: oidb code=$oidbCode")
                     return@runBlocking false
@@ -40,7 +39,7 @@ class AcidifyFriendOperator(
         }.getOrDefault(false)
     }
 
-    private suspend fun findFriendUid(client: SsoClient, targetUin: Long): String? {
+    private suspend fun findFriendUid(uin: String, targetUin: Long): String? {
         var nextUin: Long? = null
         repeat(10) {
             val reqBody = ByteArrayOutputStream().apply {
@@ -50,11 +49,11 @@ class AcidifyFriendOperator(
                 }
                 write(PbEdit.varintField(6, 1L))
             }.toByteArray()
-            val oidbReq = buildOidbPkg(0xfd4, 1, reqBody)
-            val rsp = client.sendPacket("OidbSvcTrpcTcp.0xfd4_1", oidbReq, 15_000L)
-            if (rsp.retCode != 0) return null
-            val oidbCode = readVarintField(rsp.response, 3) ?: -1L
-            val oidbBody = readBytesField(rsp.response, 4)
+            val rsp = transport.sendOidb(uin, 0xfd4, 1, reqBody, "friend_list")
+            if (rsp.code != 0) return null
+            val raw = rsp.bytes ?: return null
+            val oidbCode = readVarintField(raw, 3) ?: -1L
+            val oidbBody = readBytesField(raw, 4)
             if (oidbCode != 0L || oidbBody == null) return null
 
             val found = parseFriendListAndCheck(oidbBody, targetUin)
@@ -64,12 +63,6 @@ class AcidifyFriendOperator(
         }
         return null
     }
-
-    private fun buildOidbPkg(cmd: Int, svc: Int, body: ByteArray): ByteArray =
-        PbEdit.varintField(1, cmd.toLong()) +
-            PbEdit.varintField(2, svc.toLong()) +
-            PbEdit.bytes(4, body) +
-            PbEdit.bytes(6, "android 9.3.85".toByteArray(Charsets.UTF_8))
 
     private fun buildDeleteFriendBody(targetUid: String): ByteArray {
         val f3 = ByteArrayOutputStream().apply {
