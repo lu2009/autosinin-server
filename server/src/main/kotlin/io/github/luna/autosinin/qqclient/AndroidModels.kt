@@ -96,6 +96,7 @@ data class AndroidSessionStore(
     var uin: Long = 0L,
     var password: String = "",
     var uid: String = "",
+    var nickname: String = "",
     var state: State = State(),
     var wloginSigs: WLoginSigs = WLoginSigs(),
     var guid: ByteArray = ByteArray(16),

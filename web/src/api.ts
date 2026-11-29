@@ -178,6 +178,6 @@ export const api = {
     }),
 };
 
-export function qqAvatarUrl(uin: string): string {
-  return `https://q1.qlogo.cn/g?b=qq&nk=${encodeURIComponent(uin)}&s=100`;
+export function qqAvatarUrl(uin: string, size = 100): string {
+  return `https://q1.qlogo.cn/g?b=qq&nk=${encodeURIComponent(uin)}&s=${size}`;
 }

@@ -565,6 +565,7 @@ class SsoClient(
             "OidbSvcTrpcTcp.0x7c2_5",
             "OidbSvcTrpcTcp.0x126b_0",
             "OidbSvcTrpcTcp.0xfd4_1",
+            "OidbSvcTrpcTcp.0xfe1_2",
             "OidbSvcTrpcTcp.0x9a2_12",
             "OidbSvcTrpcTcp.0x911a_19",
             "OidbSvcTrpcTcp.0x911a_22",

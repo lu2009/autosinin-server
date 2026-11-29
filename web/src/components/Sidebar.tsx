@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Clock, Plus, ShieldAlert, Server, X } from 'lucide-react';
-import { AccountDto, HealthDto, SchedulerDto, SignHealthDto, qqAvatarUrl } from '../api';
+import { AccountDto, HealthDto, SchedulerDto, SignHealthDto } from '../api';
 import { ActivityRing } from './ActivityRing';
+import { QqAvatar } from './QqAvatar';
 
 interface SidebarProps {
   accounts: AccountDto[];
@@ -138,12 +139,7 @@ export function Sidebar({
                 }}
               >
                 <div className="relative shrink-0">
-                  <img
-                    src={qqAvatarUrl(acc.uin)}
-                    alt={acc.uin}
-                    className="h-9 w-9 rounded-full object-cover"
-                    style={{ backgroundColor: 'var(--apple-surface-secondary)' }}
-                  />
+                  <QqAvatar uin={acc.uin} nickname={acc.nickname} size={36} />
                   <span
                     className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2"
                     style={{

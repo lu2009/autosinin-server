@@ -20,9 +20,9 @@ import {
   StatusTaskDto,
   TaskMetaDto,
   TaskRunDto,
-  qqAvatarUrl,
 } from '../api';
 import { ActivityRing } from './ActivityRing';
+import { QqAvatar } from './QqAvatar';
 
 interface AccountDetailProps {
   account: AccountDto;
@@ -118,11 +118,7 @@ export function AccountDetail({
             >
               <Menu className="h-4 w-4" />
             </button>
-            <img
-              src={qqAvatarUrl(account.uin)}
-              alt={account.uin}
-              className="h-11 w-11 rounded-full object-cover shadow-xs"
-            />
+            <QqAvatar uin={account.uin} nickname={account.nickname} size={44} className="shadow-xs" />
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-[20px] font-semibold tracking-tight">

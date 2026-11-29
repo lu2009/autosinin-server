@@ -96,6 +96,14 @@ data class ToggleTasksResponse(
 )
 
 @Serializable
+data class ProfileRefreshResponse(
+    val ok: Boolean,
+    val uin: String,
+    val nickname: String = "",
+    val detail: String = "",
+)
+
+@Serializable
 data class SchedulerConfigRequest(
     val windowStart: String? = null,
     val windowEnd: String? = null,
@@ -363,6 +371,21 @@ fun Application.configureAutoSininModule(
             val uin = call.parameters["uin"].orEmpty()
             val ok = mgr.renewNow(uin)
             call.respond(RunAcceptedResponse(ok, if (ok) "续期成功" else "续期失败，详见日志"))
+        }
+
+        post("/api/accounts/{uin}/profile") {
+            val mgr = sessionManager
+            if (mgr == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("session manager disabled"))
+                return@post
+            }
+            val uin = call.parameters["uin"].orEmpty()
+            val nickname = mgr.refreshProfile(uin)
+            if (nickname == null) {
+                call.respond(HttpStatusCode.BadGateway, ProfileRefreshResponse(false, uin, "", "拉取昵称失败，详见服务端日志"))
+                return@post
+            }
+            call.respond(ProfileRefreshResponse(true, uin, nickname))
         }
 
         post("/api/accounts/{uin}/reconcile") {

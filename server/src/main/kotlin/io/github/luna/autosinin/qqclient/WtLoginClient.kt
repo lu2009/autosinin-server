@@ -373,6 +373,28 @@ class WtLoginClient(
             val uid = rspNt?.let { readPbBytes(it, 1)?.toString(Charsets.UTF_8) }
             if (!uid.isNullOrEmpty()) store.uid = uid
         }
+
+        val nickname = parseNicknameTlv(internalTlv[0x11A]) ?: parseNicknameTlv(tlvPack[0x11A])
+        if (!nickname.isNullOrBlank()) {
+            store.nickname = nickname
+            ServerLog.i(TAG, "uin=${store.uin} 登录包 tlv11a 昵称=$nickname")
+        }
+    }
+
+    /** TLV 0x11A: face(2) + age(1) + gender(1) + nickLen(1) + nick(UTF-8)。 */
+    private fun parseNicknameTlv(tlv: ByteArray?): String? {
+        if (tlv == null || tlv.size < 6) return null
+        val nickLen = tlv[4].toInt() and 0xff
+        if (nickLen == 0 || tlv.size < 5 + nickLen) return null
+        val raw = tlv.copyOfRange(5, 5 + nickLen)
+        val text = runCatching {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(raw))
+                .toString()
+        }.getOrNull() ?: return null
+        return text.trim().ifEmpty { null }
     }
 
     private suspend fun sendTransEmp(subCmd: Int, code2d: ByteArray): ByteArray {

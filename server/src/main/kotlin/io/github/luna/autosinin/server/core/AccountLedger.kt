@@ -55,6 +55,8 @@ data class TaskRunRecord(
 interface AccountLedger {
     fun setTasksEnabled(uin: String, enabled: Boolean): Boolean
 
+    fun setNickname(uin: String, nickname: String): Boolean
+
     fun upsertAccount(account: AccountInfo)
     fun getAccount(uin: String): AccountInfo?
     fun listAccounts(onlyEnabled: Boolean = false): List<AccountInfo>

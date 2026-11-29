@@ -105,8 +105,21 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
         }
     }
 
+    override fun setNickname(uin: String, nickname: String): Boolean {
+        if (nickname.isBlank()) return false
+        return withConn { conn ->
+            conn.prepareStatement("UPDATE accounts SET nickname = ?, updated_at = ? WHERE uin = ?").use { ps ->
+                ps.setString(1, nickname)
+                ps.setLong(2, System.currentTimeMillis())
+                ps.setString(3, uin)
+                ps.executeUpdate() > 0
+            }
+        }
+    }
+
     override fun upsertAccount(account: AccountInfo) {
         withConn { conn ->
+            // tasks_enabled 只在创建时写入：后续 upsert 不能覆盖用户在界面上的选择
             conn.prepareStatement(
                 """
                 INSERT INTO accounts (uin, nickname, enabled, tasks_enabled, qq_version, updated_at)
@@ -114,7 +127,6 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
                 ON CONFLICT(uin) DO UPDATE SET
                     nickname = excluded.nickname,
                     enabled = excluded.enabled,
-                    tasks_enabled = excluded.tasks_enabled,
                     qq_version = excluded.qq_version,
                     updated_at = excluded.updated_at;
                 """.trimIndent(),

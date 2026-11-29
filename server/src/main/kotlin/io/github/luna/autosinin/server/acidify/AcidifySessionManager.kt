@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.server.acidify
 
+import io.github.luna.autosinin.protocol.SelfProfile
 import io.github.luna.autosinin.qqclient.AndroidAppInfo
 import io.github.luna.autosinin.qqclient.AndroidSessionStore
 import io.github.luna.autosinin.qqclient.DeviceProfile
@@ -18,6 +19,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -74,6 +76,7 @@ class AcidifySessionManager(
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.SECONDS)
         .build()
+    private val selfProfile by lazy { SelfProfile(AcidifyTransport(this)) }
 
     init {
         sessionDir.mkdirs()
@@ -84,6 +87,36 @@ class AcidifySessionManager(
     fun getBot(uin: String): SsoClient? = clients[uin]
 
     fun listOnlineUins(): List<String> = clients.entries.filter { it.value.isOnline }.map { it.key }.sorted()
+
+    /**
+     * 上线后补一条账号记录（保留用户已设置的每日任务开关），昵称缺失时保留旧值。
+     */
+    private fun touchAccount(uin: String, nickname: String = "") {
+        val existing = ledger.getAccount(uin)
+        ledger.upsertAccount(
+            AccountInfo(
+                uin = uin,
+                nickname = nickname.ifBlank { existing?.nickname.orEmpty() },
+                enabled = true,
+                tasksEnabled = existing?.tasksEnabled ?: true,
+                qqVersion = existing?.qqVersion ?: "9.3.85",
+            ),
+        )
+    }
+
+    /** 通过 0xfe1_2 拉取真实昵称并落库；失败返回 null，不影响登录。 */
+    suspend fun refreshProfile(uin: String): String? = withContext(Dispatchers.IO) {
+        val uid = clients[uin]?.sessionStore?.uid.orEmpty()
+        val profile = runCatching { selfProfile.fetch(uin, uid) }.getOrElse {
+            ServerLog.w(TAG, "uin=$uin 拉取昵称异常：${it.javaClass.simpleName}: ${it.message}")
+            null
+        } ?: return@withContext null
+        if (!ledger.setNickname(uin, profile.nickname)) {
+            ledger.upsertAccount(AccountInfo(uin = uin, nickname = profile.nickname, enabled = true))
+        }
+        clients[uin]?.sessionStore?.nickname = profile.nickname
+        profile.nickname
+    }
 
     /** 启动时自动从 sessionDir 加载已保存的 AndroidSessionStore 并尝试重连上线。 */
     fun restoreAllSessions() {
@@ -118,7 +151,8 @@ class AcidifySessionManager(
             clients[uin] = sso
             needVerify.remove(uin)
             saveAndroidSession(uin, store)
-            ledger.upsertAccount(AccountInfo(uin = uin, nickname = uin, enabled = true))
+            touchAccount(uin, store.nickname)
+            refreshProfile(uin)
             ServerLog.i(TAG, "uin=$uin android session restored and logged in")
         }.onFailure {
             val msg = it.message.orEmpty()
@@ -207,7 +241,8 @@ class AcidifySessionManager(
                 // 手动登录成功即解除熔断，否则该账号后续掉线将不再自动恢复
                 needVerify.remove(uinStr)
                 saveAndroidSession(uinStr, store)
-                ledger.upsertAccount(AccountInfo(uin = uinStr, nickname = uinStr, enabled = true))
+                touchAccount(uinStr, store.nickname)
+                refreshProfile(uinStr)
                 qrSessions[qrId] = QrLoginStateDto(qrId = qrId, status = "LOGGED_IN", uin = uinStr)
                 ServerLog.i(TAG, "uin=$uinStr android QR login succeeded")
             }.onFailure { err ->
@@ -270,7 +305,8 @@ class AcidifySessionManager(
                 clients[uinStr] = sso
                 needVerify.remove(uinStr)
                 saveAndroidSession(uinStr, store)
-                ledger.upsertAccount(AccountInfo(uin = uinStr, nickname = uinStr, enabled = true))
+                touchAccount(uinStr, store.nickname)
+                refreshProfile(uinStr)
                 qrSessions[loginId] = QrLoginStateDto(qrId = loginId, status = "LOGGED_IN", uin = uinStr)
                 ServerLog.i(TAG, "uin=$uinStr android login succeeded (mode=$protocolMode)")
             }.onFailure { err ->
@@ -543,7 +579,8 @@ class AcidifySessionManager(
         clients[uin]?.close()
         clients[uin] = sso
         saveAndroidSession(uin, store)
-        ledger.upsertAccount(AccountInfo(uin = uin, nickname = uin, enabled = true))
+        touchAccount(uin, store.nickname)
+        refreshProfile(uin)
     }
 
     /** 当前需要人工验证的账号（供 UI 提示）。 */
