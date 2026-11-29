@@ -81,7 +81,7 @@ class NovelSession(private val transport: ProtoTransport) {
     private fun sendStep(uin: String, cmd: String, body: ByteArray): Boolean {
         val trace = "${uin}_novel_${System.currentTimeMillis()}"
         val r = transport.sendPbRaw(uin, cmd, body, trace)
-        return r.code == 0 || (r.bytes?.isNotEmpty() == true)
+        return r.code == 0
     }
 
     companion object {

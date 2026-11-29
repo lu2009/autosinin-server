@@ -34,7 +34,9 @@ class FeedReadTask(
                 lastDetail = "回包没有可用 feed cell（cells=$cellCount）"
                 break
             }
-            val fresh = records.filter { rec -> collected.none { it.contentEquals(rec) } }
+            // 同一轮/跨轮的 feed 会用同一个 feedKey，但 record 里的时间戳每轮都变，不能按整段字节比较
+            val seen = collected.mapTo(HashSet()) { VisitReport.recordKey(it) }
+            val fresh = records.filter { seen.add(VisitReport.recordKey(it)) }
             if (fresh.isEmpty()) {
                 emptyRounds++
                 ServerLog.i(TAG, "uin=$uin round=${round + 1} 无新动态（连续 $emptyRounds 轮）")

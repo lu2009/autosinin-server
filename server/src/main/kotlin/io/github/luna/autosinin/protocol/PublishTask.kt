@@ -28,7 +28,7 @@ class PublishTask(private val transport: ProtoTransport) {
         )
         val r = transport.sendPbRaw(uin, PublishReplay.CMD, body, trace)
         ServerLog.i(TAG, "uin=$uin publishMood ${r.detail}")
-        val ok = r.code == 0 || (r.bytes?.isNotEmpty() == true)
+        val ok = r.code == 0
         return Result(ok, if (ok) "公开说说发布已受理 ${r.detail}" else "说说发布失败 ${r.detail}")
     }
 
@@ -47,7 +47,7 @@ class PublishTask(private val transport: ProtoTransport) {
         )
         val r = transport.sendPbRaw(uin, PublishReplay.CMD, body, trace)
         ServerLog.i(TAG, "uin=$uin publishBlindBox ${r.detail}")
-        val ok = r.code == 0 || (r.bytes?.isNotEmpty() == true)
+        val ok = r.code == 0
         return Result(ok, if (ok) "盲盒签发布已受理 ${r.detail}" else "盲盒签发布失败 ${r.detail}")
     }
 
