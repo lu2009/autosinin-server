@@ -30,6 +30,16 @@ class NtLoginClient(private val sso: SsoClient) {
     private data class CachedSession(val key: ByteArray, val ticket: ByteArray, val expireAt: Long)
 
     suspend fun easyLogin(a1: ByteArray): Result {
+        val result = runCatching { doEasyLogin(a1) }
+            .getOrElse { Result.Failure(-1, "easyLogin exception", it.message.orEmpty()) }
+        if (result is Result.Failure) {
+            sessions.remove(uinString())
+            ServerLog.w(TAG, "uin=${sso.sessionStore.uin} EasyLogin 失败，已清理密钥交换缓存：${result.code}")
+        }
+        return result
+    }
+
+    private suspend fun doEasyLogin(a1: ByteArray): Result {
         ensureKeyExchange()
         val key = sessionKey ?: error("key exchange not ready")
         val ticket = sessionTicket ?: error("session ticket missing")
@@ -103,6 +113,15 @@ class NtLoginClient(private val sso: SsoClient) {
     }
 
     private suspend fun ensureKeyExchange() {
+        try {
+            doEnsureKeyExchange()
+        } catch (e: Exception) {
+            sessions.remove(uinString())
+            throw e
+        }
+    }
+
+    private suspend fun doEnsureKeyExchange() {
         val uinKey = uinString()
         val now = System.currentTimeMillis() / 1000
         if (sessionKey == null || sessionTicket == null || now >= sessionExpireAt - 300) {
