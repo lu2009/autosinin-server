@@ -25,6 +25,8 @@ export interface AccountDto {
   failedCount: number;
   totalCount: number;
   riskRestricted: boolean;
+  /** 非空表示已熔断自动恢复，需要人工重新登录，内容是具体原因 */
+  verifyReason: string;
 }
 
 export interface TaskMetaDto {

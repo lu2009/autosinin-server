@@ -235,6 +235,31 @@ export function AccountDetail({
         </div>
       </header>
 
+      {account.verifyReason && (
+        <div
+          className="flex flex-wrap items-center gap-2 border-b px-5 py-2.5 text-[12px] lg:px-8"
+          style={{
+            backgroundColor: 'rgba(255, 149, 0, 0.12)',
+            borderColor: 'var(--apple-separator)',
+          }}
+        >
+          <ShieldAlert className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--apple-orange)' }} />
+          <span className="font-semibold" style={{ color: 'var(--apple-orange)' }}>
+            自动恢复已熔断，需人工重新登录
+          </span>
+          <span className="min-w-0 flex-1 truncate" style={{ color: 'var(--apple-text-secondary)' }} title={account.verifyReason}>
+            {account.verifyReason}
+          </span>
+          <button
+            onClick={() => onRelogin(account.uin)}
+            className="shrink-0 rounded-full px-3 py-1 text-[12px] font-semibold text-white transition-opacity hover:opacity-90"
+            style={{ backgroundColor: 'var(--apple-orange)' }}
+          >
+            重新登录
+          </button>
+        </div>
+      )}
+
       {/* Scrollable Body */}
       <main className="flex-1 overflow-y-auto px-5 py-6 lg:px-8">
         {tab === 'overview' && (

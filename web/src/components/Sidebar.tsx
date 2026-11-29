@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Clock, Plus, ShieldAlert, Server, X } from 'lucide-react';
+import { AlertTriangle, Clock, Plus, ShieldAlert, Server, X } from 'lucide-react';
 import { AccountDto, HealthDto, SchedulerDto, SignHealthDto } from '../api';
 import { ActivityRing } from './ActivityRing';
 import { QqAvatar } from './QqAvatar';
@@ -184,12 +184,20 @@ export function Sidebar({
                         style={{ color: active ? '#ffffff' : 'var(--apple-red)' }}
                       />
                     )}
+                    {acc.verifyReason && (
+                      <span title={acc.verifyReason} className="shrink-0">
+                        <AlertTriangle
+                          className="h-3.5 w-3.5"
+                          style={{ color: active ? '#ffffff' : 'var(--apple-orange)' }}
+                        />
+                      </span>
+                    )}
                   </div>
                   <div
                     className="tabular-nums truncate text-[11px]"
                     style={{ color: active ? 'rgba(255,255,255,0.82)' : 'var(--apple-text-tertiary)' }}
                   >
-                    {acc.uin} · {acc.online ? '在线' : '离线'}
+                    {acc.uin} · {acc.verifyReason ? '需人工验证' : acc.online ? '在线' : '离线'}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
