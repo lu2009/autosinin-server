@@ -25,18 +25,51 @@ class NtLoginClient(private val sso: SsoClient) {
     private var sessionKey: ByteArray? = null
     private var sessionTicket: ByteArray? = null
     private var sessionExpireAt: Long = 0L
+    private var sessionFromCache = false
     private var cookie: String = ""
 
     private data class CachedSession(val key: ByteArray, val ticket: ByteArray, val expireAt: Long)
 
+    /**
+     * 复用缓存会话密钥失败时，服务端多半已经把它作废了，换一套密钥交换重试一次；
+     * 全新换取仍失败说明 a1 本身不可用，不再重试（避免重复登录推高风险）。
+     */
     suspend fun easyLogin(a1: ByteArray): Result {
-        val result = runCatching { doEasyLogin(a1) }
-            .getOrElse { Result.Failure(-1, "easyLogin exception", it.message.orEmpty()) }
-        if (result is Result.Failure) {
+        val first = attempt(a1)
+        if (first is Result.Success) return first
+        val result = first as Result.Failure
+
+        if (!sessionFromCache) {
             sessions.remove(uinString())
-            ServerLog.w(TAG, "uin=${sso.sessionStore.uin} EasyLogin 失败，已清理密钥交换缓存：${result.code}")
+            ServerLog.w(TAG, "uin=${sso.sessionStore.uin} EasyLogin 失败：${result.code} ${result.title}")
+            return result
         }
-        return result
+
+        ServerLog.w(
+            TAG,
+            "uin=${sso.sessionStore.uin} 缓存会话密钥失效（${result.code}），重新密钥交换后重试一次",
+        )
+        dropSession()
+        val second = attempt(a1)
+        if (second is Result.Success) {
+            ServerLog.i(TAG, "uin=${sso.sessionStore.uin} 重新密钥交换后 EasyLogin 成功")
+            return second
+        }
+        val retry = second as Result.Failure
+        sessions.remove(uinString())
+        ServerLog.w(TAG, "uin=${sso.sessionStore.uin} EasyLogin 重试仍失败：${retry.code} ${retry.title}")
+        return retry
+    }
+
+    private suspend fun attempt(a1: ByteArray): Result =
+        runCatching { doEasyLogin(a1) }
+            .getOrElse { Result.Failure(-1, "easyLogin exception", it.message.orEmpty()) }
+
+    private fun dropSession() {
+        sessions.remove(uinString())
+        sessionKey = null
+        sessionTicket = null
+        sessionExpireAt = 0L
     }
 
     private suspend fun doEasyLogin(a1: ByteArray): Result {
@@ -125,12 +158,12 @@ class NtLoginClient(private val sso: SsoClient) {
         val uinKey = uinString()
         val now = System.currentTimeMillis() / 1000
         if (sessionKey == null || sessionTicket == null || now >= sessionExpireAt - 300) {
-            sessions[uinKey]?.let { cached ->
-                if (now < cached.expireAt - 300) {
-                    sessionKey = cached.key
-                    sessionTicket = cached.ticket
-                    sessionExpireAt = cached.expireAt
-                }
+            val cached = sessions[uinKey]
+            if (cached != null && now < cached.expireAt - 300) {
+                sessionKey = cached.key
+                sessionTicket = cached.ticket
+                sessionExpireAt = cached.expireAt
+                sessionFromCache = true
             }
         }
         if (sessionKey != null && sessionTicket != null && now < sessionExpireAt - 300) return
@@ -181,6 +214,7 @@ class NtLoginClient(private val sso: SsoClient) {
         sessionKey = key
         sessionTicket = ticket
         sessionExpireAt = if (expire > 1_000_000_000L) expire else (System.currentTimeMillis() / 1000) + 3600
+        sessionFromCache = false
         sessions[uinKey] = CachedSession(key, ticket, sessionExpireAt)
         ServerLog.i(TAG, "uin=${sso.sessionStore.uin} key exchange ok, expire=$sessionExpireAt")
     }

@@ -240,6 +240,7 @@ class AcidifySessionManager(
                 clients[uinStr] = sso
                 // 手动登录成功即解除熔断，否则该账号后续掉线将不再自动恢复
                 needVerify.remove(uinStr)
+                clearRenewState(uinStr)
                 saveAndroidSession(uinStr, store)
                 touchAccount(uinStr, store.nickname)
                 refreshProfile(uinStr)
@@ -304,6 +305,7 @@ class AcidifySessionManager(
                 clients[uinStr]?.close()
                 clients[uinStr] = sso
                 needVerify.remove(uinStr)
+                clearRenewState(uinStr)
                 saveAndroidSession(uinStr, store)
                 touchAccount(uinStr, store.nickname)
                 refreshProfile(uinStr)
@@ -401,6 +403,12 @@ class AcidifySessionManager(
     private val renewCooldownUntil = ConcurrentHashMap<String, Long>()
     private val lastRenewSuccessAt = ConcurrentHashMap<String, Long>()
 
+    /** 手动登录成功后旧票据已作废，续期相关的限流状态一并清掉，否则新票据的 -10003 会被冷却误拦。 */
+    private fun clearRenewState(uin: String) {
+        lastRenewSuccessAt.remove(uin)
+        renewCooldownUntil.remove(uin)
+    }
+
     /** 需要人工验证（滑块/短信），自动恢复到此为止。 */
     private class NeedVerification(message: String) : Exception(message)
 
@@ -413,6 +421,7 @@ class AcidifySessionManager(
         return try {
             WtLoginClient(client).renewSession()
             saveAndroidSession(uin, client.sessionStore)
+            lastRenewSuccessAt[uin] = System.currentTimeMillis()
             ServerLog.i(TAG, "uin=$uin 手动续期成功")
             true
         } catch (e: Exception) {
@@ -463,6 +472,7 @@ class AcidifySessionManager(
             runCatching {
                 WtLoginClient(client).renewSession()
                 saveAndroidSession(uin, client.sessionStore)
+                lastRenewSuccessAt[uin] = System.currentTimeMillis()
                 ServerLog.i(TAG, "uin=$uin 任务前刷新票据成功（原 p_skey 已 ${ageMs / 60_000} 分钟）")
             }.onFailure { err ->
                 ServerLog.w(TAG, "uin=$uin 任务前刷新票据失败：${err.message}")
@@ -491,6 +501,7 @@ class AcidifySessionManager(
                     runCatching {
                         WtLoginClient(client).renewSession()
                         saveAndroidSession(uin, client.sessionStore)
+                        lastRenewSuccessAt[uin] = System.currentTimeMillis()
                         ServerLog.i(TAG, "uin=$uin 定时续期成功（下次约 ${(next - System.currentTimeMillis()) / 60_000} 分钟后）")
                     }.onFailure { err ->
                         ServerLog.w(TAG, "uin=$uin 定时续期失败：${err.message}，转入自动恢复")
