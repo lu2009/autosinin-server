@@ -123,6 +123,7 @@ class NtLoginClient(private val sso: SsoClient) {
             payload = forward,
             timeoutMs = 20_000L,
             encryptType = EncryptType.WithEmptyKey,
+            allowOffline = true,
         )
         if (rsp.retCode != 0) {
             return Result.Failure(rsp.retCode.toLong(), "sso ret=${rsp.retCode}", rsp.extra)
@@ -205,6 +206,7 @@ class NtLoginClient(private val sso: SsoClient) {
             payload = request,
             timeoutMs = 20_000L,
             encryptType = EncryptType.WithEmptyKey,
+            allowOffline = true,
         )
         check(rsp.retCode == 0) { "SsoKeyExchange ret=${rsp.retCode} ${rsp.extra}" }
 

@@ -26,7 +26,7 @@ class WtLoginClient(
         onRequireSmsCode: suspend (countryCode: String, phone: String, smsUrl: String) -> String,
     ) {
         if (store.wloginSigs.a2.isEmpty()) {
-            if (store.wloginSigs.a1.isNotEmpty() && store.wloginSigs.noPicSig.isNotEmpty()) {
+            if (store.wloginSigs.a1.isNotEmpty()) {
                 try {
                     ServerLog.i(TAG, "uin=${store.uin} a2 empty, trying A1 session renewal")
                     renewWithA1()
@@ -42,7 +42,7 @@ class WtLoginClient(
                 online()
             } catch (e: Exception) {
                 ServerLog.w(TAG, "uin=${store.uin} existing session login failed (${e.message}), trying A1 renewal")
-                if (store.wloginSigs.a1.isNotEmpty() && store.wloginSigs.noPicSig.isNotEmpty()) {
+                if (store.wloginSigs.a1.isNotEmpty()) {
                     try {
                         renewWithA1()
                         return
@@ -69,11 +69,15 @@ class WtLoginClient(
                 ServerLog.w(TAG, "uin=${store.uin} a2 重连失败: ${it.message}")
             }
         }
-        if (store.wloginSigs.a1.isNotEmpty() && store.wloginSigs.noPicSig.isNotEmpty()) {
+        if (store.wloginSigs.a1.isNotEmpty()) {
             try {
                 renewWithA1()
+            } catch (e: RenewRejected) {
+                error("a1 已失效（${e.message}），需要人工登录")
+            } catch (e: java.util.concurrent.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                error("a1 续期失败（${e.message}），需要人工登录")
+                error("a1 续期失败（${e.message}），稍后自动重试")
             }
             ServerLog.i(TAG, "uin=${store.uin} 用 a1 续期后重连成功")
             return
