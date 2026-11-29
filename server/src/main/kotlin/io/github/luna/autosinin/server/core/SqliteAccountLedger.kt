@@ -89,14 +89,7 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
         DriverManager.getConnection("jdbc:sqlite:$dbPath").use(block)
     }
 
-    private fun migrate(conn: java.sql.Connection) {
-        runCatching {
-            conn.createStatement().use { it.execute("ALTER TABLE accounts ADD COLUMN tasks_enabled INTEGER NOT NULL DEFAULT 1") }
-        }
-    }
-
     override fun setTasksEnabled(uin: String, enabled: Boolean): Boolean = withConn { conn ->
-        migrate(conn)
         conn.prepareStatement("UPDATE accounts SET tasks_enabled = ?, updated_at = ? WHERE uin = ?").use { ps ->
             ps.setInt(1, if (enabled) 1 else 0)
             ps.setLong(2, System.currentTimeMillis())
