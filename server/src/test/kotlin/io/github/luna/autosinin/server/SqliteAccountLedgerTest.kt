@@ -59,4 +59,32 @@ class SqliteAccountLedgerTest {
     fun bknMatchesQqAlgorithm() {
         assertTrue(TicketProvider.bkn("test_pskey") > 0L)
     }
+
+    @Test
+    fun upsertKeepsUserTaskToggle() {
+        val ledger = SqliteAccountLedger(":memory:")
+        ledger.upsertAccount(AccountInfo("30001", "Carol", enabled = true, tasksEnabled = true))
+        assertTrue(ledger.setTasksEnabled("30001", false))
+        assertFalse(ledger.getAccount("30001")?.tasksEnabled ?: true)
+
+        // 上线补齐昵称/版本时不能把用户的开关冲回默认 true
+        ledger.upsertAccount(
+            AccountInfo("30001", "Carol2", enabled = true, tasksEnabled = true, qqVersion = "9.3.85"),
+        )
+        val after = ledger.getAccount("30001")
+        assertEquals("Carol2", after?.nickname)
+        assertFalse(after?.tasksEnabled ?: true)
+    }
+
+    @Test
+    fun setNicknameOnlyTouchesExistingRows() {
+        val ledger = SqliteAccountLedger(":memory:")
+        ledger.upsertAccount(AccountInfo("30002", "dave"))
+
+        assertTrue(ledger.setNickname("30002", "Dave"))
+        assertEquals("Dave", ledger.getAccount("30002")?.nickname)
+        assertFalse(ledger.setNickname("39999", "ghost"))
+        assertFalse(ledger.setNickname("30002", "   "))
+        assertEquals("Dave", ledger.getAccount("30002")?.nickname)
+    }
 }
