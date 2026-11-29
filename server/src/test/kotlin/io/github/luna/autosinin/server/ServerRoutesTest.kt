@@ -5,7 +5,9 @@ import io.github.luna.autosinin.server.core.StubProtoTransport
 import io.github.luna.autosinin.server.engine.TaskEngine
 import io.github.luna.autosinin.server.engine.TaskScheduler
 import io.ktor.client.request.get
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.delete
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
@@ -13,6 +15,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -69,5 +72,44 @@ class ServerRoutesTest {
         val dashboard = client.get("/")
         assertEquals(HttpStatusCode.OK, dashboard.status)
         assertTrue(dashboard.bodyAsText().contains("autosinin", ignoreCase = true))
+    }
+
+    @Test
+    fun accountUpsertKeepsTaskToggleAndDeleteRemovesRow() = testApplication {
+        val ledger = SqliteAccountLedger(":memory:")
+        val transport = StubProtoTransport()
+        val engine = TaskEngine(ledger, transport, ledger, gapRangeMs = 0L..0L)
+        val scheduler = TaskScheduler(ledger, engine, enabled = false)
+
+        application {
+            configureAutoSininModule(ledger, transport, engine, scheduler)
+        }
+
+        val create = client.post("/api/accounts") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"uin":"555000111","nickname":"A","enabled":true}""")
+        }
+        assertEquals(HttpStatusCode.OK, create.status)
+
+        val toggle = client.patch("/api/accounts/555000111/tasks-enabled") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"enabled":false}""")
+        }
+        assertEquals(HttpStatusCode.OK, toggle.status)
+
+        // 再次 upsert（昵称留空）：不能把用户关掉的任务开关冲回默认 true，也不能清掉昵称
+        val again = client.post("/api/accounts") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"uin":"555000111","enabled":true}""")
+        }
+        assertEquals(HttpStatusCode.OK, again.status)
+        val list = client.get("/api/accounts").bodyAsText()
+        assertTrue(list.contains(""""tasksEnabled": false"""))
+        assertTrue(list.contains(""""nickname": "A""""))
+
+        val deleted = client.delete("/api/accounts/555000111")
+        assertEquals(HttpStatusCode.OK, deleted.status)
+        assertFalse(client.get("/api/accounts").bodyAsText().contains("555000111"))
+        assertEquals(HttpStatusCode.NotFound, client.delete("/api/accounts/555000111").status)
     }
 }

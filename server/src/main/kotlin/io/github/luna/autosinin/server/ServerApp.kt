@@ -57,6 +57,8 @@ data class AccountDto(
     val failedCount: Int = 0,
     val totalCount: Int = TaskEngine.DEFAULT_TASKS.size,
     val riskRestricted: Boolean = false,
+    /** 非空表示该账号已熔断自动恢复，需要人工重新登录，内容是具体原因。 */
+    val verifyReason: String = "",
 )
 
 @Serializable
@@ -241,6 +243,7 @@ fun Application.configureAutoSininModule(
         get("/api/accounts") {
             val today = AccountLedger.todayKey()
             val onlineSet = sessionManager?.listOnlineUins()?.toSet().orEmpty()
+            val verifyReasons = sessionManager?.pendingVerifications().orEmpty()
             val list = ledger.listAccounts().map { acc ->
                 val entries = ledger.listDayEntries(acc.uin, today)
                 val doneCount = entries.count { it.state == TaskState.DONE }
@@ -263,6 +266,7 @@ fun Application.configureAutoSininModule(
                     failedCount = failedCount,
                     totalCount = TaskEngine.DEFAULT_TASKS.size,
                     riskRestricted = riskRestricted,
+                    verifyReason = verifyReasons[acc.uin].orEmpty(),
                 )
             }
             call.respond(list)
@@ -274,16 +278,27 @@ fun Application.configureAutoSininModule(
                 call.respond(HttpStatusCode.BadRequest, ErrorResponse("uin is required"))
                 return@post
             }
+            // 已有账号只更新请求里给的字段：每日任务开关和昵称不能被默认值冲掉
+            val uin = req.uin.trim()
+            val existing = ledger.getAccount(uin)
             val info = AccountInfo(
-                uin = req.uin.trim(),
-                nickname = req.nickname.trim(),
+                uin = uin,
+                nickname = req.nickname.trim().ifBlank { existing?.nickname.orEmpty() },
                 enabled = req.enabled,
+                tasksEnabled = existing?.tasksEnabled ?: true,
                 qqVersion = req.qqVersion.ifBlank { "9.3.85" },
             )
             ledger.upsertAccount(info)
             call.respond(
                 HttpStatusCode.OK,
-                AccountDto(info.uin, info.nickname, info.enabled, info.tasksEnabled, info.qqVersion, info.updatedAt),
+                AccountDto(
+                    uin = info.uin,
+                    nickname = info.nickname,
+                    enabled = info.enabled,
+                    tasksEnabled = info.tasksEnabled,
+                    qqVersion = info.qqVersion,
+                    updatedAt = info.updatedAt,
+                ),
             )
         }
 
@@ -291,6 +306,8 @@ fun Application.configureAutoSininModule(
             val uin = call.parameters["uin"].orEmpty()
             val deleted = ledger.deleteAccount(uin)
             if (deleted) {
+                // 只删数据库会让账号在后台继续挂机，重启后 restoreAllSessions 还会把它拉回来
+                sessionManager?.forgetAccount(uin)
                 call.respond(HttpStatusCode.OK, DeleteAccountResponse(deleted = true, uin = uin))
             } else {
                 call.respond(HttpStatusCode.NotFound, ErrorResponse("account not found"))

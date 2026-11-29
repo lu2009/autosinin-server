@@ -93,6 +93,7 @@ class AcidifySessionManager(
      * 上线后补一条账号记录（保留用户已设置的每日任务开关），昵称缺失时保留旧值。
      */
     private fun touchAccount(uin: String, nickname: String = "") {
+        removedUins.remove(uin)
         val existing = ledger.getAccount(uin)
         ledger.upsertAccount(
             AccountInfo(
@@ -404,6 +405,9 @@ class AcidifySessionManager(
     private val renewCooldownUntil = ConcurrentHashMap<String, Long>()
     private val lastRenewSuccessAt = ConcurrentHashMap<String, Long>()
 
+    /** 已从账号列表删除的 uin：在途的续期不能再把会话文件写回来。 */
+    private val removedUins: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     /** 手动登录成功后旧票据已作废，续期相关的限流状态一并清掉，否则新票据的 -10003 会被冷却误拦。 */
     private fun clearRenewState(uin: String) {
         lastRenewSuccessAt.remove(uin)
@@ -588,7 +592,29 @@ class AcidifySessionManager(
     /** 当前需要人工验证的账号（供 UI 提示）。 */
     fun pendingVerifications(): Map<String, String> = needVerify.toMap()
 
+    /**
+     * 删除账号：断开连接、停掉恢复任务、清掉续期状态与会话/设备文件。
+     * 只删数据库的话账号会继续在后台挂机，重启时 restoreAllSessions 还会把它拉回来。
+     */
+    fun forgetAccount(uin: String) {
+        clients.remove(uin)?.close()
+        recoveryJobs.remove(uin)?.cancel()
+        refreshDue.remove(uin)
+        needVerify.remove(uin)
+        renewMutexes.remove(uin)
+        renewCooldownUntil.remove(uin)
+        lastRenewSuccessAt.remove(uin)
+        removedUins.add(uin)
+        runCatching { File(sessionDir, "$uin.android.session.json").delete() }
+        ServerLog.i(TAG, "uin=$uin 账号已删除，连接与会话文件已清理")
+    }
+
     private fun saveAndroidSession(uin: String, store: AndroidSessionStore) {
+        // 账号已删除时不能再落盘，否则在途续期会把刚删掉的会话文件写回来
+        if (uin in removedUins) {
+            ServerLog.w(TAG, "uin=$uin 账号已删除，跳过写会话文件")
+            return
+        }
         val file = File(sessionDir, "$uin.android.session.json")
         writeTextAtomically(file, store.toJson())
         saveDeviceProfile(uin, store)
