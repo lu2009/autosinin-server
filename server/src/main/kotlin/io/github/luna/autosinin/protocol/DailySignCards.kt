@@ -27,7 +27,7 @@ class DailySignCards(private val transport: ProtoTransport) {
         val trace2 = "${uin}_dailycard_sign_${System.currentTimeMillis()}"
         val r = transport.sendPbRaw(uin, CMD_SIGN, body, trace2)
         ServerLog.i(TAG, "uin=$uin sign cardType=${card.cardType} taskId=${card.taskId} ${r.detail}")
-        return if (r.code == 0 || (r.bytes?.isNotEmpty() == true)) Outcome(true, "签到 cardType=${card.cardType} ${r.detail}")
+        return if (r.code == 0) Outcome(true, "签到 cardType=${card.cardType} ${r.detail}")
         else Outcome(false, "签到失败 ${r.detail}")
     }
 
