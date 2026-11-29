@@ -351,11 +351,12 @@ class TaskEngine(
                     } else {
                         val chat = yuanbaoChatTask.run(uin)
                         val done = runCatching { miniGameStatus.fetchTask(uin, 1052, "元宝")?.done }.getOrNull()
-                        Triple(
-                            chat.ok,
-                            false,
-                            "归因 ok; ${chat.detail}; 0x9172 done=$done（1052 为自确认任务）",
-                        )
+                        val remoteNote = if (done == true) {
+                            "0x9172 已确认 done"
+                        } else {
+                            "0x9172 异步核验中（通常几分钟后转 done）"
+                        }
+                        Triple(chat.ok, false, "归因 ok; ${chat.detail}; $remoteNote")
                     }
                 }
             }

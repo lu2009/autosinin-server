@@ -97,8 +97,8 @@ class SongExchangeTask(
             return Result(
                 ok = true,
                 pending = false,
-                detail = "已提交听歌兑换(taskID=$TASK_ID, balance=${balance ?: "?"})，按自确认成功记录" +
-                    "（1020 仅在 0x9172 第 6/13 天结算）",
+                detail = "已提交听歌兑换(taskID=$TASK_ID, balance=${balance ?: "?"})，按自确认成功记录；" +
+                    "0x9172 异步核验中（通常几分钟后转 done）",
             )
         }
 
