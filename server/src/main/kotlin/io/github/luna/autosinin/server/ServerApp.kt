@@ -326,6 +326,17 @@ fun Application.configureAutoSininModule(
             call.respond(RunAcceptedResponse(true, "已开始执行，任务间有随机间隔，稍后刷新查看结果"))
         }
 
+        post("/api/accounts/{uin}/renew") {
+            val mgr = sessionManager
+            if (mgr == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("session manager disabled"))
+                return@post
+            }
+            val uin = call.parameters["uin"].orEmpty()
+            val ok = mgr.renewNow(uin)
+            call.respond(RunAcceptedResponse(ok, if (ok) "续期成功" else "续期失败，详见日志"))
+        }
+
         post("/api/accounts/{uin}/reconcile") {
             val uin = call.parameters["uin"].orEmpty()
             val promoted = engine.reconcilePending(uin)

@@ -372,6 +372,19 @@ class AcidifySessionManager(
     fun isReadyForTasks(uin: String): Boolean =
         clients[uin]?.isOnline == true && !needVerify.containsKey(uin)
 
+    suspend fun renewNow(uin: String): Boolean {
+        val client = clients[uin] ?: return false
+        return try {
+            WtLoginClient(client).renewSession()
+            saveAndroidSession(uin, client.sessionStore)
+            ServerLog.i(TAG, "uin=$uin 手动续期成功")
+            true
+        } catch (e: Exception) {
+            ServerLog.w(TAG, "uin=$uin 手动续期失败：${e.message}")
+            false
+        }
+    }
+
     suspend fun renewForRetry(uin: String, requestStartedAt: Long): Boolean {
         val lock = renewMutexes.computeIfAbsent(uin) { Mutex() }
         return lock.withLock {
