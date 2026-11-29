@@ -60,6 +60,23 @@ class QsignRoutesTest {
             val xwidJson = Json.parseToJsonElement(xwidResp.bodyAsText()).jsonObject
             assertEquals("0", xwidJson["code"]?.jsonPrimitive?.content)
             assertTrue((xwidJson["data"]?.jsonPrimitive?.content?.length ?: 0) > 0)
+
+            // 非法请求不能再漏成裸 500，要带回可读原因
+            val badHex = client.post("/sign") {
+                contentType(ContentType.Application.Json)
+                setBody("""{"uin":123456789,"cmd":"wtlogin.login","buffer":"abc"}""")
+            }
+            assertEquals(HttpStatusCode.OK, badHex.status)
+            val badHexJson = Json.parseToJsonElement(badHex.bodyAsText()).jsonObject
+            assertEquals("-1", badHexJson["code"]?.jsonPrimitive?.content)
+            assertTrue(badHexJson["msg"]?.jsonPrimitive?.content.orEmpty().contains("Invalid hex length"))
+
+            val badBody = client.post("/sign") {
+                contentType(ContentType.Application.Json)
+                setBody("""{"uin":"oops"}""")
+            }
+            assertEquals(HttpStatusCode.OK, badBody.status)
+            assertEquals("-1", Json.parseToJsonElement(badBody.bodyAsText()).jsonObject["code"]?.jsonPrimitive?.content)
         } finally {
             emu.close()
         }

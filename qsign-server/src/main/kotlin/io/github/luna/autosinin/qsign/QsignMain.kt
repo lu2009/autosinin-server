@@ -76,28 +76,26 @@ fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
                 HttpStatusCode.ServiceUnavailable,
                 QsignResponse<SignValue>(code = -1, msg = "libfekit.so not loaded"),
             )
-            val req = call.receive<SignRequest>()
-            val t0 = System.currentTimeMillis()
-            val out = emu.sign(
-                uin = req.uin.toString(),
-                cmd = req.cmd,
-                buffer = hexToBytes(req.buffer),
-                seq = req.seq,
-                quaOverride = req.qua.ifBlank { null },
-                guidOverride = req.guid.ifBlank { null },
-            )
-            println("[QSIGN /sign] uin=${req.uin} cmd=${req.cmd} seq=${req.seq} qua=${req.qua} signLen=${out.sign.size} tokenLen=${out.token.size} extraLen=${out.extra.size} ms=${System.currentTimeMillis() - t0}")
-            call.respond(
-                HttpStatusCode.OK,
-                QsignResponse(
-                    code = 0,
-                    msg = "success",
-                    data = SignValue(
-                        sign = out.sign.toHex(),
-                        token = out.token.toHex(),
-                        extra = out.extra.toHex(),
-                    ),
-                ),
+            val result = runCatching {
+                val req = call.receive<SignRequest>()
+                val t0 = System.currentTimeMillis()
+                val out = emu.sign(
+                    uin = req.uin.toString(),
+                    cmd = req.cmd,
+                    buffer = hexToBytes(req.buffer),
+                    seq = req.seq,
+                    quaOverride = req.qua.ifBlank { null },
+                    guidOverride = req.guid.ifBlank { null },
+                )
+                println("[QSIGN /sign] uin=${req.uin} cmd=${req.cmd} seq=${req.seq} qua=${req.qua} signLen=${out.sign.size} tokenLen=${out.token.size} extraLen=${out.extra.size} ms=${System.currentTimeMillis() - t0}")
+                SignValue(sign = out.sign.toHex(), token = out.token.toHex(), extra = out.extra.toHex())
+            }
+            result.fold(
+                onSuccess = { call.respond(HttpStatusCode.OK, QsignResponse(code = 0, msg = "success", data = it)) },
+                onFailure = {
+                    println("[QSIGN /sign] failed: ${it.javaClass.simpleName}: ${it.message}")
+                    call.respond(HttpStatusCode.OK, QsignResponse<SignValue>(code = -1, msg = describe(it)))
+                },
             )
         }
         post("/energy") {
@@ -105,19 +103,25 @@ fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
                 HttpStatusCode.ServiceUnavailable,
                 QsignResponse<String>(code = -1, msg = "libfekit.so not loaded"),
             )
-            val req = call.receive<EnergyRequest>()
-            val t0 = System.currentTimeMillis()
-            val payload = decodeHexOrUtf8(req.data)
-            val out = emu.energy(
-                uin = req.uin.toString(),
-                salt = req.ver,
-                data = payload,
-                guidOverride = req.guid.ifBlank { null },
-            )
-            println("[QSIGN /energy] uin=${req.uin} ver=${req.ver} dataLen=${payload.size} outLen=${out.size} ms=${System.currentTimeMillis() - t0}")
-            call.respond(
-                HttpStatusCode.OK,
-                QsignResponse(code = 0, msg = "success", data = out.toHex()),
+            val result = runCatching {
+                val req = call.receive<EnergyRequest>()
+                val t0 = System.currentTimeMillis()
+                val payload = decodeHexOrUtf8(req.data)
+                val out = emu.energy(
+                    uin = req.uin.toString(),
+                    salt = req.ver,
+                    data = payload,
+                    guidOverride = req.guid.ifBlank { null },
+                )
+                println("[QSIGN /energy] uin=${req.uin} ver=${req.ver} dataLen=${payload.size} outLen=${out.size} ms=${System.currentTimeMillis() - t0}")
+                out.toHex()
+            }
+            result.fold(
+                onSuccess = { call.respond(HttpStatusCode.OK, QsignResponse(code = 0, msg = "success", data = it)) },
+                onFailure = {
+                    println("[QSIGN /energy] failed: ${it.javaClass.simpleName}: ${it.message}")
+                    call.respond(HttpStatusCode.OK, QsignResponse<String>(code = -1, msg = describe(it)))
+                },
             )
         }
         post("/get_tlv553") {
@@ -125,23 +129,31 @@ fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
                 HttpStatusCode.ServiceUnavailable,
                 QsignResponse<String>(code = -1, msg = "libfekit.so not loaded"),
             )
-            val req = call.receive<DebugXwidRequest>()
-            val t0 = System.currentTimeMillis()
-            val out = emu.getDebugXwid(
-                uin = req.uin.toString(),
-                data = req.data,
-                guidOverride = req.guid.ifBlank { null },
-            )
-            println("[QSIGN /get_tlv553] uin=${req.uin} data=${req.data} outLen=${out.size} ms=${System.currentTimeMillis() - t0}")
-            call.respond(
-                HttpStatusCode.OK,
-                QsignResponse(code = 0, msg = "success", data = out.toHex()),
+            val result = runCatching {
+                val req = call.receive<DebugXwidRequest>()
+                val t0 = System.currentTimeMillis()
+                val out = emu.getDebugXwid(
+                    uin = req.uin.toString(),
+                    data = req.data,
+                    guidOverride = req.guid.ifBlank { null },
+                )
+                println("[QSIGN /get_tlv553] uin=${req.uin} data=${req.data} outLen=${out.size} ms=${System.currentTimeMillis() - t0}")
+                out.toHex()
+            }
+            result.fold(
+                onSuccess = { call.respond(HttpStatusCode.OK, QsignResponse(code = 0, msg = "success", data = it)) },
+                onFailure = {
+                    println("[QSIGN /get_tlv553] failed: ${it.javaClass.simpleName}: ${it.message}")
+                    call.respond(HttpStatusCode.OK, QsignResponse<String>(code = -1, msg = describe(it)))
+                },
             )
         }
     }
 }
 
 private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+private fun describe(e: Throwable): String = "${e.javaClass.simpleName}: ${e.message}"
 
 private fun hexToBytes(hex: String): ByteArray {
     val clean = hex.trim()
