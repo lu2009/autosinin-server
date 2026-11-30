@@ -237,6 +237,9 @@ class TaskEngine(
             )
             executed++
         }
+        if (executed == 0 && results.isNotEmpty()) {
+            ServerLog.i(TAG, "uin=$uin 本轮无任务需要执行（${results.size} 项今日已完成或 0x9172 已标记完成）")
+        }
         return results
     }
 
