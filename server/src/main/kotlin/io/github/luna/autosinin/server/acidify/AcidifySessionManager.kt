@@ -97,6 +97,7 @@ class AcidifySessionManager(
     fun connect(uin: String): Boolean {
         if (isOnline(uin)) return true
         if (needVerify.containsKey(uin)) return false
+        if ((connectBlockedUntil[uin] ?: 0L) > System.currentTimeMillis()) return false
         if (defaultSignUrl.isBlank()) return false
         val file = File(sessionDir, "$uin.android.session.json")
         if (!file.isFile) return false
@@ -116,8 +117,16 @@ class AcidifySessionManager(
                 refreshProfile(uin)
                 refreshIfStale(uin)
                 ServerLog.i(TAG, "uin=$uin 进窗建连成功")
+                    connectBlockedUntil.remove(uin)
                 }.onFailure {
-                    ServerLog.w(TAG, "uin=$uin 进窗建连失败：${it.javaClass.simpleName}: ${it.message}")
+                    val msg = it.message.orEmpty()
+                    ServerLog.w(TAG, "uin=$uin 进窗建连失败：${it.javaClass.simpleName}: $msg")
+                    if (msg.contains("需要人工")) {
+                        needVerify[uin] = msg
+                        ServerLog.w(TAG, "uin=$uin 需要人工登录，已熔断自动建连")
+                    } else {
+                        connectBlockedUntil[uin] = System.currentTimeMillis() + CONNECT_RETRY_COOLDOWN_MS
+                    }
                 }.isSuccess
             }
         }
@@ -450,6 +459,9 @@ class AcidifySessionManager(
     private val recoveryJobs = ConcurrentHashMap<String, Job>()
     /** 同一 uin 的建连/恢复串行化：启动恢复与调度器进窗建连可能同时发生。 */
     private val connectLocks = ConcurrentHashMap<String, Mutex>()
+
+    /** 进窗建连失败后的冷却时间，避免每 30s tick 反复打登录接口。 */
+    private val connectBlockedUntil = ConcurrentHashMap<String, Long>()
     private val needVerify = ConcurrentHashMap<String, String>()
     private val refreshDue = ConcurrentHashMap<String, Long>()
     private val renewMutexes = ConcurrentHashMap<String, Mutex>()
@@ -785,6 +797,7 @@ class AcidifySessionManager(
         private const val REFRESH_MAX_MS = 5 * 24 * 60 * 60 * 1000L
         private const val REFRESH_JITTER_RATIO = 0.05
         private const val PSKEY_MAX_AGE_MS = 6 * 60 * 60 * 1000L
+        private const val CONNECT_RETRY_COOLDOWN_MS = 10 * 60 * 1000L
         private const val RENEW_COOLDOWN_MS = 5 * 60 * 1000L
         private const val STAGGER_MIN_MS = 30_000L
         private const val STAGGER_MAX_MS = 90_000L

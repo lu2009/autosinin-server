@@ -62,6 +62,7 @@ class TaskScheduler(
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val running = AtomicBoolean(false)
     private val lastReconcileAt = ConcurrentHashMap<String, Long>()
+    private val lastConnectAttemptAt = ConcurrentHashMap<String, Long>()
     private var loopJob: Job? = null
 
     @Volatile
@@ -164,12 +165,18 @@ class TaskScheduler(
             val online = isOnlineUin(acc.uin)
 
             if (inWindow && !online) {
-                ServerLog.i(TAG, "uin=${acc.uin} 进入在线窗口 ${planner.formatWindow(plan)}，拉起连接")
-                runCatching { connectUin(acc.uin) }
+                // 建连失败（例如 a1 失效）时不要每 30s 重试，退避到 5 分钟
+                val lastAttempt = lastConnectAttemptAt[acc.uin] ?: 0L
+                if (nowMs - lastAttempt >= CONNECT_RETRY_MS) {
+                    lastConnectAttemptAt[acc.uin] = nowMs
+                    ServerLog.i(TAG, "uin=${acc.uin} 进入在线窗口 ${planner.formatWindow(plan)}，拉起连接")
+                    runCatching { connectUin(acc.uin) }
+                }
             } else if (!inWindow && online) {
                 ServerLog.i(TAG, "uin=${acc.uin} 离开在线窗口，断开长连接")
                 runCatching { disconnectUin(acc.uin, "outside_daily_window") }
                 lastReconcileAt.remove(acc.uin)
+                lastConnectAttemptAt.remove(acc.uin)
                 continue
             }
 
@@ -240,6 +247,7 @@ class TaskScheduler(
         private const val TAG = "SCHEDULER"
         private const val TICK_MS = 30_000L
         private const val RECONCILE_INTERVAL_MS = 10 * 60 * 1000L
+        private const val CONNECT_RETRY_MS = 5 * 60 * 1000L
         const val STATE_LAST_RUN_AT = "scheduler.last_run_at"
         const val DEFAULT_START = "06:00"
         const val DEFAULT_END = "23:59"
