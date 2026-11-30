@@ -50,6 +50,19 @@ interface AccountDetailProps {
 
 type TabKey = 'overview' | 'remote' | 'activity';
 
+function windowStageLabel(stage?: string) {
+  switch (stage) {
+    case 'OFFLINE_WINDOW':
+      return '窗外（未建连）';
+    case 'ONLINE_WAITING_RUN':
+      return '在线等待执行';
+    case 'ONLINE_ACTIVE':
+      return '在线（已到执行点）';
+    default:
+      return '';
+  }
+}
+
 function stateBadge(state?: string) {
   switch (state) {
     case 'DONE':
@@ -143,6 +156,13 @@ export function AccountDetail({
               <div className="tabular-nums text-[12px]" style={{ color: 'var(--apple-text-secondary)' }}>
                 QQ {account.uin} · 设备 24091RPADC (HyperOS 4)
               </div>
+              {account.dailyWindow ? (
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: 'var(--apple-text-tertiary)' }}>
+                  <Clock className="h-3 w-3" />
+                  今日在线 {account.dailyWindow}
+                  {account.windowStage ? ` · ${windowStageLabel(account.windowStage)}` : ''}
+                </div>
+              ) : null}
             </div>
           </div>
 

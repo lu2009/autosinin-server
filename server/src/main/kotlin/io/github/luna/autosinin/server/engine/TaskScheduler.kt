@@ -10,13 +10,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZonedDateTime
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.random.Random
 
 @Serializable
 data class SchedulerStatus(
@@ -29,16 +26,40 @@ data class SchedulerStatus(
     val lastSummary: String,
 )
 
+@Serializable
+data class WindowStatus(
+    val day: String,
+    val stage: String,
+    val window: String,
+    val startAtMs: Long,
+    val endAtMs: Long,
+    val runAtMs: Long,
+    val online: Boolean,
+)
+
+/**
+ * 每账号每天一段随机在线窗口的调度器：
+ *  - 每 30s tick 一次；
+ *  - 进窗建连、到 runAt 跑当天任务（每天一次）、在线期间定期 reconcilePending；
+ *  - 出窗彻底断开长连接。
+ */
 class TaskScheduler(
     private val ledger: AccountLedger,
     private val engine: TaskEngine,
+    private val planner: DailyWindowPlanner = DailyWindowPlanner(ledger),
     windowStart: String = DEFAULT_START,
     windowEnd: String = DEFAULT_END,
     private val enabled: Boolean = true,
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai"),
+    private val connectUin: (String) -> Boolean = { true },
+    private val disconnectUin: (String, String) -> Unit = { _, _ -> },
+    private val isOnlineUin: (String) -> Boolean = { true },
+    private val runTasks: (String) -> List<TaskExecutionResult> = { engine.runAccount(it) },
+    private val reconcile: (String) -> List<TaskExecutionResult> = { engine.reconcilePending(it) },
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val running = AtomicBoolean(false)
+    private val lastReconcileAt = ConcurrentHashMap<String, Long>()
     private var loopJob: Job? = null
 
     @Volatile
@@ -48,10 +69,10 @@ class TaskScheduler(
     private var endText: String = windowEnd
 
     @Volatile
-    private var startTime: LocalTime = parseTime(windowStart, DEFAULT_START)
+    private var startMinute: Int = parseMinute(windowStart, DEFAULT_START_MINUTE)
 
     @Volatile
-    private var endTime: LocalTime = parseTime(windowEnd, DEFAULT_END)
+    private var endMinute: Int = parseMinute(windowEnd, DEFAULT_END_MINUTE)
 
     @Volatile
     private var lastRunAt: Long = ledger.getState(STATE_LAST_RUN_AT)?.toLongOrNull() ?: 0L
@@ -64,8 +85,16 @@ class TaskScheduler(
 
     fun start() {
         if (!enabled) return
-        scheduleLoop()
-        ServerLog.i(TAG, "scheduler started window=$startText-$endText (daily random, manual reconcile)")
+        loopJob?.cancel()
+        loopJob = scope.launch {
+            ServerLog.i(TAG, "scheduler started window=$startText-$endText tick=30s")
+            while (isActive) {
+                runCatching { safeTick() }.onFailure {
+                    ServerLog.w(TAG, "tick failed: ${it.javaClass.simpleName}: ${it.message}")
+                }
+                delay(TICK_MS)
+            }
+        }
     }
 
     fun stop() {
@@ -73,87 +102,135 @@ class TaskScheduler(
         loopJob = null
     }
 
+    fun isRunning(): Boolean = running.get()
+
     fun setSchedule(windowStart: String?, windowEnd: String?): SchedulerStatus {
-        val newStart = windowStart?.takeIf { it.isNotBlank() }
-        val newEnd = windowEnd?.takeIf { it.isNotBlank() }
-        if (newStart != null) {
-            startTime = parseTime(newStart, startText)
-            startText = newStart
+        windowStart?.takeIf { it.isNotBlank() }?.let {
+            startText = it
+            startMinute = parseMinute(it, startMinute)
         }
-        if (newEnd != null) {
-            endTime = parseTime(newEnd, endText)
-            endText = newEnd
+        windowEnd?.takeIf { it.isNotBlank() }?.let {
+            endText = it
+            endMinute = parseMinute(it, endMinute)
         }
-        if (enabled) scheduleLoop()
-        ServerLog.i(TAG, "scheduler reconfigured window=$startText-$endText")
+        if (endMinute <= startMinute) endMinute = (startMinute + 60).coerceAtMost(1440)
+        // 改范围后当天计划作废，下次 tick 按新范围重算
+        ledger.listAccounts().forEach { planner.clearPlan(it.uin) }
+        if (enabled) start()
+        ServerLog.i(TAG, "scheduler reconfigured candidate start range=$startText-$endText")
         return status()
     }
 
-    private fun scheduleLoop() {
-        loopJob?.cancel()
-        loopJob = scope.launch {
-            while (isActive) {
-                nextRunAt = nextRunMillis()
-                val waitMs = nextRunAt - System.currentTimeMillis()
-                if (waitMs > 0) delay(waitMs)
-                triggerNow()
-            }
-        }
-    }
-
-    private fun nextRunMillis(): Long = nextRunMillis(ZonedDateTime.now(zone), lastRunAt)
-
-    /** 一天只跑一轮：今天已经执行过就直接排到明天，否则同一天里会反复随机到未来时间点。 */
-    internal fun nextRunMillis(now: ZonedDateTime, lastRunAt: Long): Long {
-        val ranToday = lastRunAt > 0L &&
-            Instant.ofEpochMilli(lastRunAt).atZone(zone).toLocalDate() == now.toLocalDate()
-        if (ranToday) return randomRunAt(now.toLocalDate().plusDays(1))
-        val today = randomRunAt(now.toLocalDate())
-        return if (today > now.toInstant().toEpochMilli()) today else randomRunAt(now.toLocalDate().plusDays(1))
-    }
-
-    private fun randomRunAt(day: LocalDate): Long {
-        val start = day.atTime(startTime).atZone(zone).toInstant().toEpochMilli()
-        val end = day.atTime(endTime).atZone(zone).toInstant().toEpochMilli()
-        return if (end <= start) start else start + Random.nextLong(end - start)
-    }
-
     fun triggerNow(force: Boolean = false): List<TaskExecutionResult> {
-        if (!running.compareAndSet(false, true)) {
-            return emptyList()
-        }
+        if (!running.compareAndSet(false, true)) return emptyList()
         return try {
             val results = engine.runAllEnabled(force = force)
             lastRunAt = System.currentTimeMillis()
             runCatching { ledger.setState(STATE_LAST_RUN_AT, lastRunAt.toString()) }
             val okCount = results.count { it.ok }
             lastSummary = "total=${results.size} ok=$okCount fail=${results.size - okCount}"
-            ServerLog.i(TAG, "scheduled sweep $lastSummary")
+            ServerLog.i(TAG, "manual sweep $lastSummary")
             results
         } finally {
             running.set(false)
         }
     }
 
-    fun status(): SchedulerStatus = SchedulerStatus(
-        enabled = enabled,
-        running = running.get(),
-        windowStart = startText,
-        windowEnd = endText,
-        lastRunAt = lastRunAt,
-        nextRunAt = nextRunAt,
-        lastSummary = lastSummary,
-    )
+    /** 一轮窗口/任务检查；测试可直接传时间。 */
+    fun safeTick(nowMs: Long = System.currentTimeMillis()) {
+        val day = AccountLedger.todayKey()
+        for (acc in ledger.listAccounts(onlyEnabled = true)) {
+            val plan = planner.planFor(acc.uin, startRangeMinute = startMinute, endRangeMinute = endMinute)
+            val inWindow = plan.isOnlineWindow(nowMs)
+            val online = isOnlineUin(acc.uin)
+
+            if (inWindow && !online) {
+                ServerLog.i(TAG, "uin=${acc.uin} 进入在线窗口 ${planner.formatWindow(plan)}，拉起连接")
+                runCatching { connectUin(acc.uin) }
+            } else if (!inWindow && online) {
+                ServerLog.i(TAG, "uin=${acc.uin} 离开在线窗口，断开长连接")
+                runCatching { disconnectUin(acc.uin, "outside_daily_window") }
+                lastReconcileAt.remove(acc.uin)
+                continue
+            }
+
+            if (!inWindow || !acc.tasksEnabled) continue
+
+            val doneKey = "window.ran.${plan.day}.${acc.uin}"
+            if (plan.shouldRunTasks(nowMs) && ledger.getState(doneKey) != "1" &&
+                running.compareAndSet(false, true)
+            ) {
+                try {
+                    ServerLog.i(TAG, "uin=${acc.uin} 到执行点，开始跑当天任务 window=${planner.formatWindow(plan)}")
+                    runTasks(acc.uin)
+                    runCatching { reconcile(acc.uin) }
+                    ledger.setState(doneKey, "1")
+                    lastRunAt = nowMs
+                    runCatching { ledger.setState(STATE_LAST_RUN_AT, lastRunAt.toString()) }
+                    lastSummary = "uin=${acc.uin} day=$day done"
+                } finally {
+                    running.set(false)
+                }
+            } else if (isOnlineUin(acc.uin) && nowMs - (lastReconcileAt[acc.uin] ?: 0L) >= RECONCILE_INTERVAL_MS) {
+                lastReconcileAt[acc.uin] = nowMs
+                runCatching { reconcile(acc.uin) }
+            }
+        }
+    }
+
+    fun windowStatus(uin: String, nowMs: Long = System.currentTimeMillis()): WindowStatus {
+        val plan = planner.planFor(uin, startRangeMinute = startMinute, endRangeMinute = endMinute)
+        val stage = when {
+            !plan.isOnlineWindow(nowMs) -> "OFFLINE_WINDOW"
+            nowMs < plan.runAtMs -> "ONLINE_WAITING_RUN"
+            else -> "ONLINE_ACTIVE"
+        }
+        return WindowStatus(
+            day = plan.day,
+            stage = stage,
+            window = planner.formatWindow(plan),
+            startAtMs = plan.startAtMs,
+            endAtMs = plan.endAtMs,
+            runAtMs = plan.runAtMs,
+            online = isOnlineUin(uin),
+        )
+    }
+
+    fun isInsideWindow(uin: String, nowMs: Long = System.currentTimeMillis()): Boolean =
+        planner.planFor(uin, startRangeMinute = startMinute, endRangeMinute = endMinute).isOnlineWindow(nowMs)
+
+    fun status(): SchedulerStatus {
+        val now = System.currentTimeMillis()
+        val upcoming = ledger.listAccounts(onlyEnabled = true)
+            .map { planner.planFor(it.uin, startRangeMinute = startMinute, endRangeMinute = endMinute).runAtMs }
+            .filter { it > now }
+            .minOrNull() ?: 0L
+        nextRunAt = upcoming
+        return SchedulerStatus(
+            enabled = enabled,
+            running = running.get(),
+            windowStart = startText,
+            windowEnd = endText,
+            lastRunAt = lastRunAt,
+            nextRunAt = nextRunAt,
+            lastSummary = lastSummary,
+        )
+    }
 
     companion object {
         private const val TAG = "SCHEDULER"
+        private const val TICK_MS = 30_000L
+        private const val RECONCILE_INTERVAL_MS = 10 * 60 * 1000L
         const val STATE_LAST_RUN_AT = "scheduler.last_run_at"
-        const val DEFAULT_START = "09:00"
-        const val DEFAULT_END = "11:00"
+        const val DEFAULT_START = "06:00"
+        const val DEFAULT_END = "23:59"
+        const val DEFAULT_START_MINUTE = 6 * 60
+        const val DEFAULT_END_MINUTE = 24 * 60
 
-        private fun parseTime(text: String, fallback: String): LocalTime =
-            runCatching { LocalTime.parse(text.trim()) }
-                .recoverCatching { LocalTime.parse(fallback) }
-                .getOrElse { LocalTime.of(9, 0) }
+        private fun parseMinute(text: String, fallback: Int): Int =
+            runCatching {
+                val t = LocalTime.parse(text.trim())
+                t.hour * 60 + t.minute
+            }.getOrDefault(fallback)
     }
 }

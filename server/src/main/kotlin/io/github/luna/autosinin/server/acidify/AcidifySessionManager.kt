@@ -68,6 +68,8 @@ class AcidifySessionManager(
     @Suppress("unused") private val defaultSignToken: String = "",
     @Suppress("unused") private val httpProxy: String = "",
     private val protocolMode: String = "android",
+    /** 启动恢复时是否允许建连（窗外不建连，进窗由调度器拉起）。 */
+    private val windowGate: (String) -> Boolean = { true },
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val clients = ConcurrentHashMap<String, SsoClient>()
@@ -87,7 +89,47 @@ class AcidifySessionManager(
 
     fun getBot(uin: String): SsoClient? = clients[uin]
 
+    fun isOnline(uin: String): Boolean = clients[uin]?.isOnline == true
+
     fun listOnlineUins(): List<String> = clients.entries.filter { it.value.isOnline }.map { it.key }.sorted()
+
+    /** 进窗按需建连：从 session 文件恢复 a2/a1 并刷新陈旧票据。 */
+    fun connect(uin: String): Boolean {
+        if (isOnline(uin)) return true
+        if (needVerify.containsKey(uin)) return false
+        if (defaultSignUrl.isBlank()) return false
+        val file = File(sessionDir, "$uin.android.session.json")
+        if (!file.isFile) return false
+        val store = runCatching { AndroidSessionStore.fromJson(file.readText(Charsets.UTF_8)) }.getOrNull()
+            ?: return false
+        return runBlocking {
+            connectLocks.computeIfAbsent(uin) { Mutex() }.withLock {
+                if (isOnline(uin)) return@withLock true
+                runCatching {
+                    val sso = buildSsoClient(uin, store, defaultSignUrl)
+                WtLoginClient(sso).recoverSession()
+                clients[uin]?.close()
+                clients[uin] = sso
+                needVerify.remove(uin)
+                saveAndroidSession(uin, store)
+                touchAccount(uin, store.nickname)
+                refreshProfile(uin)
+                refreshIfStale(uin)
+                ServerLog.i(TAG, "uin=$uin 进窗建连成功")
+                }.onFailure {
+                    ServerLog.w(TAG, "uin=$uin 进窗建连失败：${it.javaClass.simpleName}: ${it.message}")
+                }.isSuccess
+            }
+        }
+    }
+
+    /** 出窗彻底断开长连接（保留 session 文件，下次进窗再恢复）。 */
+    fun disconnect(uin: String, reason: String) {
+        recoveryJobs.remove(uin)?.cancel()
+        val client = clients.remove(uin) ?: return
+        runCatching { client.close() }
+        ServerLog.i(TAG, "uin=$uin 长连接已断开（$reason）")
+    }
 
     /**
      * 上线后补一条账号记录（保留用户已设置的每日任务开关），昵称缺失时保留旧值。
@@ -142,6 +184,12 @@ class AcidifySessionManager(
     }
 
     private suspend fun restoreSingleAndroid(uin: String, store: AndroidSessionStore) {
+        if (!windowGate(uin)) {
+            ServerLog.i(TAG, "uin=$uin 不在今日在线窗口，跳过启动建连")
+            return
+        }
+        connectLocks.computeIfAbsent(uin) { Mutex() }.withLock {
+            if (isOnline(uin)) return@withLock
         runCatching {
             if (store.deviceName.startsWith("Lagrange-") || store.deviceName == "22041211AC") {
                 store.deviceName = REAL_DEVICE_NAME
@@ -165,6 +213,7 @@ class AcidifySessionManager(
             } else {
                 scheduleRecovery(uin, "startup restore failed: $msg")
             }
+        }
         }
     }
 
@@ -399,6 +448,8 @@ class AcidifySessionManager(
     // ------------------------------------------------------------------
 
     private val recoveryJobs = ConcurrentHashMap<String, Job>()
+    /** 同一 uin 的建连/恢复串行化：启动恢复与调度器进窗建连可能同时发生。 */
+    private val connectLocks = ConcurrentHashMap<String, Mutex>()
     private val needVerify = ConcurrentHashMap<String, String>()
     private val refreshDue = ConcurrentHashMap<String, Long>()
     private val renewMutexes = ConcurrentHashMap<String, Mutex>()
@@ -530,6 +581,11 @@ class AcidifySessionManager(
      * 绝不自动打密码登录（会推高风险且必然卡验证码）。
      */
     private fun scheduleRecovery(uin: String, reason: String) {
+        // 窗外主动断开后，onOffline 回调不能把账号又拉回来
+        if (!windowGate(uin)) {
+            ServerLog.i(TAG, "uin=$uin 不在今日在线窗口，跳过自动恢复（reason=$reason）")
+            return
+        }
         if (recoveryJobs[uin]?.isActive == true) return
         // 熔断：已判定需要人工验证的账号不再自动重试，避免每 2 分钟打一轮登录推高风险
         if (needVerify.containsKey(uin)) {

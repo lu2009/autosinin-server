@@ -8,6 +8,7 @@ import io.github.luna.autosinin.server.core.HttpGatewayProtoTransport
 import io.github.luna.autosinin.server.core.ServerLog
 import io.github.luna.autosinin.server.core.SqliteAccountLedger
 import io.github.luna.autosinin.server.core.StubProtoTransport
+import io.github.luna.autosinin.server.engine.DailyWindowPlanner
 import io.github.luna.autosinin.server.engine.TaskEngine
 import io.github.luna.autosinin.server.engine.TaskScheduler
 import io.ktor.server.engine.embeddedServer
@@ -25,11 +26,12 @@ fun main() {
     val protocolMode = System.getenv("AUTOSININ_PROTOCOL_MODE")?.trim()?.lowercase() ?: "android"
     val gatewayUrl = System.getenv("AUTOSININ_GATEWAY_URL")?.trim().orEmpty()
     val gatewayToken = System.getenv("AUTOSININ_GATEWAY_TOKEN")?.trim()
-    val scheduleStart = System.getenv("AUTOSININ_SCHEDULE_START") ?: "09:00"
-    val scheduleEnd = System.getenv("AUTOSININ_SCHEDULE_END") ?: "11:00"
+    val scheduleStart = System.getenv("AUTOSININ_SCHEDULE_START") ?: "06:00"
+    val scheduleEnd = System.getenv("AUTOSININ_SCHEDULE_END") ?: "23:59"
     val scheduleEnabled = System.getenv("AUTOSININ_SCHEDULE_ENABLED")?.toBooleanStrictOrNull() ?: true
 
     val ledger = SqliteAccountLedger(dbPath)
+    val planner = DailyWindowPlanner(ledger)
     val sessionManager = AcidifySessionManager(
         ledger = ledger,
         sessionDir = sessionDir,
@@ -37,6 +39,7 @@ fun main() {
         defaultSignToken = signToken,
         httpProxy = httpProxy,
         protocolMode = protocolMode,
+        windowGate = { uin -> planner.planFor(uin).isOnlineWindow(System.currentTimeMillis()) },
     )
     sessionManager.restoreAllSessions()
 
@@ -66,9 +69,13 @@ fun main() {
     val scheduler = TaskScheduler(
         ledger = ledger,
         engine = engine,
+        planner = planner,
         windowStart = scheduleStart,
         windowEnd = scheduleEnd,
         enabled = scheduleEnabled,
+        connectUin = { uin -> sessionManager.connect(uin) },
+        disconnectUin = { uin, reason -> sessionManager.disconnect(uin, reason) },
+        isOnlineUin = { uin -> sessionManager.isOnline(uin) },
     )
     scheduler.start()
 

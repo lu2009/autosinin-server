@@ -27,6 +27,13 @@ export interface AccountDto {
   riskRestricted: boolean;
   /** 非空表示已熔断自动恢复，需要人工重新登录，内容是具体原因 */
   verifyReason: string;
+  /** 当天随机在线窗口，例如 "09:12 ~ 15:30 (378m)" */
+  dailyWindow?: string;
+  /** OFFLINE_WINDOW / ONLINE_WAITING_RUN / ONLINE_ACTIVE */
+  windowStage?: string;
+  windowStartAt?: number;
+  windowEndAt?: number;
+  windowRunAt?: number;
 }
 
 export interface TaskAllowlistDto {

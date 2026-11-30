@@ -60,6 +60,12 @@ data class AccountDto(
     val riskRestricted: Boolean = false,
     /** 非空表示该账号已熔断自动恢复，需要人工重新登录，内容是具体原因。 */
     val verifyReason: String = "",
+    /** 当天随机在线窗口阶段：OFFLINE_WINDOW / ONLINE_WAITING_RUN / ONLINE_ACTIVE */
+    val windowStage: String = "",
+    val dailyWindow: String = "",
+    val windowStartAt: Long = 0,
+    val windowEndAt: Long = 0,
+    val windowRunAt: Long = 0,
 )
 
 @Serializable
@@ -271,6 +277,7 @@ fun Application.configureAutoSininModule(
                     it.state == TaskState.FAILED &&
                         (it.detail.contains("-10201") || it.detail.contains("Ban state", ignoreCase = true))
                 }
+                val win = scheduler.windowStatus(acc.uin)
                 AccountDto(
                     uin = acc.uin,
                     nickname = acc.nickname,
@@ -285,6 +292,11 @@ fun Application.configureAutoSininModule(
                     totalCount = TaskEngine.DEFAULT_TASKS.size,
                     riskRestricted = riskRestricted,
                     verifyReason = verifyReasons[acc.uin].orEmpty(),
+                    windowStage = win.stage,
+                    dailyWindow = win.window,
+                    windowStartAt = win.startAtMs,
+                    windowEndAt = win.endAtMs,
+                    windowRunAt = win.runAtMs,
                 )
             }
             call.respond(list)
@@ -380,7 +392,19 @@ fun Application.configureAutoSininModule(
             val uin = call.parameters["uin"].orEmpty()
             val req = runCatching { call.receive<RunTasksRequest>() }.getOrDefault(RunTasksRequest())
             val filter = req.tasks.map { it.trim() }.filter { it.isNotBlank() }.toSet().ifEmpty { null }
-            backgroundScope.launch { engine.runAccount(uin, filter, req.force) }
+            backgroundScope.launch {
+                // 手动执行允许按需临时拉起会话，窗外跑完再收起连接
+                val mgr = sessionManager
+                val wasOffline = mgr != null && !mgr.isOnline(uin)
+                if (wasOffline) mgr?.connect(uin)
+                try {
+                    engine.runAccount(uin, filter, req.force)
+                } finally {
+                    if (wasOffline && mgr != null && !scheduler.isInsideWindow(uin)) {
+                        mgr.disconnect(uin, "manual_run_done_outside_window")
+                    }
+                }
+            }
             call.respond(RunAcceptedResponse(true, "已开始执行，任务间有随机间隔，稍后刷新查看结果"))
         }
 
