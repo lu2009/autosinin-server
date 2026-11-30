@@ -17,8 +17,8 @@ class TaskSchedulerTest {
         return TaskScheduler(
             ledger,
             engine,
-            windowStart = "06:00",
-            windowEnd = "23:59",
+            windowStart = "00:00",
+            windowEnd = "06:00",
             enabled = false,
             zone = zone,
         )
@@ -49,7 +49,7 @@ class TaskSchedulerTest {
     @Test
     fun statusExposesCandidateRange() {
         val status = newScheduler().status()
-        assertEquals("06:00", status.windowStart)
-        assertEquals("23:59", status.windowEnd)
+        assertEquals("00:00", status.windowStart)
+        assertEquals("06:00", status.windowEnd)
     }
 }

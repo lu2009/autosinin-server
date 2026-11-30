@@ -249,10 +249,10 @@ class TaskScheduler(
         private const val RECONCILE_INTERVAL_MS = 10 * 60 * 1000L
         private const val CONNECT_RETRY_MS = 5 * 60 * 1000L
         const val STATE_LAST_RUN_AT = "scheduler.last_run_at"
-        const val DEFAULT_START = "06:00"
-        const val DEFAULT_END = "23:59"
-        const val DEFAULT_START_MINUTE = 6 * 60
-        const val DEFAULT_END_MINUTE = 24 * 60
+        const val DEFAULT_START = "00:00"
+        const val DEFAULT_END = "06:00"
+        const val DEFAULT_START_MINUTE = 0
+        const val DEFAULT_END_MINUTE = 6 * 60
 
         private fun parseMinute(text: String, fallback: Int): Int =
             runCatching {

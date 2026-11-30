@@ -40,9 +40,16 @@ class DailyWindowPlanner(
     ): DailyWindowPlan {
         val dayStr = date.toString()
         val key = stateKey(uin, dayStr)
+        val from = startRangeMinute.coerceIn(0, 1439)
+        val to = endRangeMinute.coerceIn(from + 1, 1440)
+
+        // 只有「同一天 + 同一个候选起始范围」的计划才复用；改范围后当天自动重算
         ledger.getState(key)?.takeIf { it.isNotBlank() }?.let { raw ->
             runCatching { JSONObject(raw) }.getOrNull()?.let { j ->
-                if (j.has("startAtMs") && j.has("endAtMs") && j.has("runAtMs")) {
+                if (j.has("startAtMs") && j.has("endAtMs") && j.has("runAtMs") &&
+                    j.optInt("startRangeMinute", -1) == from &&
+                    j.optInt("endRangeMinute", -1) == to
+                ) {
                     return DailyWindowPlan(
                         uin = uin,
                         day = dayStr,
@@ -55,11 +62,9 @@ class DailyWindowPlanner(
             }
         }
 
-        val from = startRangeMinute.coerceIn(0, 1439)
-        val to = endRangeMinute.coerceIn(from + 1, 1440)
         val rng = Random(seedFor("$uin:$dayStr"))
         val durationMin = rng.nextInt(DURATION_MIN, DURATION_MAX + 1)
-        val startMin = from + rng.nextInt(to - from)
+        val startMin = from + rng.nextInt((to - from).coerceAtLeast(1))
         val dayStartMs = date.atStartOfDay(zoneId).toInstant().toEpochMilli()
         val startAtMs = dayStartMs + startMin * 60_000L
         val endAtMs = startAtMs + durationMin * 60_000L
@@ -83,6 +88,8 @@ class DailyWindowPlanner(
                 .put("endAtMs", endAtMs)
                 .put("runAtMs", runAtMs)
                 .put("durationMinutes", durationMin)
+                .put("startRangeMinute", from)
+                .put("endRangeMinute", to)
                 .toString(),
         )
         return plan
@@ -111,7 +118,9 @@ class DailyWindowPlanner(
         const val DURATION_MIN = 360
         const val DURATION_MAX = 420
         const val DEFAULT_DURATION_MIN = 360
-        const val DEFAULT_START_MINUTE = 6 * 60
-        const val DEFAULT_END_MINUTE = 24 * 60
+        const val DEFAULT_START = "00:00"
+        const val DEFAULT_END = "06:00"
+        const val DEFAULT_START_MINUTE = 0
+        const val DEFAULT_END_MINUTE = 6 * 60
     }
 }

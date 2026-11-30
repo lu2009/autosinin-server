@@ -26,8 +26,8 @@ fun main() {
     val protocolMode = System.getenv("AUTOSININ_PROTOCOL_MODE")?.trim()?.lowercase() ?: "android"
     val gatewayUrl = System.getenv("AUTOSININ_GATEWAY_URL")?.trim().orEmpty()
     val gatewayToken = System.getenv("AUTOSININ_GATEWAY_TOKEN")?.trim()
-    val scheduleStart = System.getenv("AUTOSININ_SCHEDULE_START") ?: "06:00"
-    val scheduleEnd = System.getenv("AUTOSININ_SCHEDULE_END") ?: "23:59"
+    val scheduleStart = System.getenv("AUTOSININ_SCHEDULE_START") ?: "00:00"
+    val scheduleEnd = System.getenv("AUTOSININ_SCHEDULE_END") ?: "06:00"
     val scheduleEnabled = System.getenv("AUTOSININ_SCHEDULE_ENABLED")?.toBooleanStrictOrNull() ?: true
 
     val ledger = SqliteAccountLedger(dbPath)
