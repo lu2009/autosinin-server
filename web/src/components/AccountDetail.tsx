@@ -58,6 +58,8 @@ function windowStageLabel(stage?: string) {
       return '在线等待执行';
     case 'ONLINE_ACTIVE':
       return '在线（已到执行点）';
+    case 'WINDOW_OFF':
+      return '窗口已关闭（常在线）';
     default:
       return '';
   }

@@ -52,6 +52,8 @@ class TaskScheduler(
     windowStart: String = DEFAULT_START,
     windowEnd: String = DEFAULT_END,
     private val enabled: Boolean = true,
+    /** 关掉「每天只在线 6 小时」的窗口生命周期（建连/断开）；任务仍按计划每天跑一次。 */
+    private val windowEnabled: Boolean = true,
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai"),
     private val connectUin: (String) -> Boolean = { true },
     private val disconnectUin: (String, String) -> Unit = { _, _ -> },
@@ -164,7 +166,7 @@ class TaskScheduler(
             val inWindow = plan.isOnlineWindow(nowMs)
             val online = isOnlineUin(acc.uin)
 
-            if (inWindow && !online) {
+            if (windowEnabled && inWindow && !online) {
                 // 建连失败（例如 a1 失效）时不要每 30s 重试，退避到 5 分钟
                 val lastAttempt = lastConnectAttemptAt[acc.uin] ?: 0L
                 if (nowMs - lastAttempt >= CONNECT_RETRY_MS) {
@@ -172,7 +174,7 @@ class TaskScheduler(
                     ServerLog.i(TAG, "uin=${acc.uin} 进入在线窗口 ${planner.formatWindow(plan)}，拉起连接")
                     runCatching { connectUin(acc.uin) }
                 }
-            } else if (!inWindow && online) {
+            } else if (windowEnabled && !inWindow && online) {
                 ServerLog.i(TAG, "uin=${acc.uin} 离开在线窗口，断开长连接")
                 runCatching { disconnectUin(acc.uin, "outside_daily_window") }
                 lastReconcileAt.remove(acc.uin)
@@ -180,10 +182,12 @@ class TaskScheduler(
                 continue
             }
 
-            if (!inWindow || !acc.tasksEnabled) continue
+            if (windowEnabled && !inWindow) continue
+            if (!acc.tasksEnabled) continue
 
             val doneKey = "window.ran.${plan.day}.${acc.uin}"
-            if (plan.shouldRunTasks(nowMs) && ledger.getState(doneKey) != "1" &&
+            val due = if (windowEnabled) plan.shouldRunTasks(nowMs) else nowMs >= plan.runAtMs
+            if (due && ledger.getState(doneKey) != "1" &&
                 running.compareAndSet(false, true)
             ) {
                 try {
@@ -207,6 +211,7 @@ class TaskScheduler(
     fun windowStatus(uin: String, nowMs: Long = System.currentTimeMillis()): WindowStatus {
         val plan = activePlan(uin, nowMs)
         val stage = when {
+            !windowEnabled -> "WINDOW_OFF"
             !plan.isOnlineWindow(nowMs) -> "OFFLINE_WINDOW"
             nowMs < plan.runAtMs -> "ONLINE_WAITING_RUN"
             else -> "ONLINE_ACTIVE"

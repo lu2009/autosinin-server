@@ -29,6 +29,7 @@ fun main() {
     val scheduleStart = System.getenv("AUTOSININ_SCHEDULE_START") ?: "00:00"
     val scheduleEnd = System.getenv("AUTOSININ_SCHEDULE_END") ?: "06:00"
     val scheduleEnabled = System.getenv("AUTOSININ_SCHEDULE_ENABLED")?.toBooleanStrictOrNull() ?: true
+    val dailyWindowEnabled = System.getenv("AUTOSININ_DAILY_WINDOW_ENABLED")?.toBooleanStrictOrNull() ?: true
 
     val ledger = SqliteAccountLedger(dbPath)
     val planner = DailyWindowPlanner(ledger)
@@ -39,7 +40,9 @@ fun main() {
         defaultSignToken = signToken,
         httpProxy = httpProxy,
         protocolMode = protocolMode,
-        windowGate = { uin -> planner.planFor(uin).isOnlineWindow(System.currentTimeMillis()) },
+        windowGate = { uin ->
+            !dailyWindowEnabled || planner.planFor(uin).isOnlineWindow(System.currentTimeMillis())
+        },
     )
     sessionManager.restoreAllSessions()
 
@@ -73,6 +76,7 @@ fun main() {
         windowStart = scheduleStart,
         windowEnd = scheduleEnd,
         enabled = scheduleEnabled,
+        windowEnabled = dailyWindowEnabled,
         connectUin = { uin -> sessionManager.connect(uin) },
         disconnectUin = { uin, reason -> sessionManager.disconnect(uin, reason) },
         isOnlineUin = { uin -> sessionManager.isOnline(uin) },
