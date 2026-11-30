@@ -453,6 +453,32 @@ fun Application.configureAutoSininModule(
             call.respond(allowlistDto(uin))
         }
 
+        post("/api/accounts/{uin}/disconnect") {
+            val mgr = sessionManager
+            if (mgr == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("session manager disabled"))
+                return@post
+            }
+            val uin = call.parameters["uin"].orEmpty()
+            if (ledger.getAccount(uin) == null) {
+                call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+                return@post
+            }
+            mgr.disconnect(uin, "manual_api")
+            call.respond(RunAcceptedResponse(true, "已断开 $uin 的长连接"))
+        }
+
+        post("/api/sessions/disconnect-all") {
+            val mgr = sessionManager
+            if (mgr == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("session manager disabled"))
+                return@post
+            }
+            val online = mgr.listOnlineUins()
+            online.forEach { mgr.disconnect(it, "manual_api_all") }
+            call.respond(RunAcceptedResponse(true, "已断开 ${online.size} 个账号：${online.joinToString()}"))
+        }
+
         post("/api/accounts/{uin}/renew") {
             val mgr = sessionManager
             if (mgr == null) {
