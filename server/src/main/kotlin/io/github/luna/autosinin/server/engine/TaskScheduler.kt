@@ -10,6 +10,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
@@ -136,11 +138,28 @@ class TaskScheduler(
         }
     }
 
+    /**
+     * 当前生效的窗口：先看今天，若今天还没开始但昨天的窗口还没结束（跨午夜），继续用昨天的计划。
+     */
+    internal fun activePlan(uin: String, nowMs: Long = System.currentTimeMillis()): DailyWindowPlan {
+        val today = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zone)
+        val todayPlan = planner.planFor(uin, today, startRangeMinute = startMinute, endRangeMinute = endMinute)
+        if (nowMs < todayPlan.startAtMs) {
+            val yesterdayPlan = planner.planFor(
+                uin,
+                today.minusDays(1),
+                startRangeMinute = startMinute,
+                endRangeMinute = endMinute,
+            )
+            if (nowMs >= yesterdayPlan.startAtMs && nowMs < yesterdayPlan.endAtMs) return yesterdayPlan
+        }
+        return todayPlan
+    }
+
     /** 一轮窗口/任务检查；测试可直接传时间。 */
     fun safeTick(nowMs: Long = System.currentTimeMillis()) {
-        val day = AccountLedger.todayKey()
         for (acc in ledger.listAccounts(onlyEnabled = true)) {
-            val plan = planner.planFor(acc.uin, startRangeMinute = startMinute, endRangeMinute = endMinute)
+            val plan = activePlan(acc.uin, nowMs)
             val inWindow = plan.isOnlineWindow(nowMs)
             val online = isOnlineUin(acc.uin)
 
@@ -167,7 +186,7 @@ class TaskScheduler(
                     ledger.setState(doneKey, "1")
                     lastRunAt = nowMs
                     runCatching { ledger.setState(STATE_LAST_RUN_AT, lastRunAt.toString()) }
-                    lastSummary = "uin=${acc.uin} day=$day done"
+                    lastSummary = "uin=${acc.uin} day=${plan.day} done"
                 } finally {
                     running.set(false)
                 }
@@ -179,7 +198,7 @@ class TaskScheduler(
     }
 
     fun windowStatus(uin: String, nowMs: Long = System.currentTimeMillis()): WindowStatus {
-        val plan = planner.planFor(uin, startRangeMinute = startMinute, endRangeMinute = endMinute)
+        val plan = activePlan(uin, nowMs)
         val stage = when {
             !plan.isOnlineWindow(nowMs) -> "OFFLINE_WINDOW"
             nowMs < plan.runAtMs -> "ONLINE_WAITING_RUN"
@@ -197,7 +216,7 @@ class TaskScheduler(
     }
 
     fun isInsideWindow(uin: String, nowMs: Long = System.currentTimeMillis()): Boolean =
-        planner.planFor(uin, startRangeMinute = startMinute, endRangeMinute = endMinute).isOnlineWindow(nowMs)
+        activePlan(uin, nowMs).isOnlineWindow(nowMs)
 
     fun status(): SchedulerStatus {
         val now = System.currentTimeMillis()

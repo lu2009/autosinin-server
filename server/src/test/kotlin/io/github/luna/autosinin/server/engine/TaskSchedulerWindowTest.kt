@@ -63,6 +63,42 @@ class TaskSchedulerWindowTest {
         assertEquals("同一天不能重复执行", 1, runs.size)
     }
 
+    @Test
+    fun crossMidnightWindowStaysActiveAfterMidnight() {
+        val ledger = SqliteAccountLedger(":memory:")
+        val planner = planner(ledger)
+        val nextDayStart = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+
+        // 找一个窗口跨午夜的 uin（确定性哈希，固定循环即可复现）
+        var uin = ""
+        var plan: DailyWindowPlan? = null
+        for (i in 10000..10200) {
+            val u = i.toString()
+            val p = planner.planFor(u, day, 360, 1439)
+            if (p.endAtMs > nextDayStart) {
+                uin = u
+                plan = p
+                break
+            }
+        }
+        requireNotNull(plan) { "没有找到跨午夜窗口" }
+        ledger.upsertAccount(AccountInfo(uin, "x", enabled = true, tasksEnabled = true))
+
+        var online = false
+        val connected = mutableListOf<String>()
+        val runs = mutableListOf<String>()
+        val scheduler = scheduler(ledger, { online }, { online = true }, { _, _ -> online = false }, { runs += it }, connected)
+
+        val afterMidnight = plan.endAtMs - 60_000
+        assertTrue("测试时间应在次日", afterMidnight > nextDayStart)
+        scheduler.safeTick(afterMidnight)
+
+        assertEquals(listOf(uin), connected)
+        assertEquals(1, runs.size)
+        assertEquals("1", ledger.getState("window.ran.${plan.day}.$uin"))
+        assertEquals("ONLINE_ACTIVE", scheduler.windowStatus(uin, afterMidnight).stage)
+    }
+
     private fun planner(ledger: SqliteAccountLedger) = DailyWindowPlanner(ledger, zone)
 
     private fun scheduler(
