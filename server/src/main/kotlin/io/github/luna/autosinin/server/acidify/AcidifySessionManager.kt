@@ -9,6 +9,8 @@ import io.github.luna.autosinin.qqclient.RenewRejected
 import io.github.luna.autosinin.qqclient.SsoClient
 import io.github.luna.autosinin.qqclient.WtLoginClient
 import io.github.luna.autosinin.server.core.AccountInfo
+import io.github.luna.autosinin.server.core.PresenceMode
+import io.github.luna.autosinin.server.core.PresenceStore
 import io.github.luna.autosinin.server.core.AccountLedger
 import io.github.luna.autosinin.server.core.ServerLog
 import kotlinx.coroutines.CompletableDeferred
@@ -96,6 +98,7 @@ class AcidifySessionManager(
     /** 进窗按需建连：从 session 文件恢复 a2/a1 并刷新陈旧票据。 */
     fun connect(uin: String): Boolean {
         if (isOnline(uin)) return true
+        if (presence.modeOf(uin) == PresenceMode.MANUAL_OFFLINE) return false
         if (needVerify.containsKey(uin)) return false
         if ((connectBlockedUntil[uin] ?: 0L) > System.currentTimeMillis()) return false
         if (defaultSignUrl.isBlank()) return false
@@ -193,7 +196,12 @@ class AcidifySessionManager(
     }
 
     private suspend fun restoreSingleAndroid(uin: String, store: AndroidSessionStore) {
-        if (!windowGate(uin)) {
+        val mode = presence.modeOf(uin)
+        if (mode == PresenceMode.MANUAL_OFFLINE) {
+            ServerLog.i(TAG, "uin=$uin 手动下线中，跳过启动建连")
+            return
+        }
+        if (mode != PresenceMode.MANUAL_ONLINE && !windowGate(uin)) {
             ServerLog.i(TAG, "uin=$uin 不在今日在线窗口，跳过启动建连")
             return
         }
@@ -462,6 +470,8 @@ class AcidifySessionManager(
 
     /** 进窗建连失败后的冷却时间，避免每 30s tick 反复打登录接口。 */
     private val connectBlockedUntil = ConcurrentHashMap<String, Long>()
+
+    private val presence = PresenceStore(ledger)
     private val needVerify = ConcurrentHashMap<String, String>()
     private val refreshDue = ConcurrentHashMap<String, Long>()
     private val renewMutexes = ConcurrentHashMap<String, Mutex>()
@@ -593,8 +603,13 @@ class AcidifySessionManager(
      * 绝不自动打密码登录（会推高风险且必然卡验证码）。
      */
     private fun scheduleRecovery(uin: String, reason: String) {
-        // 窗外主动断开后，onOffline 回调不能把账号又拉回来
-        if (!windowGate(uin)) {
+        val mode = presence.modeOf(uin)
+        if (mode == PresenceMode.MANUAL_OFFLINE) {
+            ServerLog.i(TAG, "uin=$uin 手动下线中，跳过自动恢复（reason=$reason）")
+            return
+        }
+        // 窗外主动断开后，onOffline 回调不能把账号又拉回来；手动上线则放行
+        if (mode != PresenceMode.MANUAL_ONLINE && !windowGate(uin)) {
             ServerLog.i(TAG, "uin=$uin 不在今日在线窗口，跳过自动恢复（reason=$reason）")
             return
         }

@@ -34,6 +34,8 @@ export interface AccountDto {
   windowStartAt?: number;
   windowEndAt?: number;
   windowRunAt?: number;
+  /** AUTO / MANUAL_ONLINE / MANUAL_OFFLINE */
+  presenceMode?: string;
 }
 
 export interface TaskAllowlistDto {
@@ -166,6 +168,11 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled }),
       },
+    ),
+  setPresence: (uin: string, action: 'online' | 'offline' | 'auto') =>
+    request<{ uin: string; presenceMode: string; online: boolean; message: string }>(
+      `/api/accounts/${encodeURIComponent(uin)}/${action === 'auto' ? 'window-mode/auto' : action}`,
+      { method: 'POST' },
     ),
   taskAllowlist: (uin: string) =>
     request<TaskAllowlistDto>(`/api/accounts/${encodeURIComponent(uin)}/task-allowlist`),

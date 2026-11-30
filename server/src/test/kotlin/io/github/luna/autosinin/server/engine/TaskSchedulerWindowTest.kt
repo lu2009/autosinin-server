@@ -1,6 +1,8 @@
 package io.github.luna.autosinin.server.engine
 
 import io.github.luna.autosinin.server.core.AccountInfo
+import io.github.luna.autosinin.server.core.PresenceMode
+import io.github.luna.autosinin.server.core.PresenceStore
 import io.github.luna.autosinin.server.core.SqliteAccountLedger
 import io.github.luna.autosinin.server.core.StubProtoTransport
 import org.junit.Assert.assertEquals
@@ -88,6 +90,62 @@ class TaskSchedulerWindowTest {
         assertEquals(1, runs.size)
         assertEquals("1", ledger.getState("window.ran.${plan.day}.10001"))
         assertEquals("WINDOW_OFF", scheduler.windowStatus("10001", plan.endAtMs + 3_600_000).stage)
+    }
+
+    @Test
+    fun manualOfflineSkipsAutoConnect() {
+        val ledger = SqliteAccountLedger(":memory:")
+        ledger.upsertAccount(AccountInfo("10001", "tester", enabled = true, tasksEnabled = true))
+        PresenceStore(ledger).set("10001", PresenceMode.MANUAL_OFFLINE)
+        var online = false
+        val connected = mutableListOf<String>()
+        val scheduler = scheduler(ledger, { online }, { online = true }, { _, _ -> online = false }, {}, connected)
+        val plan = planner(ledger).planFor("10001", day, rangeStart, rangeEnd)
+
+        scheduler.safeTick(plan.startAtMs + 60_000)
+
+        assertTrue("手动下线时窗内也不能自动建连", connected.isEmpty())
+        assertTrue(!online)
+    }
+
+    @Test
+    fun manualOnlineConnectsOutsideWindow() {
+        val ledger = SqliteAccountLedger(":memory:")
+        ledger.upsertAccount(AccountInfo("10001", "tester", enabled = true, tasksEnabled = true))
+        PresenceStore(ledger).set("10001", PresenceMode.MANUAL_ONLINE)
+        var online = false
+        val connected = mutableListOf<String>()
+        val disconnected = mutableListOf<String>()
+        val scheduler = scheduler(
+            ledger,
+            { online },
+            { online = true },
+            { u, _ -> disconnected += u; online = false },
+            {},
+            connected,
+        )
+        val plan = planner(ledger).planFor("10001", day, rangeStart, rangeEnd)
+
+        scheduler.safeTick(plan.endAtMs + 60_000)
+        assertEquals("窗外也要建连", listOf("10001"), connected)
+
+        scheduler.safeTick(plan.endAtMs + 120_000)
+        assertTrue("手动上线不自动断开", disconnected.isEmpty())
+    }
+
+    @Test
+    fun manualOnlineDoesNotRunWindowTasks() {
+        val ledger = SqliteAccountLedger(":memory:")
+        ledger.upsertAccount(AccountInfo("10001", "tester", enabled = true, tasksEnabled = true))
+        PresenceStore(ledger).set("10001", PresenceMode.MANUAL_ONLINE)
+        var online = true
+        val runs = mutableListOf<String>()
+        val scheduler = scheduler(ledger, { online }, { online = true }, { _, _ -> online = false }, { runs += it })
+        val plan = planner(ledger).planFor("10001", day, rangeStart, rangeEnd)
+
+        scheduler.safeTick(plan.runAtMs)
+
+        assertTrue("手动上线只保持连接，不触发窗口自动任务", runs.isEmpty())
     }
 
     private fun planner(ledger: SqliteAccountLedger) = DailyWindowPlanner(ledger, zone)

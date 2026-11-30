@@ -1,6 +1,8 @@
 package io.github.luna.autosinin.server.engine
 
 import io.github.luna.autosinin.server.core.AccountLedger
+import io.github.luna.autosinin.server.core.PresenceMode
+import io.github.luna.autosinin.server.core.PresenceStore
 import io.github.luna.autosinin.server.core.ServerLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +67,7 @@ class TaskScheduler(
     private val running = AtomicBoolean(false)
     private val lastReconcileAt = ConcurrentHashMap<String, Long>()
     private val lastConnectAttemptAt = ConcurrentHashMap<String, Long>()
+    private val presence = PresenceStore(ledger)
     private var loopJob: Job? = null
 
     @Volatile
@@ -165,8 +168,26 @@ class TaskScheduler(
             val plan = activePlan(acc.uin, nowMs)
             val inWindow = plan.isOnlineWindow(nowMs)
             val online = isOnlineUin(acc.uin)
+            val mode = presence.modeOf(acc.uin)
 
-            if (windowEnabled && inWindow && !online) {
+            // 手动下线：不自动建连；若仍在线则主动断开
+            if (mode == PresenceMode.MANUAL_OFFLINE) {
+                if (online) {
+                    ServerLog.i(TAG, "uin=${acc.uin} 手动下线中，断开长连接")
+                    runCatching { disconnectUin(acc.uin, "manual_offline") }
+                    lastReconcileAt.remove(acc.uin)
+                    lastConnectAttemptAt.remove(acc.uin)
+                }
+                continue
+            }
+
+            // 手动上线：窗外也保持在线；AUTO 时窗内才在线（窗口开关关闭则保持在线）
+            val wantOnline = when (mode) {
+                PresenceMode.MANUAL_ONLINE -> true
+                else -> if (windowEnabled) inWindow else true
+            }
+
+            if (wantOnline && !online) {
                 // 建连失败（例如 a1 失效）时不要每 30s 重试，退避到 5 分钟
                 val lastAttempt = lastConnectAttemptAt[acc.uin] ?: 0L
                 if (nowMs - lastAttempt >= CONNECT_RETRY_MS) {
@@ -174,11 +195,20 @@ class TaskScheduler(
                     ServerLog.i(TAG, "uin=${acc.uin} 进入在线窗口 ${planner.formatWindow(plan)}，拉起连接")
                     runCatching { connectUin(acc.uin) }
                 }
-            } else if (windowEnabled && !inWindow && online) {
+            } else if (!wantOnline && online) {
                 ServerLog.i(TAG, "uin=${acc.uin} 离开在线窗口，断开长连接")
                 runCatching { disconnectUin(acc.uin, "outside_daily_window") }
                 lastReconcileAt.remove(acc.uin)
                 lastConnectAttemptAt.remove(acc.uin)
+                continue
+            }
+
+            // 人工锁定在线只维持连接，不触发窗口自动任务；对账照常
+            if (mode != PresenceMode.AUTO) {
+                if (isOnlineUin(acc.uin) && nowMs - (lastReconcileAt[acc.uin] ?: 0L) >= RECONCILE_INTERVAL_MS) {
+                    lastReconcileAt[acc.uin] = nowMs
+                    runCatching { reconcile(acc.uin) }
+                }
                 continue
             }
 
@@ -209,20 +239,24 @@ class TaskScheduler(
     }
 
     fun windowStatus(uin: String, nowMs: Long = System.currentTimeMillis()): WindowStatus {
-        val plan = activePlan(uin, nowMs)
-        val stage = when {
-            !windowEnabled -> "WINDOW_OFF"
-            !plan.isOnlineWindow(nowMs) -> "OFFLINE_WINDOW"
-            nowMs < plan.runAtMs -> "ONLINE_WAITING_RUN"
-            else -> "ONLINE_ACTIVE"
+        val windowStatusPlan = activePlan(uin, nowMs)
+        val stage = when (presence.modeOf(uin)) {
+            PresenceMode.MANUAL_ONLINE -> "MANUAL_ONLINE"
+            PresenceMode.MANUAL_OFFLINE -> "MANUAL_OFFLINE"
+            PresenceMode.AUTO -> when {
+                !windowEnabled -> "WINDOW_OFF"
+                !windowStatusPlan.isOnlineWindow(nowMs) -> "OFFLINE_WINDOW"
+                nowMs < windowStatusPlan.runAtMs -> "ONLINE_WAITING_RUN"
+                else -> "ONLINE_ACTIVE"
+            }
         }
         return WindowStatus(
-            day = plan.day,
+            day = windowStatusPlan.day,
             stage = stage,
-            window = planner.formatWindow(plan),
-            startAtMs = plan.startAtMs,
-            endAtMs = plan.endAtMs,
-            runAtMs = plan.runAtMs,
+            window = planner.formatWindow(windowStatusPlan),
+            startAtMs = windowStatusPlan.startAtMs,
+            endAtMs = windowStatusPlan.endAtMs,
+            runAtMs = windowStatusPlan.runAtMs,
             online = isOnlineUin(uin),
         )
     }

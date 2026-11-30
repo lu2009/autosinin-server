@@ -11,6 +11,8 @@ import io.github.luna.autosinin.server.core.TicketRecord
 import io.github.luna.autosinin.server.engine.TaskEngine
 import io.github.luna.autosinin.server.engine.TaskExecutionResult
 import io.github.luna.autosinin.server.engine.TaskScheduler
+import io.github.luna.autosinin.server.core.PresenceMode
+import io.github.luna.autosinin.server.core.PresenceStore
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
@@ -63,6 +65,8 @@ data class AccountDto(
     /** 当天随机在线窗口阶段：OFFLINE_WINDOW / ONLINE_WAITING_RUN / ONLINE_ACTIVE */
     val windowStage: String = "",
     val dailyWindow: String = "",
+    /** AUTO / MANUAL_ONLINE / MANUAL_OFFLINE */
+    val presenceMode: String = "AUTO",
     val windowStartAt: Long = 0,
     val windowEndAt: Long = 0,
     val windowRunAt: Long = 0,
@@ -294,6 +298,7 @@ fun Application.configureAutoSininModule(
                     verifyReason = verifyReasons[acc.uin].orEmpty(),
                     windowStage = win.stage,
                     dailyWindow = win.window,
+                    presenceMode = PresenceStore(ledger).modeOf(acc.uin).name,
                     windowStartAt = win.startAtMs,
                     windowEndAt = win.endAtMs,
                     windowRunAt = win.runAtMs,
@@ -479,6 +484,40 @@ fun Application.configureAutoSininModule(
             call.respond(RunAcceptedResponse(true, "已断开 ${online.size} 个账号：${online.joinToString()}"))
         }
 
+        post("/api/accounts/{uin}/online") {
+            val uin = call.parameters["uin"].orEmpty()
+            if (ledger.getAccount(uin) == null) {
+                call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+                return@post
+            }
+            PresenceStore(ledger).set(uin, PresenceMode.MANUAL_ONLINE)
+            val online = sessionManager?.connect(uin) == true
+            val msg = if (online) "已切到手动上线并建连成功" else "已切到手动上线，但建连失败（可能需要人工登录）"
+            call.respond(PresenceChangeDto(uin, PresenceMode.MANUAL_ONLINE.name, online, msg))
+        }
+
+        post("/api/accounts/{uin}/offline") {
+            val uin = call.parameters["uin"].orEmpty()
+            if (ledger.getAccount(uin) == null) {
+                call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+                return@post
+            }
+            PresenceStore(ledger).set(uin, PresenceMode.MANUAL_OFFLINE)
+            sessionManager?.disconnect(uin, "manual_offline")
+            call.respond(PresenceChangeDto(uin, PresenceMode.MANUAL_OFFLINE.name, false, "已切到手动下线并断开连接"))
+        }
+
+        post("/api/accounts/{uin}/window-mode/auto") {
+            val uin = call.parameters["uin"].orEmpty()
+            if (ledger.getAccount(uin) == null) {
+                call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+                return@post
+            }
+            PresenceStore(ledger).set(uin, PresenceMode.AUTO)
+            val online = sessionManager?.isOnline(uin) == true
+            call.respond(PresenceChangeDto(uin, PresenceMode.AUTO.name, online, "已恢复自动窗口调度"))
+        }
+
         post("/api/accounts/{uin}/renew") {
             val mgr = sessionManager
             if (mgr == null) {
@@ -654,6 +693,14 @@ data class TaskAllowlistDto(
     val customized: Boolean,
     val defaultAllowed: List<String>,
     val manualOnly: List<String>,
+)
+
+@Serializable
+data class PresenceChangeDto(
+    val uin: String,
+    val presenceMode: String,
+    val online: Boolean,
+    val message: String,
 )
 
 @Serializable

@@ -139,6 +139,16 @@ export default function App() {
     }
   };
 
+  const handlePresence = async (uin: string, action: 'online' | 'offline' | 'auto') => {
+    try {
+      const res = await api.setPresence(uin, action);
+      showToast(res.message);
+      await refreshAccountData(uin);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '切换在线状态失败');
+    }
+  };
+
   const handleToggleAllow = async (taskKey: string, enabled: boolean) => {
     if (!selectedUin) return;
     const current = new Set(
@@ -208,6 +218,7 @@ export default function App() {
           onRunSingle={handleRunSingle}
           onReconcile={handleReconcile}
           onToggleTasks={handleToggleTasks}
+          onPresence={handlePresence}
           allowlist={allowlistQuery.data}
           onToggleAllow={handleToggleAllow}
           onRelogin={(uin) => {

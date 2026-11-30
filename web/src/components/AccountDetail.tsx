@@ -40,6 +40,7 @@ interface AccountDetailProps {
   onRunSingle: (taskKey: string) => void;
   onReconcile: () => void;
   onToggleTasks: (uin: string, enabled: boolean) => void;
+  onPresence: (uin: string, action: 'online' | 'offline' | 'auto') => void;
   allowlist?: TaskAllowlistDto;
   onToggleAllow: (taskKey: string, enabled: boolean) => void;
   onRelogin: (uin: string) => void;
@@ -93,6 +94,7 @@ export function AccountDetail({
   onRunSingle,
   onReconcile,
   onToggleTasks,
+  onPresence,
   allowlist,
   onToggleAllow,
   onRelogin,
@@ -152,7 +154,12 @@ export function AccountDetail({
                     color: account.online ? 'var(--apple-green)' : 'var(--apple-text-secondary)',
                   }}
                 >
-                  {account.online ? 'Android Pad · 在线' : '离线'}
+                  {account.online ? '在线' : '离线'}
+                  {account.presenceMode === 'MANUAL_ONLINE'
+                    ? ' · 人工在线'
+                    : account.presenceMode === 'MANUAL_OFFLINE'
+                      ? ' · 人工离线'
+                      : ''}
                 </span>
               </div>
               <div className="tabular-nums text-[12px]" style={{ color: 'var(--apple-text-secondary)' }}>
@@ -213,6 +220,44 @@ export function AccountDetail({
               </span>
               每日任务
             </button>
+            <button
+              type="button"
+              onClick={() => onPresence(account.uin, 'online')}
+              className="rounded-full px-3.5 py-2 text-[13px] font-medium transition-opacity hover:opacity-80"
+              style={{
+                backgroundColor: 'var(--apple-surface)',
+                border: '0.5px solid var(--apple-border)',
+              }}
+              title="强制保持在线（忽略每日窗口）"
+            >
+              上线
+            </button>
+            <button
+              type="button"
+              onClick={() => onPresence(account.uin, 'offline')}
+              className="rounded-full px-3.5 py-2 text-[13px] font-medium transition-opacity hover:opacity-80"
+              style={{
+                backgroundColor: 'var(--apple-surface)',
+                border: '0.5px solid var(--apple-border)',
+              }}
+              title="强制下线（窗内也不自动重连）"
+            >
+              下线
+            </button>
+            {account.presenceMode && account.presenceMode !== 'AUTO' ? (
+              <button
+                type="button"
+                onClick={() => onPresence(account.uin, 'auto')}
+                className="rounded-full px-3.5 py-2 text-[13px] font-medium transition-opacity hover:opacity-80"
+                style={{
+                  backgroundColor: 'var(--apple-surface)',
+                  border: '0.5px solid var(--apple-border)',
+                }}
+                title="恢复每日随机在线窗口调度"
+              >
+                恢复自动
+              </button>
+            ) : null}
             <button
               onClick={() => onRelogin(account.uin)}
               className="rounded-full px-3.5 py-2 text-[13px] font-medium transition-opacity hover:opacity-80"
