@@ -12,6 +12,8 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -79,14 +81,16 @@ fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
             val result = runCatching {
                 val req = call.receive<SignRequest>()
                 val t0 = System.currentTimeMillis()
-                val out = emu.sign(
-                    uin = req.uin.toString(),
-                    cmd = req.cmd,
-                    buffer = hexToBytes(req.buffer),
-                    seq = req.seq,
-                    quaOverride = req.qua.ifBlank { null },
-                    guidOverride = req.guid.ifBlank { null },
-                )
+                val out = withContext(Dispatchers.IO) {
+                    emu.sign(
+                        uin = req.uin.toString(),
+                        cmd = req.cmd,
+                        buffer = hexToBytes(req.buffer),
+                        seq = req.seq,
+                        quaOverride = req.qua.ifBlank { null },
+                        guidOverride = req.guid.ifBlank { null },
+                    )
+                }
                 println("[QSIGN /sign] uin=${req.uin} cmd=${req.cmd} seq=${req.seq} qua=${req.qua} signLen=${out.sign.size} tokenLen=${out.token.size} extraLen=${out.extra.size} ms=${System.currentTimeMillis() - t0}")
                 SignValue(sign = out.sign.toHex(), token = out.token.toHex(), extra = out.extra.toHex())
             }
@@ -107,12 +111,14 @@ fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
                 val req = call.receive<EnergyRequest>()
                 val t0 = System.currentTimeMillis()
                 val payload = decodeHexOrUtf8(req.data)
-                val out = emu.energy(
-                    uin = req.uin.toString(),
-                    salt = req.ver,
-                    data = payload,
-                    guidOverride = req.guid.ifBlank { null },
-                )
+                val out = withContext(Dispatchers.IO) {
+                    emu.energy(
+                        uin = req.uin.toString(),
+                        salt = req.ver,
+                        data = payload,
+                        guidOverride = req.guid.ifBlank { null },
+                    )
+                }
                 println("[QSIGN /energy] uin=${req.uin} ver=${req.ver} dataLen=${payload.size} outLen=${out.size} ms=${System.currentTimeMillis() - t0}")
                 out.toHex()
             }
@@ -132,11 +138,13 @@ fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
             val result = runCatching {
                 val req = call.receive<DebugXwidRequest>()
                 val t0 = System.currentTimeMillis()
-                val out = emu.getDebugXwid(
-                    uin = req.uin.toString(),
-                    data = req.data,
-                    guidOverride = req.guid.ifBlank { null },
-                )
+                val out = withContext(Dispatchers.IO) {
+                    emu.getDebugXwid(
+                        uin = req.uin.toString(),
+                        data = req.data,
+                        guidOverride = req.guid.ifBlank { null },
+                    )
+                }
                 println("[QSIGN /get_tlv553] uin=${req.uin} data=${req.data} outLen=${out.size} ms=${System.currentTimeMillis() - t0}")
                 out.toHex()
             }
