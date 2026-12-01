@@ -2,8 +2,12 @@ package io.github.luna.autosinin.qsign
 
 import com.github.unidbg.AndroidEmulator
 import com.github.unidbg.Emulator
-import com.github.unidbg.arm.backend.Unicorn2Factory
+import com.github.unidbg.Module
+import com.github.unidbg.arm.ARMEmulator
+import com.github.unidbg.arm.backend.Backend
+import com.github.unidbg.arm.backend.DynarmicFactory
 import com.github.unidbg.arm.context.Arm64RegisterContext
+import unicorn.Arm64Const
 import com.github.unidbg.file.linux.AndroidFileIO
 import com.github.unidbg.linux.ARM64SyscallHandler
 import com.github.unidbg.linux.android.AndroidARM64Emulator
@@ -62,9 +66,20 @@ class FekitEmulator(
         rootDir.mkdirs()
         File(rootDir, "data/data/com.tencent.mobileqq/files/5463306EE50FE3AA").mkdirs()
 
-        emulator = object : AndroidARM64Emulator("com.tencent.mobileqq", rootDir, listOf(Unicorn2Factory(true))) {
+        emulator = object : AndroidARM64Emulator("com.tencent.mobileqq", rootDir, listOf(DynarmicFactory(true))) {
             override fun createSyscallHandler(svcMemory: SvcMemory): UnixSyscallHandler<AndroidFileIO> {
                 return object : ARM64SyscallHandler(svcMemory) {
+                    override fun hook(backend: Backend, intno: Int, swi: Int, user: Any?) {
+                        if (intno == ARMEmulator.EXCP_SWI && (swi and 0xFFE0) == 0x7F00) {
+                            val regId = arm64RegId(swi and 0x1F)
+                            if (regId != null) {
+                                backend.reg_write(regId, System.nanoTime() / 41L)
+                            }
+                            return
+                        }
+                        super.hook(backend, intno, swi, user)
+                    }
+
                     override fun clock_gettime(emulator: Emulator<*>): Int {
                         val ctx = emulator.getContext<Arm64RegisterContext>()
                         val clkId = ctx.getIntArg(0)
@@ -91,9 +106,11 @@ class FekitEmulator(
 
         if (qsecSo != null && qsecSo.exists()) {
             val qsecMod = vm.loadLibrary(qsecSo, true)
+            patchCntvct(qsecMod.module)
             qsecMod.callJNI_OnLoad(emulator)
         }
         val fekitMod = vm.loadLibrary(fekitSo, true)
+        patchCntvct(fekitMod.module)
         fekitMod.callJNI_OnLoad(emulator)
 
         dtnClass = vm.resolveClass("com/tencent/mobileqq/dt/Dtn")
@@ -467,5 +484,56 @@ class FekitEmulator(
             }
             return out
         }
+    }
+
+    /**
+     * Dynarmic 不支持 `mrs Xt, cntvct_el0` (0xD53BE040)，会触发 interpreter fallback 并崩溃。
+     * 将其替换为 `svc #(0x7F00 + Rt)`，在 SyscallHandler.hook 中写入单调计数器值。
+     */
+    private fun patchCntvct(module: Module) {
+        val backend = emulator.backend
+        val start = module.base
+        val end = start + module.size
+        var patched = 0
+        var page = start
+        while (page < end) {
+            val len = minOf(4096L, end - page).toInt()
+            val bytes = runCatching { backend.mem_read(page, len.toLong()) }.getOrNull()
+            if (bytes != null) {
+                var offset = 0
+                while (offset + 4 <= bytes.size) {
+                    val insn = (bytes[offset].toInt() and 0xFF) or
+                        ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+                        ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
+                        ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+                    if ((insn and 0xFFFFFFE0.toInt()) == 0xD53BE040.toInt()) {
+                        val rt = insn and 0x1F
+                        val svcInsn = (0xD4000001.toInt()) or ((0x7F00 + rt) shl 5)
+                        backend.mem_write(
+                            page + offset,
+                            byteArrayOf(
+                                (svcInsn and 0xFF).toByte(),
+                                ((svcInsn ushr 8) and 0xFF).toByte(),
+                                ((svcInsn ushr 16) and 0xFF).toByte(),
+                                ((svcInsn ushr 24) and 0xFF).toByte(),
+                            ),
+                        )
+                        patched++
+                    }
+                    offset += 4
+                }
+            }
+            page += 4096L
+        }
+        if (patched > 0) {
+            println("[qsign] patched $patched cntvct_el0 instruction(s) in ${module.name}")
+        }
+    }
+
+    private fun arm64RegId(reg: Int): Int? = when (reg) {
+        in 0..28 -> Arm64Const.UC_ARM64_REG_X0 + reg
+        29 -> Arm64Const.UC_ARM64_REG_X29
+        30 -> Arm64Const.UC_ARM64_REG_X30
+        else -> null
     }
 }

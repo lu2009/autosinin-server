@@ -1,8 +1,13 @@
+# syntax=docker/dockerfile:1
 # qsign-server: Unidbg-based Android signing service (internal only, port 8081)
 FROM eclipse-temurin:21-jdk AS builder
 WORKDIR /build
-COPY . .
-RUN chmod +x gradlew && ./gradlew :qsign-server:installDist --no-daemon
+COPY gradlew gradlew.bat settings.gradle.kts build.gradle.kts gradle.properties ./
+COPY gradle gradle
+COPY protocol-core protocol-core
+COPY server server
+COPY qsign-server qsign-server
+RUN --mount=type=cache,target=/root/.gradle chmod +x gradlew && ./gradlew :qsign-server:installDist --no-daemon
 
 FROM eclipse-temurin:21-jre
 WORKDIR /app

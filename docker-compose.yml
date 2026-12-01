@@ -15,11 +15,23 @@ services:
     # 只在 Compose 内网提供，不映射到宿主机/公网
     expose:
       - "8081"
+    volumes:
+      - ./data/qsign:/app/data/qsign
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
 
   autosinin-server:
     build: .
     container_name: autosinin-server
     restart: unless-stopped
+    depends_on:
+      qsign:
+        condition: service_healthy
+        required: false
     ports:
       - "8080:8080"
     environment:
