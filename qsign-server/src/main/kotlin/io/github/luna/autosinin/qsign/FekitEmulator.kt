@@ -77,6 +77,22 @@ class FekitEmulator(
                             }
                             return
                         }
+                        if (intno == ARMEmulator.EXCP_SWI && swi == 0) {
+                            when (backend.reg_read(Arm64Const.UC_ARM64_REG_X8).toInt()) {
+                                153 -> { // Linux aarch64 times(struct tms *buf)
+                                    val buf = backend.reg_read(Arm64Const.UC_ARM64_REG_X0).toLong()
+                                    if (buf != 0L) backend.mem_write(buf, ByteArray(32))
+                                    backend.reg_write(Arm64Const.UC_ARM64_REG_X0, System.currentTimeMillis() / 10L)
+                                    return
+                                }
+                                165 -> { // Linux aarch64 getrusage(int who, struct rusage *usage)
+                                    val ru = backend.reg_read(Arm64Const.UC_ARM64_REG_X1).toLong()
+                                    if (ru != 0L) backend.mem_write(ru, ByteArray(144))
+                                    backend.reg_write(Arm64Const.UC_ARM64_REG_X0, 0L)
+                                    return
+                                }
+                            }
+                        }
                         super.hook(backend, intno, swi, user)
                     }
 

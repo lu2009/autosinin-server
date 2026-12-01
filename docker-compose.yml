@@ -7,6 +7,7 @@ services:
       dockerfile: qsign-server/Dockerfile
     container_name: autosinin-qsign
     restart: unless-stopped
+    mem_limit: 1024m
     environment:
       TZ: "Asia/Shanghai"
       QSIGN_PORT: "8081"
@@ -33,6 +34,7 @@ services:
     build: .
     container_name: autosinin-server
     restart: unless-stopped
+    mem_limit: 512m
     depends_on:
       qsign:
         condition: service_healthy

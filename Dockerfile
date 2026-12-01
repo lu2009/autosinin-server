@@ -15,7 +15,7 @@ COPY server server
 COPY qsign-server qsign-server
 RUN --mount=type=cache,target=/root/.gradle chmod +x gradlew && ./gradlew :server:installDist --no-daemon
 
-FROM eclipse-temurin:25-jre
+FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=builder /build/server/build/install/server /app
 COPY --from=web-builder /web/dist /app/static
