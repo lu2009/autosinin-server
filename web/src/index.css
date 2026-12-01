@@ -4,22 +4,22 @@
   color-scheme: light dark;
 
   /* ─── Aevum 暖调纸墨设计系统（全站统一基调） ─── */
-  --aev-canvas: #f3f5f4;
+  --aev-canvas: #f6f5f2;
   --aev-surface: #ffffff;
   --aev-raised: #ffffff;
-  --aev-sunken: #edf1ef;
-  --aev-sidebar: rgba(248, 250, 249, 0.92);
-  --aev-header: rgba(243, 245, 244, 0.92);
-  --aev-line: #dfe6e2;
-  --aev-line-strong: #cbd6d0;
-  --aev-ink: #17221e;
-  --aev-muted: #5c6b64;
-  --aev-faint: #87948d;
+  --aev-sunken: #efede8;
+  --aev-sidebar: rgba(250, 249, 246, 0.86);
+  --aev-header: rgba(246, 245, 242, 0.84);
+  --aev-line: #e6e3dc;
+  --aev-line-strong: #d6d2c9;
+  --aev-ink: #17161b;
+  --aev-muted: #66636d;
+  --aev-faint: #9b98a1;
 
-  --aev-accent: #087f68;
-  --aev-accent-hover: #066b58;
+  --aev-accent: #0b7d75;
+  --aev-accent-hover: #096861;
   --aev-on-accent: #ffffff;
-  --aev-accent-soft: #dff2eb;
+  --aev-accent-soft: #e2f2ef;
 
   --aev-study: #2a64a3;
   --aev-work: #b35a00;
@@ -37,8 +37,8 @@
   --aev-info-soft: rgba(42, 100, 163, 0.11);
 
   --aev-pet-body: #ffffff;
-  --aev-shadow: 0 1px 2px rgba(23, 42, 33, 0.03), 0 5px 18px rgba(23, 42, 33, 0.035);
-  --aev-shadow-lg: 0 16px 44px rgba(23, 42, 33, 0.14), 0 3px 10px rgba(23, 42, 33, 0.06);
+  --aev-shadow: 0 1px 2px rgba(23, 22, 27, 0.04), 0 4px 14px rgba(23, 22, 27, 0.03);
+  --aev-shadow-lg: 0 12px 32px rgba(23, 22, 27, 0.12), 0 2px 6px rgba(23, 22, 27, 0.06);
 
   /* 兼容别名（逐步迁移至 --aev-*） */
   --apple-bg: var(--aev-canvas);
@@ -105,7 +105,7 @@ body,
   margin: 0;
   background-color: var(--aev-canvas);
   color: var(--aev-ink);
-  font-family: Inter, "SF Pro Display", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -142,12 +142,7 @@ select:focus-visible {
   background-color: var(--aev-surface);
   border: 1px solid var(--aev-line);
   box-shadow: var(--aev-shadow);
-  border-radius: 16px;
-  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
-}
-
-.aev-card:has(button:hover) {
-  border-color: var(--aev-line-strong);
+  border-radius: 18px;
 }
 
 .aev-stage {
@@ -272,34 +267,6 @@ select:focus-visible {
 
 .aev-btn-secondary:hover:not(:disabled) {
   border-color: var(--aev-line-strong);
-  background-color: var(--aev-surface);
-}
-
-::selection {
-  color: var(--aev-ink);
-  background: var(--aev-accent-soft);
-}
-
-@media (max-width: 640px) {
-  .aev-card,
-  .apple-card {
-    border-radius: 14px;
-  }
-
-  .aev-stage {
-    border-radius: 18px;
-    padding: 16px;
-  }
-
-  .aev-seg {
-    max-width: 100%;
-    overflow-x: auto;
-  }
-
-  .aev-seg > button {
-    white-space: nowrap;
-    padding-inline: 9px;
-  }
 }
 
 .aev-scroll,

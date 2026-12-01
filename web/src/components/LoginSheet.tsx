@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Loader2, QrCode, ShieldCheck, Smartphone, X } from 'lucide-react';
 import { api, QrLoginStateDto } from '../api';
+import { Button } from './ui/Button';
 
 declare global {
   interface Window {
@@ -32,6 +33,15 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
   const captchaTriggeredRef = useRef<string>('');
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   useEffect(() => {
     if (open) {
@@ -173,48 +183,82 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
     }
   };
 
+  const loginStep =
+    loginState?.status === 'LOGGED_IN'
+      ? 3
+      : loginState && ['LOGGING_IN', 'NEED_CAPTCHA', 'NEED_SMS'].includes(loginState.status)
+        ? 2
+        : 1;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+      <div className="fixed inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} />
       <div
-        className="apple-card animate-sheet-in relative z-10 w-full max-w-[420px] overflow-hidden p-6"
-        style={{ backgroundColor: 'var(--apple-surface)' }}
+        className="aev-card aev-sheet relative z-10 w-full max-w-[430px] overflow-hidden p-6"
+        style={{ backgroundColor: 'var(--aev-surface)', boxShadow: 'var(--aev-shadow-lg)' }}
       >
         {/* Header */}
-        <div className="mb-5 flex items-center justify-between">
+        <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 className="text-[18px] font-semibold tracking-tight">添加或登录 QQ 账号</h2>
-            <p className="text-[12px]" style={{ color: 'var(--apple-text-secondary)' }}>
+            <h2 className="text-[18px] font-semibold tracking-tight text-[var(--aev-ink)]">添加或登录 QQ 账号</h2>
+            <p className="text-[12px] text-[var(--aev-muted)]">
               Android Pad 协议支持不挤掉手机端 QQ
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-full p-1.5 transition-opacity hover:opacity-80"
-            style={{ backgroundColor: 'var(--apple-surface-secondary)' }}
+            className="cursor-pointer rounded-full bg-[var(--aev-sunken)] p-1.5 text-[var(--aev-muted)] transition-colors hover:text-[var(--aev-ink)]"
             aria-label="关闭"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
+        {/* 3-Step Indicator */}
+        <div className="mb-4 grid grid-cols-3 gap-2">
+          {[
+            { step: 1, label: '1. 输入凭证' },
+            { step: 2, label: '2. 安全验证' },
+            { step: 3, label: '3. 完成上线' },
+          ].map((item) => {
+            const active = loginStep === item.step;
+            const done = loginStep > item.step;
+            return (
+              <div
+                key={item.step}
+                className="rounded-xl border px-2.5 py-1.5 text-center text-[11px] font-semibold transition-colors"
+                style={{
+                  borderColor: active ? 'var(--aev-accent)' : 'var(--aev-line)',
+                  backgroundColor: done
+                    ? 'var(--aev-success-soft)'
+                    : active
+                      ? 'var(--aev-accent-soft)'
+                      : 'var(--aev-sunken)',
+                  color: done
+                    ? 'var(--aev-success)'
+                    : active
+                      ? 'var(--aev-accent)'
+                      : 'var(--aev-faint)',
+                }}
+              >
+                {item.label}
+              </div>
+            );
+          })}
+        </div>
+
         {/* Segmented Control */}
-        <div
-          className="mb-5 grid grid-cols-2 rounded-xl p-1"
-          style={{ backgroundColor: 'var(--apple-surface-secondary)' }}
-        >
+        <div className="aev-seg mb-5 grid w-full grid-cols-2">
           <button
             type="button"
+            data-active={mode === 'android' ? 'true' : 'false'}
             onClick={() => {
               setMode('android');
               setLoginState(null);
               setError('');
             }}
-            className="flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[13px] font-medium transition-all"
-            style={{
-              backgroundColor: mode === 'android' ? 'var(--apple-surface)' : 'transparent',
-              boxShadow: mode === 'android' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-            }}
+            className="flex items-center justify-center gap-1.5"
           >
             <Smartphone className="h-3.5 w-3.5" />
             Android Pad 登录
@@ -222,6 +266,7 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
           <button
             type="button"
             disabled={!QR_ENABLED}
+            data-active={mode === 'qr' ? 'true' : 'false'}
             title={QR_ENABLED ? undefined : '移动端协议不支持被扫，请改用 QQ 号码 + 密码登录'}
             onClick={() => {
               if (!QR_ENABLED) return;
@@ -229,12 +274,7 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
               setLoginState(null);
               setError('');
             }}
-            className="flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[13px] font-medium transition-all disabled:cursor-not-allowed"
-            style={{
-              backgroundColor: mode === 'qr' ? 'var(--apple-surface)' : 'transparent',
-              boxShadow: mode === 'qr' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-              opacity: QR_ENABLED ? 1 : 0.4,
-            }}
+            className="flex items-center justify-center gap-1.5"
           >
             <QrCode className="h-3.5 w-3.5" />
             扫码登录
@@ -242,7 +282,7 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
         </div>
 
         {!QR_ENABLED && (
-          <p className="-mt-3 mb-4 text-[11px] leading-relaxed" style={{ color: 'var(--apple-text-secondary)' }}>
+          <p className="-mt-3 mb-4 text-[11px] leading-relaxed text-[var(--aev-muted)]">
             扫码登录暂不可用：手机 QQ 协议已不接受被扫，请使用左侧密码登录。
           </p>
         )}
@@ -251,7 +291,7 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
         {mode === 'android' && (
           <form onSubmit={handleAndroidLogin} className="space-y-3.5">
             <div>
-              <label className="mb-1 block text-[12px] font-medium" style={{ color: 'var(--apple-text-secondary)' }}>
+              <label className="mb-1 block text-[12px] font-medium text-[var(--aev-muted)]">
                 QQ 号码
               </label>
               <input
@@ -260,15 +300,11 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
                 value={uin}
                 onChange={(e) => setUin(e.target.value)}
                 placeholder="例如 3885997084"
-                className="tabular-nums w-full rounded-xl px-3.5 py-2.5 text-[14px] outline-none"
-                style={{
-                  backgroundColor: 'var(--apple-surface-secondary)',
-                  border: '0.5px solid var(--apple-border)',
-                }}
+                className="aev-input !py-2.5 !text-[14px]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[12px] font-medium" style={{ color: 'var(--apple-text-secondary)' }}>
+              <label className="mb-1 block text-[12px] font-medium text-[var(--aev-muted)]">
                 密码
               </label>
               <input
@@ -276,23 +312,20 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="输入 QQ 密码"
-                className="w-full rounded-xl px-3.5 py-2.5 text-[14px] outline-none"
-                style={{
-                  backgroundColor: 'var(--apple-surface-secondary)',
-                  border: '0.5px solid var(--apple-border)',
-                }}
+                className="aev-input !py-2.5 !text-[14px]"
               />
             </div>
 
-            <button
+            <Button
               type="submit"
-              disabled={submitting || !uin.trim() || !password}
-              className="flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-semibold text-white transition-opacity disabled:opacity-50"
-              style={{ backgroundColor: 'var(--apple-blue)' }}
+              variant="primary"
+              size="md"
+              loading={submitting}
+              disabled={!uin.trim() || !password}
+              className="w-full !rounded-xl !py-2.5 !text-[14px]"
             >
-              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               发起登录
-            </button>
+            </Button>
           </form>
         )}
 
@@ -300,25 +333,24 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
         {QR_ENABLED && mode === 'qr' && (
           <div className="flex flex-col items-center py-2 text-center">
             {!loginState?.pngBase64 ? (
-              <button
+              <Button
                 type="button"
+                variant="primary"
+                size="md"
+                loading={submitting}
                 onClick={handleStartQr}
-                disabled={submitting}
-                className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-[14px] font-semibold text-white"
-                style={{ backgroundColor: 'var(--apple-blue)' }}
+                className="!rounded-xl"
               >
-                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                 生成登录二维码
-              </button>
+              </Button>
             ) : (
               <div className="space-y-3">
                 <img
                   src={`data:image/png;base64,${loginState.pngBase64}`}
                   alt="QQ 登录二维码"
-                  className="mx-auto h-44 w-44 rounded-2xl border p-2 bg-white"
-                  style={{ borderColor: 'var(--apple-border)' }}
+                  className="mx-auto h-44 w-44 rounded-2xl border border-[var(--aev-line)] bg-white p-2"
                 />
-                <div className="text-[13px]" style={{ color: 'var(--apple-text-secondary)' }}>
+                <div className="text-[13px] text-[var(--aev-muted)]">
                   请使用手机 QQ 扫描二维码确认
                 </div>
               </div>
@@ -328,19 +360,19 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
 
         {/* Verification States */}
         {loginState && loginState.status === 'LOGGING_IN' && (
-          <div className="mt-4 flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-[13px]" style={{ backgroundColor: 'var(--apple-surface-secondary)' }}>
-            <Loader2 className="h-4 w-4 animate-spin" style={{ color: 'var(--apple-blue)' }} />
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-[var(--aev-line)] bg-[var(--aev-sunken)] px-3.5 py-2.5 text-[13px] text-[var(--aev-ink)]">
+            <Loader2 className="h-4 w-4 animate-spin text-[var(--aev-accent)]" />
             正在连接腾讯验证服务器...
           </div>
         )}
 
         {loginState && loginState.status === 'NEED_CAPTCHA' && (
-          <div className="mt-4 space-y-2 rounded-xl px-3.5 py-3 text-[13px]" style={{ backgroundColor: 'var(--apple-surface-secondary)' }}>
-            <div className="flex items-center gap-2 font-medium">
-              <ShieldCheck className="h-4 w-4" style={{ color: 'var(--apple-orange)' }} />
+          <div className="mt-4 space-y-2 rounded-xl border border-[var(--aev-line)] bg-[var(--aev-sunken)] px-3.5 py-3 text-[13px]">
+            <div className="flex items-center gap-2 font-semibold text-[var(--aev-ink)]">
+              <ShieldCheck className="h-4 w-4 text-[var(--aev-warning)]" />
               需要完成安全滑块验证
             </div>
-            <p className="text-[12px]" style={{ color: 'var(--apple-text-secondary)' }}>
+            <p className="text-[12px] text-[var(--aev-muted)]">
               已尝试自动唤起验证弹窗；如未弹出，请点击下方链接或手动提交 ticket。
             </p>
             {loginState.url && (
@@ -348,8 +380,7 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
                 href={loginState.url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-block text-[12px] font-medium underline"
-                style={{ color: 'var(--apple-blue)' }}
+                className="inline-block text-[12px] font-semibold text-[var(--aev-accent)] underline"
               >
                 打开安全验证页面
               </a>
@@ -358,11 +389,11 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
         )}
 
         {loginState && loginState.status === 'NEED_SMS' && (
-          <div className="mt-4 space-y-3 rounded-xl px-3.5 py-3" style={{ backgroundColor: 'var(--apple-surface-secondary)' }}>
-            <div className="text-[13px] font-medium">
+          <div className="mt-4 space-y-3 rounded-xl border border-[var(--aev-line)] bg-[var(--aev-sunken)] px-3.5 py-3">
+            <div className="text-[13px] font-semibold text-[var(--aev-ink)]">
               请输入短信验证码
               {loginState.url && (
-                <span className="ml-1.5 text-[12px] font-normal" style={{ color: 'var(--apple-text-secondary)' }}>
+                <span className="ml-1.5 text-[12px] font-normal text-[var(--aev-muted)]">
                   ({loginState.url})
                 </span>
               )}
@@ -384,35 +415,38 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
                       otpRefs.current[idx - 1]?.focus();
                     }
                   }}
-                  className="tabular-nums h-11 rounded-xl text-center text-[17px] font-semibold outline-none"
-                  style={{
-                    backgroundColor: 'var(--apple-surface)',
-                    border: '0.5px solid var(--apple-border)',
-                  }}
+                  className="tabular-nums h-11 rounded-xl border border-[var(--aev-line)] bg-[var(--aev-surface)] text-center text-[17px] font-semibold text-[var(--aev-ink)] outline-none focus:border-[var(--aev-accent)]"
                 />
               ))}
             </div>
-            <button
+            <Button
               type="button"
+              variant="primary"
+              size="md"
               onClick={handleOtpSubmit}
               disabled={submitting || otpDigits.join('').length < 4}
-              className="w-full rounded-xl py-2 text-[13px] font-semibold text-white disabled:opacity-50"
-              style={{ backgroundColor: 'var(--apple-blue)' }}
+              className="w-full !rounded-xl"
             >
               提交短信验证码
-            </button>
+            </Button>
           </div>
         )}
 
         {loginState && loginState.status === 'LOGGED_IN' && (
-          <div className="mt-4 flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-[13px] font-medium" style={{ backgroundColor: 'rgba(52, 199, 89, 0.14)', color: 'var(--apple-green)' }}>
+          <div
+            className="mt-4 flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-[13px] font-semibold"
+            style={{ backgroundColor: 'var(--aev-success-soft)', color: 'var(--aev-success)' }}
+          >
             <CheckCircle2 className="h-4 w-4" />
             登录成功，正在刷新控制台...
           </div>
         )}
 
         {(error || loginState?.status === 'ERROR') && (
-          <div className="mt-4 rounded-xl px-3.5 py-2.5 text-[12px]" style={{ backgroundColor: 'rgba(255, 59, 48, 0.12)', color: 'var(--apple-red)' }}>
+          <div
+            className="mt-4 rounded-xl px-3.5 py-2.5 text-[12px] font-medium"
+            style={{ backgroundColor: 'var(--aev-danger-soft)', color: 'var(--aev-danger)' }}
+          >
             {error || loginState?.error}
           </div>
         )}

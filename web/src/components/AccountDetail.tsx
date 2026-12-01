@@ -1,16 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
-  Loader2,
   Menu,
+  MoreHorizontal,
   Play,
   RefreshCw,
   ShieldAlert,
   Sparkles,
-  Terminal,
   Trash2,
+  UserCheck,
   XCircle,
 } from 'lucide-react';
 import {
@@ -25,15 +27,22 @@ import {
 import { ActivityRing } from './ActivityRing';
 import { QqAvatar } from './QqAvatar';
 import { PetPanel } from './PetPanel';
+import { Badge, BadgeTone } from './ui/Badge';
+import { Button } from './ui/Button';
+import { SegmentedControl } from './ui/SegmentedControl';
+import { Switch } from './ui/Switch';
+
+export type AccountTabKey = 'overview' | 'remote' | 'activity' | 'pet';
 
 interface AccountDetailProps {
   account: AccountDto;
+  tab: AccountTabKey;
+  onTabChange: (tab: AccountTabKey) => void;
   tasks: TaskMetaDto[];
   ledger: LedgerEntryDto[];
   remoteStatus: StatusTaskDto[] | undefined;
   remoteError: Error | null;
   runs: TaskRunDto[];
-  logs: string[];
   signHealth?: SignHealthDto;
   runningKey: string | null;
   reconciling: boolean;
@@ -50,8 +59,6 @@ interface AccountDetailProps {
   onOpenMobileSidebar: () => void;
 }
 
-type TabKey = 'overview' | 'remote' | 'activity' | 'pet';
-
 function windowStageLabel(stage?: string) {
   switch (stage) {
     case 'OFFLINE_WINDOW':
@@ -67,27 +74,32 @@ function windowStageLabel(stage?: string) {
   }
 }
 
-function stateBadge(state?: string) {
+function stateBadge(state?: string): {
+  label: string;
+  tone: BadgeTone;
+  Icon: typeof CheckCircle2;
+} {
   switch (state) {
     case 'DONE':
-      return { label: '已完成', bg: 'rgba(52, 199, 89, 0.14)', color: 'var(--apple-green)', Icon: CheckCircle2 };
+      return { label: '已完成', tone: 'success', Icon: CheckCircle2 };
     case 'PENDING':
-      return { label: '待对账', bg: 'rgba(255, 149, 0, 0.14)', color: 'var(--apple-orange)', Icon: Clock };
+      return { label: '待对账', tone: 'warning', Icon: Clock };
     case 'FAILED':
-      return { label: '失败', bg: 'rgba(255, 59, 48, 0.14)', color: 'var(--apple-red)', Icon: XCircle };
+      return { label: '失败', tone: 'danger', Icon: XCircle };
     default:
-      return { label: '未执行', bg: 'var(--apple-surface-secondary)', color: 'var(--apple-text-tertiary)', Icon: Sparkles };
+      return { label: '未执行', tone: 'neutral', Icon: Sparkles };
   }
 }
 
 export function AccountDetail({
   account,
+  tab,
+  onTabChange,
   tasks,
   ledger,
   remoteStatus,
   remoteError,
   runs,
-  logs,
   signHealth,
   runningKey,
   reconciling,
@@ -103,17 +115,42 @@ export function AccountDetail({
   onRefreshRemote,
   onOpenMobileSidebar,
 }: AccountDetailProps) {
-  const [tab, setTab] = useState<TabKey>(() => {
-    const requested = new URLSearchParams(window.location.search).get('tab');
-    return requested === 'pet' || requested === 'remote' || requested === 'activity' ? requested : 'overview';
-  });
+  const [taskFilter, setTaskFilter] = useState<'all' | 'undone' | 'failed'>('all');
+  const [expandedTask, setExpandedTask] = useState<string | null>(null);
   const [remoteFilter, setRemoteFilter] = useState<'all' | 'undone' | 'vip'>('all');
-  const [logFilter, setLogFilter] = useState('');
+  const [runFilter, setRunFilter] = useState<'all' | 'failed'>('all');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('mousedown', onClickOutside);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onClickOutside);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
 
   const ledgerByKey = new Map(ledger.map((e) => [e.taskKey, e]));
   const categories = Array.from(new Set(tasks.map((t) => t.category)));
   const allowedSet = new Set(allowlist?.allowed ?? tasks.map((t) => t.key));
   const lastRun = runs[0];
+
+  const presenceValue: 'auto' | 'online' | 'offline' =
+    account.presenceMode === 'MANUAL_ONLINE'
+      ? 'online'
+      : account.presenceMode === 'MANUAL_OFFLINE'
+        ? 'offline'
+        : 'auto';
 
   const filteredRemote = (remoteStatus ?? []).filter((t) => {
     if (remoteFilter === 'undone') return !t.done;
@@ -121,393 +158,372 @@ export function AccountDetail({
     return true;
   });
 
-  const filteredLogs = logs.filter((line) =>
-    logFilter.trim() ? line.toLowerCase().includes(logFilter.trim().toLowerCase()) : true,
-  );
+  const filteredRuns = runs.filter((r) => (runFilter === 'failed' ? !r.ok && !r.pending : true));
 
   return (
     <div className="flex h-full flex-1 flex-col overflow-hidden">
       {/* Sticky Vibrancy Header */}
       <header
-        className="apple-vibrancy sticky top-0 z-20 border-b px-5 py-4 lg:px-8"
+        className="aev-vibrancy sticky top-0 z-20 border-b px-5 py-3.5 lg:px-8"
         style={{
-          backgroundColor: 'var(--apple-header)',
-          borderColor: 'var(--apple-separator)',
+          backgroundColor: 'var(--aev-header)',
+          borderColor: 'var(--aev-line)',
         }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* 左侧：账号身份与状态 */}
+          <div className="flex min-w-0 items-center gap-3">
             <button
+              type="button"
               onClick={onOpenMobileSidebar}
-              className="rounded-xl p-2 lg:hidden"
-              style={{ backgroundColor: 'var(--apple-surface-secondary)' }}
+              className="rounded-xl border border-[var(--aev-line)] bg-[var(--aev-surface)] p-2 lg:hidden"
               aria-label="打开账号列表"
             >
               <Menu className="h-4 w-4" />
             </button>
-            <QqAvatar uin={account.uin} nickname={account.nickname} size={44} className="shadow-xs" />
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-[20px] font-semibold tracking-tight">
+            <QqAvatar uin={account.uin} nickname={account.nickname} size={42} />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="truncate text-[19px] font-semibold tracking-tight text-[var(--aev-ink)]">
                   {account.nickname && account.nickname !== account.uin ? account.nickname : account.uin}
                 </h1>
-                <span
-                  className="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
-                  style={{
-                    backgroundColor: account.online ? 'rgba(52, 199, 89, 0.14)' : 'var(--apple-surface-secondary)',
-                    color: account.online ? 'var(--apple-green)' : 'var(--apple-text-secondary)',
-                  }}
-                >
+                <Badge tone={account.online ? 'success' : 'neutral'}>
                   {account.online ? '在线' : '离线'}
                   {account.presenceMode === 'MANUAL_ONLINE'
                     ? ' · 人工在线'
                     : account.presenceMode === 'MANUAL_OFFLINE'
                       ? ' · 人工离线'
                       : ''}
-                </span>
+                </Badge>
+                {!account.tasksEnabled && <Badge tone="neutral">每日任务已暂停</Badge>}
               </div>
-              <div className="tabular-nums text-[12px]" style={{ color: 'var(--apple-text-secondary)' }}>
-                QQ {account.uin} · 设备 24091RPADC (HyperOS 4)
+              <div className="tabular-nums mt-0.5 flex flex-wrap items-center gap-x-2 text-[11.5px] text-[var(--aev-muted)]">
+                <span>QQ {account.uin}</span>
+                {account.dailyWindow ? (
+                  <span className="inline-flex items-center gap-1 text-[var(--aev-faint)]">
+                    · <Clock className="h-3 w-3" />
+                    今日窗口 {account.dailyWindow}
+                    {account.windowStage ? ` (${windowStageLabel(account.windowStage)})` : ''}
+                  </span>
+                ) : null}
               </div>
-              {account.dailyWindow ? (
-                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: 'var(--apple-text-tertiary)' }}>
-                  <Clock className="h-3 w-3" />
-                  今日在线 {account.dailyWindow}
-                  {account.windowStage ? ` · ${windowStageLabel(account.windowStage)}` : ''}
-                </div>
-              ) : null}
             </div>
           </div>
 
+          {/* 右侧：收敛后的 3 组操作 */}
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => onRunAll(false)}
+            <Button
+              variant="primary"
+              size="md"
+              icon={<Play className="h-3.5 w-3.5" />}
+              loading={runningKey === '__all__'}
               disabled={runningKey !== null}
-              className="flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-              style={{ backgroundColor: 'var(--apple-blue)' }}
+              onClick={() => onRunAll(false)}
             >
-              {runningKey === '__all__' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
               运行全部
-            </button>
-            <button
-              onClick={onReconcile}
-              disabled={reconciling}
-              className="flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-medium transition-opacity hover:opacity-80 disabled:opacity-50"
-              style={{
-                backgroundColor: 'var(--apple-surface)',
-                border: '0.5px solid var(--apple-border)',
-              }}
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${reconciling ? 'animate-spin' : ''}`} />
-              0x9172 对账
-            </button>
-            <button
-              type="button"
-              onClick={() => onToggleTasks(account.uin, !account.tasksEnabled)}
-              className="flex items-center gap-2 rounded-full px-3.5 py-2 text-[13px] font-medium transition-opacity hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--apple-surface)',
-                border: '0.5px solid var(--apple-border)',
-              }}
-              title={account.tasksEnabled ? '每日任务已开启，点击关闭' : '每日任务已关闭，点击开启'}
-            >
-              <span
-                className="relative inline-flex h-[18px] w-8 rounded-full transition-colors"
-                style={{
-                  backgroundColor: account.tasksEnabled ? 'var(--apple-green)' : 'var(--apple-surface-secondary)',
-                }}
+            </Button>
+
+            {/* 在线模式分段控制 */}
+            <SegmentedControl
+              value={presenceValue}
+              onChange={(val) => onPresence(account.uin, val)}
+              options={[
+                { value: 'auto', label: '自动' },
+                { value: 'online', label: '上线' },
+                { value: 'offline', label: '下线' },
+              ]}
+            />
+
+            {/* 更多操作下拉菜单 */}
+            <div className="relative" ref={menuRef}>
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={() => setMenuOpen((v) => !v)}
+                aria-expanded={menuOpen}
+                aria-label="更多账号操作"
+                className="!px-2.5"
               >
-                <span
-                  className="absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition-all"
-                  style={{ left: account.tasksEnabled ? '16px' : '2px' }}
-                />
-              </span>
-              每日任务
-            </button>
-            <button
-              type="button"
-              onClick={() => onPresence(account.uin, 'online')}
-              className="rounded-full px-3.5 py-2 text-[13px] font-medium transition-opacity hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--apple-surface)',
-                border: '0.5px solid var(--apple-border)',
-              }}
-              title="强制保持在线（忽略每日窗口）"
-            >
-              上线
-            </button>
-            <button
-              type="button"
-              onClick={() => onPresence(account.uin, 'offline')}
-              className="rounded-full px-3.5 py-2 text-[13px] font-medium transition-opacity hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--apple-surface)',
-                border: '0.5px solid var(--apple-border)',
-              }}
-              title="强制下线（窗内也不自动重连）"
-            >
-              下线
-            </button>
-            {account.presenceMode && account.presenceMode !== 'AUTO' ? (
-              <button
-                type="button"
-                onClick={() => onPresence(account.uin, 'auto')}
-                className="rounded-full px-3.5 py-2 text-[13px] font-medium transition-opacity hover:opacity-80"
-                style={{
-                  backgroundColor: 'var(--apple-surface)',
-                  border: '0.5px solid var(--apple-border)',
-                }}
-                title="恢复每日随机在线窗口调度"
-              >
-                恢复自动
-              </button>
-            ) : null}
-            <button
-              onClick={() => onRelogin(account.uin)}
-              className="rounded-full px-3.5 py-2 text-[13px] font-medium transition-opacity hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--apple-surface)',
-                border: '0.5px solid var(--apple-border)',
-              }}
-            >
-              重新登录
-            </button>
-            <button
-              onClick={() => onDelete(account.uin)}
-              className="rounded-full p-2 transition-opacity hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--apple-surface)',
-                border: '0.5px solid var(--apple-border)',
-                color: 'var(--apple-red)',
-              }}
-              title="删除账号"
-              aria-label="删除账号"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+                <MoreHorizontal className="h-4 w-4" />
+              </Button>
+
+              {menuOpen && (
+                <div
+                  className="aev-card aev-sheet absolute right-0 z-30 mt-2 w-56 p-1.5"
+                  style={{ boxShadow: 'var(--aev-shadow-lg)' }}
+                >
+                  <button
+                    type="button"
+                    disabled={reconciling}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onReconcile();
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium text-[var(--aev-ink)] hover:bg-[var(--aev-sunken)] disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-4 w-4 text-[var(--aev-muted)] ${reconciling ? 'animate-spin' : ''}`} />
+                    <span>0x9172 远端对账</span>
+                  </button>
+
+                  <div className="flex items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium text-[var(--aev-ink)] hover:bg-[var(--aev-sunken)]">
+                    <span>自动每日任务</span>
+                    <Switch
+                      checked={account.tasksEnabled}
+                      onChange={(next) => onToggleTasks(account.uin, next)}
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onRelogin(account.uin);
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium text-[var(--aev-ink)] hover:bg-[var(--aev-sunken)]"
+                  >
+                    <UserCheck className="h-4 w-4 text-[var(--aev-muted)]" />
+                    <span>重新登录 / 验证</span>
+                  </button>
+
+                  <div className="my-1 border-t border-[var(--aev-line)]" />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onDelete(account.uin);
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium text-[var(--aev-danger)] hover:bg-[var(--aev-danger-soft)]"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    <span>移除此账号</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Apple Segmented Control */}
-        <div className="mt-4 inline-grid grid-cols-4 rounded-xl p-1" style={{ backgroundColor: 'var(--apple-surface-secondary)' }}>
-          {(
-            [
-              ['overview', '今日任务'],
-              ['remote', '0x9172 远端'],
-              ['activity', '活动与日志'],
-              ['pet', 'QQ 宠物'],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              onClick={() => setTab(key)}
-              className="rounded-lg px-4 py-1.5 text-[13px] font-medium transition-all"
-              style={{
-                backgroundColor: tab === key ? 'var(--apple-surface)' : 'transparent',
-                boxShadow: tab === key ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-              }}
-            >
-              {label}
-            </button>
-          ))}
+        {/* 统一 Aevum 分段 Tab */}
+        <div className="mt-3.5">
+          <SegmentedControl
+            value={tab}
+            onChange={onTabChange}
+            options={[
+              { value: 'overview', label: '今日任务', badge: `${account.doneCount}/${account.totalCount}` },
+              { value: 'remote', label: '0x9172 远端' },
+              { value: 'activity', label: '执行记录', badge: runs.length || undefined },
+              { value: 'pet', label: 'QQ 宠物' },
+            ]}
+          />
         </div>
       </header>
 
+      {/* 异常熔断横幅 */}
       {account.verifyReason && (
         <div
           className="flex flex-wrap items-center gap-2 border-b px-5 py-2.5 text-[12px] lg:px-8"
           style={{
-            backgroundColor: 'rgba(255, 149, 0, 0.12)',
-            borderColor: 'var(--apple-separator)',
+            backgroundColor: 'var(--aev-warning-soft)',
+            borderColor: 'var(--aev-line)',
           }}
         >
-          <ShieldAlert className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--apple-orange)' }} />
-          <span className="font-semibold" style={{ color: 'var(--apple-orange)' }}>
-            自动恢复已熔断，需人工重新登录
-          </span>
-          <span className="min-w-0 flex-1 truncate" style={{ color: 'var(--apple-text-secondary)' }} title={account.verifyReason}>
+          <ShieldAlert className="h-4 w-4 shrink-0 text-[var(--aev-warning)]" />
+          <span className="font-semibold text-[var(--aev-warning)]">自动恢复已熔断，需人工重新登录</span>
+          <span className="min-w-0 flex-1 truncate text-[var(--aev-muted)]" title={account.verifyReason}>
             {account.verifyReason}
           </span>
-          <button
-            onClick={() => onRelogin(account.uin)}
-            className="shrink-0 rounded-full px-3 py-1 text-[12px] font-semibold text-white transition-opacity hover:opacity-90"
-            style={{ backgroundColor: 'var(--apple-orange)' }}
-          >
-            重新登录
-          </button>
+          <Button variant="primary" size="sm" onClick={() => onRelogin(account.uin)}>
+            立即登录
+          </Button>
         </div>
       )}
 
-      {/* Scrollable Body */}
-      <main className="flex-1 overflow-y-auto px-5 py-6 lg:px-8">
+      {/* 主内容区 */}
+      <main className="aev-scroll flex-1 overflow-y-auto px-5 py-6 lg:px-8">
         {tab === 'overview' && (
           <div className="mx-auto max-w-5xl space-y-6">
-            {/* Bento Overview Cards */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="apple-card flex items-center justify-between p-4">
-                <div>
-                  <div className="text-[12px] font-medium" style={{ color: 'var(--apple-text-secondary)' }}>
-                    今日任务进度
+            {/* Aevum Hero 状态面板 */}
+            <div className="aev-stage">
+              <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+                <div className="flex items-center gap-4">
+                  <ActivityRing
+                    done={account.doneCount}
+                    total={account.totalCount}
+                    size={64}
+                    strokeWidth={6}
+                    color="var(--aev-accent)"
+                  />
+                  <div>
+                    <div className="text-[11.5px] font-semibold tracking-wider text-[var(--aev-muted)] uppercase">
+                      今日任务总览
+                    </div>
+                    <div className="tabular-nums mt-0.5 flex items-baseline gap-2">
+                      <span className="text-[28px] leading-none font-bold text-[var(--aev-ink)]">
+                        {account.totalCount > 0
+                          ? `${Math.round((account.doneCount / account.totalCount) * 100)}%`
+                          : '0%'}
+                      </span>
+                      <span className="text-[13px] font-medium text-[var(--aev-muted)]">
+                        已完成 {account.doneCount} / {account.totalCount} 项
+                        {account.failedCount > 0 ? ` · ${account.failedCount} 项失败` : ''}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 text-[12px] text-[var(--aev-faint)]">
+                      {lastRun
+                        ? `最近执行：${lastRun.taskKey}（${lastRun.durationMs} ms · ${new Date(lastRun.createdAt).toLocaleTimeString()}）`
+                        : '今日尚未触发手动执行，可点击右上角「运行全部」'}
+                    </div>
                   </div>
-                  <div className="tabular-nums mt-1 text-[24px] font-semibold">
-                    {account.doneCount}
-                    <span className="text-[14px] font-normal" style={{ color: 'var(--apple-text-tertiary)' }}>
-                      {' '}/ {account.totalCount}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 sm:flex sm:items-stretch">
+                  <div className="rounded-2xl border border-[var(--aev-line)] bg-[var(--aev-sunken)] px-3.5 py-2.5">
+                    <div className="text-[11px] font-medium text-[var(--aev-muted)]">签名网关</div>
+                    <div className="mt-1 flex items-center gap-1.5 text-[13px] font-semibold text-[var(--aev-ink)]">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: signHealth?.healthy ? 'var(--aev-success)' : 'var(--aev-danger)' }}
+                      />
+                      {signHealth?.healthy ? 'Unidbg 正常' : '离线异常'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-[var(--aev-line)] bg-[var(--aev-sunken)] px-3.5 py-2.5">
+                    <div className="text-[11px] font-medium text-[var(--aev-muted)]">风控状态</div>
+                    <div
+                      className="mt-1 flex items-center gap-1.5 text-[13px] font-semibold"
+                      style={{ color: account.riskRestricted ? 'var(--aev-danger)' : 'var(--aev-success)' }}
+                    >
+                      {account.riskRestricted ? (
+                        <>
+                          <ShieldAlert className="h-3.5 w-3.5" />
+                          写受限 (-10201)
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          健康正常
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 筛选栏与提示 */}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+              <div className="text-[12px] text-[var(--aev-muted)]">
+                {allowlist?.customized
+                  ? '每日任务：自定义（绿色开关 = 纳入每日自动执行）'
+                  : '每日任务：默认策略（手动任务默认关闭，可按需开启）'}
+              </div>
+              <SegmentedControl
+                value={taskFilter}
+                onChange={setTaskFilter}
+                options={[
+                  { value: 'all', label: '全部' },
+                  { value: 'undone', label: '未完成' },
+                  { value: 'failed', label: '失败', badge: account.failedCount || undefined },
+                ]}
+              />
+            </div>
+
+            {/* 分类任务列表 */}
+            {categories.map((cat) => {
+              const allInCat = tasks.filter((t) => t.category === cat);
+              const doneInCat = allInCat.filter((t) => ledgerByKey.get(t.key)?.state === 'DONE').length;
+              const items = allInCat.filter((t) => {
+                const state = ledgerByKey.get(t.key)?.state;
+                if (taskFilter === 'undone') return state !== 'DONE';
+                if (taskFilter === 'failed') return state === 'FAILED';
+                return true;
+              });
+
+              if (items.length === 0) return null;
+
+              return (
+                <section key={cat} className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <h2 className="aev-section-label !px-0">{cat}</h2>
+                    <span className="tabular-nums text-[11px] font-semibold text-[var(--aev-faint)]">
+                      {doneInCat}/{allInCat.length} 完成
                     </span>
                   </div>
-                </div>
-                <ActivityRing done={account.doneCount} total={account.totalCount} size={46} strokeWidth={5} />
-              </div>
-
-              <div className="apple-card p-4">
-                <div className="text-[12px] font-medium" style={{ color: 'var(--apple-text-secondary)' }}>
-                  签名网关
-                </div>
-                <div className="mt-1 flex items-center gap-2 text-[17px] font-semibold">
-                  <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: signHealth?.healthy ? 'var(--apple-green)' : 'var(--apple-red)' }}
-                  />
-                  {signHealth?.healthy ? 'Unidbg 正常' : '异常'}
-                </div>
-                <div className="truncate pt-0.5 text-[11px]" style={{ color: 'var(--apple-text-tertiary)' }}>
-                  {signHealth?.url || '未配置'}
-                </div>
-              </div>
-
-              <div className="apple-card p-4">
-                <div className="text-[12px] font-medium" style={{ color: 'var(--apple-text-secondary)' }}>
-                  风控健康度
-                </div>
-                <div
-                  className="mt-1 flex items-center gap-1.5 text-[17px] font-semibold"
-                  style={{ color: account.riskRestricted ? 'var(--apple-red)' : 'var(--apple-green)' }}
-                >
-                  {account.riskRestricted ? (
-                    <>
-                      <ShieldAlert className="h-4 w-4" />
-                      写操作受限 (-10201)
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 className="h-4 w-4" />
-                      状态正常
-                    </>
-                  )}
-                </div>
-                <div className="pt-0.5 text-[11px]" style={{ color: 'var(--apple-text-tertiary)' }}>
-                  {account.riskRestricted ? '建议暂缓写操作，等待冷却' : '未检测到写封禁错误'}
-                </div>
-              </div>
-
-              <div className="apple-card p-4">
-                <div className="text-[12px] font-medium" style={{ color: 'var(--apple-text-secondary)' }}>
-                  最近执行
-                </div>
-                <div className="tabular-nums mt-1 text-[17px] font-semibold">
-                  {lastRun ? `${lastRun.durationMs} ms` : '暂无记录'}
-                </div>
-                <div className="truncate pt-0.5 text-[11px]" style={{ color: 'var(--apple-text-tertiary)' }}>
-                  {lastRun ? `${lastRun.taskKey} · ${new Date(lastRun.createdAt).toLocaleTimeString()}` : '点击右上角运行'}
-                </div>
-              </div>
-            </div>
-
-            {/* Inset Grouped Task Lists */}
-            <div className="px-1 text-[11px]" style={{ color: 'var(--apple-text-tertiary)' }}>
-              {allowlist?.customized
-                ? '每日任务：自定义（绿色开关 = 纳入每日自动执行）'
-                : '每日任务：默认（手动任务如元宝默认关闭，可单独打开）'}
-            </div>
-            {categories.map((cat) => {
-              const items = tasks.filter((t) => t.category === cat);
-              return (
-                <section key={cat}>
-                  <h2
-                    className="mb-2 px-1 text-[13px] font-semibold"
-                    style={{ color: 'var(--apple-text-secondary)' }}
-                  >
-                    {cat}
-                  </h2>
-                  <div className="apple-card divide-y overflow-hidden" style={{ borderColor: 'var(--apple-separator)' }}>
+                  <div className="aev-card divide-y divide-[var(--aev-line)] overflow-hidden">
                     {items.map((task) => {
                       const entry = ledgerByKey.get(task.key);
                       const badge = stateBadge(entry?.state);
                       const BadgeIcon = badge.Icon;
                       const isRunning = runningKey === task.key || runningKey === '__all__';
+                      const isExpanded = expandedTask === task.key;
+                      const detailText = entry?.detail || '今日尚未执行';
+                      const canExpand = detailText.length > 48;
+
                       return (
-                        <div
-                          key={task.key}
-                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
-                          style={{ borderColor: 'var(--apple-separator)' }}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2.5">
-                              <span className="text-[14px] font-medium">{task.title}</span>
-                              <span
-                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
-                                style={{ backgroundColor: badge.bg, color: badge.color }}
-                              >
-                                <BadgeIcon className="h-3 w-3" />
-                                {badge.label}
-                              </span>
-                              <span
-                                className="tabular-nums text-[11px]"
-                                style={{ color: 'var(--apple-text-tertiary)' }}
-                              >
-                                {task.key}
-                              </span>
+                        <div key={task.key} className="px-4 py-3.5 transition-colors hover:bg-[var(--aev-sunken)]/45">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[14px] font-semibold text-[var(--aev-ink)]">{task.title}</span>
+                                <Badge tone={badge.tone} icon={<BadgeIcon className="h-3 w-3" />}>
+                                  {badge.label}
+                                </Badge>
+                                <span className="tabular-nums text-[11px] text-[var(--aev-faint)]">{task.key}</span>
+                              </div>
+                              <div className="mt-1 flex items-center gap-1.5">
+                                <p
+                                  className={`text-[12px] text-[var(--aev-muted)] ${
+                                    isExpanded ? 'whitespace-pre-wrap break-all' : 'truncate'
+                                  }`}
+                                >
+                                  {detailText}
+                                </p>
+                                {canExpand && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedTask(isExpanded ? null : task.key)}
+                                    className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-[11px] font-medium text-[var(--aev-accent)]"
+                                  >
+                                    {isExpanded ? (
+                                      <>
+                                        收起 <ChevronUp className="h-3 w-3" />
+                                      </>
+                                    ) : (
+                                      <>
+                                        详情 <ChevronDown className="h-3 w-3" />
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                            <div
-                              className="mt-1 truncate text-[12px]"
-                              style={{ color: 'var(--apple-text-secondary)' }}
-                            >
-                              {entry?.detail || '今日尚未执行'}
+
+                            <div className="flex shrink-0 items-center gap-3">
+                              <Switch
+                                checked={allowedSet.has(task.key)}
+                                onChange={(checked) => onToggleAllow(task.key, checked)}
+                                label="每日"
+                                title={
+                                  allowedSet.has(task.key)
+                                    ? '每日自动执行中，点击移出'
+                                    : '未纳入每日任务，点击加入'
+                                }
+                              />
+
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                icon={<Play className="h-3 w-3 text-[var(--aev-accent)]" />}
+                                loading={isRunning}
+                                disabled={runningKey !== null}
+                                onClick={() => onRunSingle(task.key)}
+                              >
+                                执行
+                              </Button>
                             </div>
                           </div>
-
-                          <button
-                            onClick={() => onToggleAllow(task.key, !allowedSet.has(task.key))}
-                            title={
-                              allowedSet.has(task.key)
-                                ? '每日自动执行中，点击移出'
-                                : '未纳入每日任务，点击加入（手动任务也可用「执行」单独跑）'
-                            }
-                            className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium"
-                            style={{
-                              color: allowedSet.has(task.key)
-                                ? 'var(--apple-green)'
-                                : 'var(--apple-text-tertiary)',
-                            }}
-                          >
-                            <span
-                              className="relative inline-block h-[18px] w-[30px] rounded-full transition-colors"
-                              style={{
-                                backgroundColor: allowedSet.has(task.key)
-                                  ? 'var(--apple-green)'
-                                  : 'var(--apple-surface-secondary)',
-                              }}
-                            >
-                              <span
-                                className="absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition-all"
-                                style={{ left: allowedSet.has(task.key) ? '14px' : '2px' }}
-                              />
-                            </span>
-                            每日
-                          </button>
-
-                          <button
-                            onClick={() => onRunSingle(task.key)}
-                            disabled={runningKey !== null}
-                            className="flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-medium transition-opacity hover:opacity-80 disabled:opacity-50"
-                            style={{
-                              backgroundColor: 'var(--apple-surface-secondary)',
-                              color: 'var(--apple-blue)',
-                            }}
-                          >
-                            {isRunning ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
-                            执行
-                          </button>
                         </div>
                       );
                     })}
@@ -521,82 +537,43 @@ export function AccountDetail({
         {tab === 'remote' && (
           <div className="mx-auto max-w-5xl space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="inline-grid grid-cols-3 rounded-xl p-1" style={{ backgroundColor: 'var(--apple-surface-secondary)' }}>
-                {(
-                  [
-                    ['all', '全部'],
-                    ['undone', '未完成'],
-                    ['vip', 'VIP 任务'],
-                  ] as const
-                ).map(([k, label]) => (
-                  <button
-                    key={k}
-                    onClick={() => setRemoteFilter(k)}
-                    className="rounded-lg px-3.5 py-1 text-[12px] font-medium"
-                    style={{
-                      backgroundColor: remoteFilter === k ? 'var(--apple-surface)' : 'transparent',
-                      boxShadow: remoteFilter === k ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <button
-                onClick={onRefreshRemote}
-                className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium"
-                style={{
-                  backgroundColor: 'var(--apple-surface)',
-                  border: '0.5px solid var(--apple-border)',
-                }}
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
+              <SegmentedControl
+                value={remoteFilter}
+                onChange={setRemoteFilter}
+                options={[
+                  { value: 'all', label: '全部', badge: remoteStatus?.length },
+                  { value: 'undone', label: '未完成' },
+                  { value: 'vip', label: 'VIP 任务' },
+                ]}
+              />
+              <Button variant="secondary" size="sm" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={onRefreshRemote}>
                 刷新 0x9172
-              </button>
+              </Button>
             </div>
 
             {remoteError ? (
-              <div className="apple-card p-5 text-[13px]" style={{ color: 'var(--apple-red)' }}>
+              <div className="aev-card p-5 text-[13px] text-[var(--aev-danger)]">
                 无法获取 0x9172 远端状态：{remoteError.message}
               </div>
             ) : (
-              <div className="apple-card divide-y overflow-hidden" style={{ borderColor: 'var(--apple-separator)' }}>
+              <div className="aev-card divide-y divide-[var(--aev-line)] overflow-hidden">
                 {filteredRemote.length === 0 ? (
-                  <div className="p-6 text-center text-[13px]" style={{ color: 'var(--apple-text-tertiary)' }}>
-                    暂无匹配任务
-                  </div>
+                  <div className="p-8 text-center text-[13px] text-[var(--aev-faint)]">暂无匹配任务</div>
                 ) : (
                   filteredRemote.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between px-4 py-3"
-                      style={{ borderColor: 'var(--apple-separator)' }}
-                    >
-                      <div>
+                    <div key={item.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-[14px] font-medium">{item.title || `任务 #${item.id}`}</span>
-                          {item.vipTask && (
-                            <span
-                              className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                              style={{ backgroundColor: 'rgba(255, 149, 0, 0.14)', color: 'var(--apple-orange)' }}
-                            >
-                              VIP
-                            </span>
-                          )}
+                          <span className="truncate text-[14px] font-medium text-[var(--aev-ink)]">
+                            {item.title || `任务 #${item.id}`}
+                          </span>
+                          {item.vipTask && <Badge tone="warning">VIP</Badge>}
                         </div>
-                        <div className="tabular-nums text-[11px]" style={{ color: 'var(--apple-text-tertiary)' }}>
+                        <div className="tabular-nums mt-0.5 text-[11px] text-[var(--aev-faint)]">
                           ID: {item.id} · status={item.status}
                         </div>
                       </div>
-                      <span
-                        className="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
-                        style={{
-                          backgroundColor: item.done ? 'rgba(52, 199, 89, 0.14)' : 'var(--apple-surface-secondary)',
-                          color: item.done ? 'var(--apple-green)' : 'var(--apple-text-secondary)',
-                        }}
-                      >
-                        {item.done ? '已完成' : '未完成'}
-                      </span>
+                      <Badge tone={item.done ? 'success' : 'neutral'}>{item.done ? '已完成' : '未完成'}</Badge>
                     </div>
                   ))
                 )}
@@ -608,84 +585,45 @@ export function AccountDetail({
         {tab === 'pet' && <PetPanel uin={account.uin} />}
 
         {tab === 'activity' && (
-          <div className="mx-auto max-w-5xl space-y-6">
-            <section>
-              <div className="mb-2 flex items-center gap-2 px-1 text-[13px] font-semibold" style={{ color: 'var(--apple-text-secondary)' }}>
+          <div className="mx-auto max-w-5xl space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+              <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--aev-muted)]">
                 <Activity className="h-4 w-4" />
-                近期执行记录
+                账号近期执行记录
               </div>
-              <div className="apple-card divide-y overflow-hidden" style={{ borderColor: 'var(--apple-separator)' }}>
-                {runs.length === 0 ? (
-                  <div className="p-6 text-center text-[13px]" style={{ color: 'var(--apple-text-tertiary)' }}>
-                    暂无执行记录
-                  </div>
-                ) : (
-                  runs.map((r) => (
-                    <div
-                      key={r.id}
-                      className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]"
-                      style={{ borderColor: 'var(--apple-separator)' }}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium">{r.taskKey}</span>
-                          <span
-                            className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                            style={{
-                              backgroundColor: r.ok
-                                ? 'rgba(52, 199, 89, 0.14)'
-                                : r.pending
-                                  ? 'rgba(255, 149, 0, 0.14)'
-                                  : 'rgba(255, 59, 48, 0.14)',
-                              color: r.ok
-                                ? 'var(--apple-green)'
-                                : r.pending
-                                  ? 'var(--apple-orange)'
-                                  : 'var(--apple-red)',
-                            }}
-                          >
-                            {r.ok ? 'OK' : r.pending ? 'PENDING' : 'FAILED'}
-                          </span>
-                        </div>
-                        <div className="truncate text-[12px]" style={{ color: 'var(--apple-text-secondary)' }}>
-                          {r.detail}
-                        </div>
-                      </div>
-                      <div className="tabular-nums text-right text-[11px]" style={{ color: 'var(--apple-text-tertiary)' }}>
-                        <div>{r.durationMs} ms</div>
-                        <div>{new Date(r.createdAt).toLocaleTimeString()}</div>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
+              <SegmentedControl
+                value={runFilter}
+                onChange={setRunFilter}
+                options={[
+                  { value: 'all', label: '全部', badge: runs.length },
+                  { value: 'failed', label: '仅失败' },
+                ]}
+              />
+            </div>
 
-            <section>
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
-                <div className="flex items-center gap-2 text-[13px] font-semibold" style={{ color: 'var(--apple-text-secondary)' }}>
-                  <Terminal className="h-4 w-4" />
-                  服务实时日志
-                </div>
-                <input
-                  type="text"
-                  value={logFilter}
-                  onChange={(e) => setLogFilter(e.target.value)}
-                  placeholder="过滤日志关键词..."
-                  className="rounded-full px-3 py-1 text-[12px] outline-none"
-                  style={{
-                    backgroundColor: 'var(--apple-surface)',
-                    border: '0.5px solid var(--apple-border)',
-                  }}
-                />
-              </div>
-              <pre
-                className="apple-card max-h-[340px] overflow-auto p-4 font-mono text-[11.5px] leading-relaxed"
-                style={{ color: 'var(--apple-text-secondary)' }}
-              >
-                {filteredLogs.length > 0 ? filteredLogs.join('\n') : '暂无匹配日志'}
-              </pre>
-            </section>
+            <div className="aev-card divide-y divide-[var(--aev-line)] overflow-hidden">
+              {filteredRuns.length === 0 ? (
+                <div className="p-8 text-center text-[13px] text-[var(--aev-faint)]">暂无匹配执行记录</div>
+              ) : (
+                filteredRuns.map((r) => (
+                  <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-[var(--aev-ink)]">{r.taskKey}</span>
+                        <Badge tone={r.ok ? 'success' : r.pending ? 'warning' : 'danger'}>
+                          {r.ok ? 'OK' : r.pending ? 'PENDING' : 'FAILED'}
+                        </Badge>
+                      </div>
+                      <div className="mt-0.5 break-all text-[12px] text-[var(--aev-muted)]">{r.detail}</div>
+                    </div>
+                    <div className="tabular-nums text-right text-[11px] text-[var(--aev-faint)]">
+                      <div>{r.durationMs} ms</div>
+                      <div>{new Date(r.createdAt).toLocaleTimeString()}</div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         )}
       </main>
