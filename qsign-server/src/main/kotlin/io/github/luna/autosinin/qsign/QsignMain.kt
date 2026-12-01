@@ -13,6 +13,8 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -69,6 +71,11 @@ fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
     install(ContentNegotiation) {
         json(Json { ignoreUnknownKeys = true; encodeDefaults = true })
     }
+    // Unidbg / Dynarmic 单实例非线程安全，所有原生签名调用必须串行化
+    val emuMutex = Mutex()
+    suspend fun <T> withEmu(block: () -> T): T = emuMutex.withLock {
+        withContext(Dispatchers.IO) { block() }
+    }
     routing {
         get("/health") {
             call.respond(HttpStatusCode.OK, QsignHealth(ok = emulator != null, libfekitExists = fekitExists))
@@ -81,7 +88,7 @@ fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
             val result = runCatching {
                 val req = call.receive<SignRequest>()
                 val t0 = System.currentTimeMillis()
-                val out = withContext(Dispatchers.IO) {
+                val out = withEmu {
                     emu.sign(
                         uin = req.uin.toString(),
                         cmd = req.cmd,
@@ -111,7 +118,7 @@ fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
                 val req = call.receive<EnergyRequest>()
                 val t0 = System.currentTimeMillis()
                 val payload = decodeHexOrUtf8(req.data)
-                val out = withContext(Dispatchers.IO) {
+                val out = withEmu {
                     emu.energy(
                         uin = req.uin.toString(),
                         salt = req.ver,
@@ -138,7 +145,7 @@ fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
             val result = runCatching {
                 val req = call.receive<DebugXwidRequest>()
                 val t0 = System.currentTimeMillis()
-                val out = withContext(Dispatchers.IO) {
+                val out = withEmu {
                     emu.getDebugXwid(
                         uin = req.uin.toString(),
                         data = req.data,
