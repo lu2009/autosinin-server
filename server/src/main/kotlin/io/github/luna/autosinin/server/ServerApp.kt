@@ -750,11 +750,11 @@ fun Application.configureAutoSininModule(
                 // 手动执行允许按需临时拉起会话，窗外跑完再收起连接
                 val mgr = sessionManager
                 val wasOffline = mgr != null && !mgr.isOnline(uin)
-                if (wasOffline) mgr?.connect(uin)
+                if (wasOffline) mgr.connect(uin)
                 try {
                     engine.runAccount(uin, filter, req.force)
                 } finally {
-                    if (wasOffline && mgr != null && !scheduler.isInsideWindow(uin)) {
+                    if (wasOffline && !scheduler.isInsideWindow(uin)) {
                         mgr.disconnect(uin, "manual_run_done_outside_window")
                     }
                 }

@@ -1,6 +1,8 @@
 package io.github.luna.autosinin.qsign
 
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 
@@ -8,9 +10,14 @@ class FekitProbeTest {
 
     @Test
     fun loadFekitAndSignSamplePacket() {
+        val isMac = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
+        assumeFalse(
+            "Unidbg native backend crashes on macOS; run on Linux or pass -Dqsign.test.enableOnMac=true",
+            isMac && !java.lang.Boolean.getBoolean("qsign.test.enableOnMac"),
+        )
         val fekit = File("../data/qsign/libfekit.so").let { if (it.exists()) it else File("data/qsign/libfekit.so") }
         val qsec = File("../data/qsign/libQSec.so").let { if (it.exists()) it else File("data/qsign/libQSec.so") }
-        assertTrue("libfekit.so missing at ${fekit.absolutePath}", fekit.exists())
+        assumeTrue("libfekit.so missing at ${fekit.absolutePath}", fekit.exists())
         val emu = FekitEmulator(fekit, qsec)
         try {
             val res = emu.sign("123456789", "wtlogin.login", byteArrayOf(1, 2, 3, 4), 100)

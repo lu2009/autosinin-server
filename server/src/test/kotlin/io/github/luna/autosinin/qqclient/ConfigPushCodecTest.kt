@@ -91,9 +91,10 @@ class ConfigPushCodecTest {
             val (tag, type) = outer.readHead()
             if (tag == 7 && type == JceType.SIMPLE_LIST) sBuffer = outer.readBytesValue() else outer.skipValue(type)
         }
-        assertTrue(sBuffer != null && sBuffer!!.isNotEmpty())
+        val buf = requireNotNull(sBuffer)
+        assertTrue(buf.isNotEmpty())
 
-        val map = JceReader(sBuffer!!)
+        val map = JceReader(buf)
         assertEquals(JceType.MAP, map.readHead().second)
         assertEquals(1, map.readTaggedInt())
         val (_, keyType) = map.readHead()

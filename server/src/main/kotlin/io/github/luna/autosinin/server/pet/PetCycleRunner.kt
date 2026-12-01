@@ -639,7 +639,7 @@ class PetCycleRunner(
             val storyId = status.storyId
             val kind = kindOfStory(storyId)
             var mine = state.isMine(storyId) ||
-                (state.pending?.storyId == storyId && state.pending?.external == false)
+                (state.pending?.storyId == storyId && state.pending.external == false)
 
             // 2) 开工写回包丢失/为空：状态里出现一份陌生任务时，用 10 分钟认领领回自家任务。
             if (!mine) {
@@ -717,7 +717,7 @@ class PetCycleRunner(
                 val confirm = confirmHired(apis, state, status, nowMs, actions)
                 state = confirm.first
                 hiredConfirmed = confirm.second
-                if (hiredConfirmed && pending != null && !pending.hired) {
+                if (hiredConfirmed && !pending.hired) {
                     pending = pending.copy(hired = true)
                     state = state.copy(pending = pending)
                 }
@@ -782,8 +782,9 @@ class PetCycleRunner(
 
         // 服务端已无进行中任务。开工未确认但状态还没看到任务：先查出门记录（0x9876），
         // 短冒险可能在两次状态读之间就结束了；记录里对得上就领回、计数并读结算。
-        if (state.pending == null && state.startClaim != null) {
-            val claim = state.startClaim!!
+        val startClaim = state.startClaim
+        if (state.pending == null && startClaim != null) {
+            val claim = startClaim
             if (!claim.expired(nowMs)) {
                 val recovered = claimFromHistory(apis, state, claim, nowMs, actions)
                 if (recovered != null) return recovered
@@ -1633,8 +1634,8 @@ class PetCycleRunner(
             val rejected = startResult is PetResult.Rejected
             actions += if (rejected) "开始$kindKey 失败：$failureText" else "开始$kindKey 已发出未确认：$failureText"
             val fatigue = if (rejected) PetFatigueText.detect(failureText, option.unavailableReason) else null
-            val careerGate = rejected && (
-                (startResult as? PetResult.Rejected)?.code in PetProto.CAREER_GATE_CODES ||
+            val careerGate = startResult is PetResult.Rejected && (
+                startResult.code in PetProto.CAREER_GATE_CODES ||
                     failureText.contains("未达到该职业参与要求")
                 )
             if (careerGate) {

@@ -13,6 +13,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 
@@ -20,8 +22,14 @@ class QsignRoutesTest {
 
     @Test
     fun healthAndSignRoutesReturnValidJson() = testApplication {
+        val isMac = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
+        assumeFalse(
+            "Unidbg native backend crashes on macOS; run on Linux or pass -Dqsign.test.enableOnMac=true",
+            isMac && !java.lang.Boolean.getBoolean("qsign.test.enableOnMac"),
+        )
         val fekit = File("../data/qsign/libfekit.so").let { if (it.exists()) it else File("data/qsign/libfekit.so") }
         val qsec = File("../data/qsign/libQSec.so").let { if (it.exists()) it else File("data/qsign/libQSec.so") }
+        assumeTrue("libfekit.so missing at ${fekit.absolutePath}", fekit.exists())
         val emu = FekitEmulator(fekit, qsec)
         try {
             application {
