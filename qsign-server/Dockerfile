@@ -12,7 +12,6 @@ RUN --mount=type=cache,target=/root/.gradle chmod +x gradlew && ./gradlew :qsign
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=builder /build/qsign-server/build/install/qsign-server /app
-COPY data/qsign /app/data/qsign
 RUN mkdir -p /app/data/qsign
 EXPOSE 8081
 ENV TZ=Asia/Shanghai \

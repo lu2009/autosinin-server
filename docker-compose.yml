@@ -23,6 +23,11 @@ services:
       timeout: 3s
       retries: 15
       start_period: 5s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"
 
   autosinin-server:
     build: .
@@ -51,3 +56,14 @@ services:
       AUTOSININ_DAILY_WINDOW_ENABLED: "false"
     volumes:
       - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"
