@@ -78,7 +78,8 @@ fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
     }
     routing {
         get("/health") {
-            call.respond(HttpStatusCode.OK, QsignHealth(ok = emulator != null, libfekitExists = fekitExists))
+            val status = if (emulator != null) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable
+            call.respond(status, QsignHealth(ok = emulator != null, libfekitExists = fekitExists))
         }
         post("/sign") {
             val emu = emulator ?: return@post call.respond(
@@ -190,6 +191,9 @@ fun main() {
     val port = System.getenv("QSIGN_PORT")?.toIntOrNull() ?: 8081
     val fekitFile = File(System.getenv("QSIGN_FEKIT_PATH") ?: "data/qsign/libfekit.so")
     val qsecFile = File(System.getenv("QSIGN_QSEC_PATH") ?: "data/qsign/libQSec.so")
+    if (!fekitFile.exists()) {
+        System.err.println("[QSIGN] ERROR: missing ${fekitFile.absolutePath}; please place libfekit.so and libQSec.so in data/qsign/")
+    }
     val emulator = if (fekitFile.exists()) FekitEmulator(fekitFile, qsecFile) else null
 
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
