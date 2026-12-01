@@ -5,6 +5,7 @@ import io.github.luna.autosinin.server.core.ServerLog
 import io.github.luna.autosinin.server.core.TaskRunRecord
 import io.github.luna.autosinin.server.core.TaskState
 import kotlinx.serialization.json.Json
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 宠物状态/配置持久化（替代原项目 SharedPreferences + PrefsXml + 文件锁）。
@@ -27,27 +28,33 @@ class PetLedgerStore(
 
     fun stateKey(uin: String): String = "pet.state.$uin"
 
-    fun loadConfig(uin: String): PetPolicyConfig {
-        val raw = ledger.getState(configKey(uin)) ?: return PetPolicyConfig()
-        return runCatching { json.decodeFromString(PetPolicyConfig.serializer(), raw) }
+    private val configCache = ConcurrentHashMap<String, PetPolicyConfig>()
+    private val stateCache = ConcurrentHashMap<String, PetAccountState>()
+
+    fun loadConfig(uin: String): PetPolicyConfig = configCache.computeIfAbsent(uin) {
+        val raw = ledger.getState(configKey(uin)) ?: return@computeIfAbsent PetPolicyConfig()
+        runCatching { json.decodeFromString(PetPolicyConfig.serializer(), raw) }
             .onFailure { ServerLog.w(TAG, "uin=$uin 宠物配置解析失败，回退默认：${it.message}") }
             .getOrDefault(PetPolicyConfig())
             .sanitized()
     }
 
     fun saveConfig(uin: String, config: PetPolicyConfig) {
-        ledger.setState(configKey(uin), json.encodeToString(PetPolicyConfig.serializer(), config.sanitized()))
+        val clean = config.sanitized()
+        configCache[uin] = clean
+        ledger.setState(configKey(uin), json.encodeToString(PetPolicyConfig.serializer(), clean))
     }
 
-    fun loadState(uin: String): PetAccountState {
-        val raw = ledger.getState(stateKey(uin)) ?: return PetAccountState()
-        return runCatching { json.decodeFromString(PetAccountState.serializer(), raw) }
+    fun loadState(uin: String): PetAccountState = stateCache.computeIfAbsent(uin) {
+        val raw = ledger.getState(stateKey(uin)) ?: return@computeIfAbsent PetAccountState()
+        runCatching { json.decodeFromString(PetAccountState.serializer(), raw) }
             .onFailure { ServerLog.w(TAG, "uin=$uin 宠物状态解析失败，重置：${it.message}") }
             .getOrDefault(PetAccountState())
             .migrated()
     }
 
     fun saveState(uin: String, state: PetAccountState) {
+        stateCache[uin] = state
         ledger.setState(stateKey(uin), json.encodeToString(PetAccountState.serializer(), state))
     }
 

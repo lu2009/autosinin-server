@@ -15,6 +15,17 @@ kotlin {
     }
 }
 
+sourceSets {
+    main {
+        kotlin.setSrcDirs(listOf("src/main"))
+        resources.setSrcDirs(listOf("src/resources"))
+    }
+    test {
+        kotlin.setSrcDirs(listOf("src/test"))
+        resources.setSrcDirs(listOf("src/testResources"))
+    }
+}
+
 application {
     mainClass.set("io.github.luna.autosinin.qsign.QsignMainKt")
 }

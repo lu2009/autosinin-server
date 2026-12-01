@@ -10,14 +10,20 @@ import io.github.luna.autosinin.server.pet.PetRuntime
 import io.github.luna.autosinin.server.pet.PetService
 import io.github.luna.autosinin.server.routes.registerAccountRoutes
 import io.github.luna.autosinin.server.routes.registerPetRoutes
+import io.ktor.http.CacheControl
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.http.content.staticFiles
+import io.ktor.server.plugins.compression.Compression
+import io.ktor.server.plugins.compression.gzip
+import io.ktor.server.plugins.compression.minimumSize
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.request.receive
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondFile
 import io.ktor.server.response.respondText
@@ -43,10 +49,17 @@ fun Application.configureAutoSininModule(
     petService: PetService? = null,
     petRuntime: PetRuntime? = null,
 ) {
+    install(Compression) {
+        gzip {
+            priority = 1.0
+            minimumSize(1024)
+        }
+    }
+
     install(ContentNegotiation) {
         json(
             Json {
-                prettyPrint = true
+                prettyPrint = false
                 ignoreUnknownKeys = true
                 encodeDefaults = true
             },
@@ -57,8 +70,13 @@ fun Application.configureAutoSininModule(
 
     routing {
         if (staticDir != null) {
-            staticFiles("/assets", File(staticDir, "assets"))
+            staticFiles("/assets", File(staticDir, "assets")) {
+                cacheControl {
+                    listOf(CacheControl.MaxAge(maxAgeSeconds = 31_536_000, visibility = CacheControl.Visibility.Public))
+                }
+            }
             get("/") {
+                call.response.header(HttpHeaders.CacheControl, "no-cache")
                 call.respondFile(File(staticDir, "index.html"))
             }
         } else {

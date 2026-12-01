@@ -11,8 +11,7 @@ import java.sql.DriverManager
 class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketProvider {
 
     private val lock = Any()
-    private val persistentInMemoryConn: Connection? =
-        if (dbPath == ":memory:") DriverManager.getConnection("jdbc:sqlite::memory:") else null
+    private var persistentConn: Connection? = null
 
     init {
         if (dbPath != ":memory:") {
@@ -21,6 +20,10 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
         withConn { conn ->
             conn.createStatement().use { st ->
                 st.execute("PRAGMA journal_mode=WAL;")
+                st.execute("PRAGMA synchronous=NORMAL;")
+                st.execute("PRAGMA busy_timeout=5000;")
+                st.execute("PRAGMA cache_size=-8000;")
+                st.execute("PRAGMA temp_store=MEMORY;")
                 st.execute(
                     """
                     CREATE TABLE IF NOT EXISTS accounts (
@@ -85,16 +88,20 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
                     );
                     """.trimIndent(),
                 )
+                st.execute("CREATE INDEX IF NOT EXISTS idx_task_runs_uin_id ON task_runs(uin, id DESC);")
+                st.execute("CREATE INDEX IF NOT EXISTS idx_task_runs_created ON task_runs(created_at DESC);")
             }
         }
     }
 
     private inline fun <T> withConn(block: (Connection) -> T): T = synchronized(lock) {
-        val mem = persistentInMemoryConn
-        if (mem != null) {
-            return block(mem)
+        var conn = persistentConn
+        if (conn == null || conn.isClosed) {
+            val url = if (dbPath == ":memory:") "jdbc:sqlite::memory:" else "jdbc:sqlite:$dbPath"
+            conn = DriverManager.getConnection(url)
+            persistentConn = conn
         }
-        DriverManager.getConnection("jdbc:sqlite:$dbPath").use(block)
+        block(conn!!)
     }
 
     override fun getState(key: String): String? = withConn { conn ->

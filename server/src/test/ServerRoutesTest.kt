@@ -104,8 +104,8 @@ class ServerRoutesTest {
         }
         assertEquals(HttpStatusCode.OK, again.status)
         val list = client.get("/api/accounts").bodyAsText()
-        assertTrue(list.contains(""""tasksEnabled": false"""))
-        assertTrue(list.contains(""""nickname": "A""""))
+        assertTrue(Regex(""""tasksEnabled"\s*:\s*false""").containsMatchIn(list))
+        assertTrue(Regex(""""nickname"\s*:\s*"A"""").containsMatchIn(list))
 
         val deleted = client.delete("/api/accounts/555000111")
         assertEquals(HttpStatusCode.OK, deleted.status)

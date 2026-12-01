@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
@@ -34,11 +34,29 @@ import {
   Ring,
   TimelineRow,
 } from './pet/PetPrimitives';
-import { SettingsSheet } from './pet/SettingsSheet';
-import { DiagnosticsSheet } from './pet/DiagnosticsSheet';
-import { ScheduleSheet } from './pet/ScheduleSheet';
-import { SparkSheet } from './pet/SparkSheet';
-import { FriendCacheSheet } from './pet/ExtraSheets';
+const SettingsSheet = lazy(() => import('./pet/SettingsSheet').then((m) => ({ default: m.SettingsSheet })));
+const DiagnosticsSheet = lazy(() => import('./pet/DiagnosticsSheet').then((m) => ({ default: m.DiagnosticsSheet })));
+const ScheduleSheet = lazy(() => import('./pet/ScheduleSheet').then((m) => ({ default: m.ScheduleSheet })));
+const SparkSheet = lazy(() => import('./pet/SparkSheet').then((m) => ({ default: m.SparkSheet })));
+const FriendCacheSheet = lazy(() => import('./pet/ExtraSheets').then((m) => ({ default: m.FriendCacheSheet })));
+
+function LiveCountdown({ targetMs, tint }: { targetMs: number; tint: string }) {
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setTick(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const remain = Math.max(0, targetMs - tick);
+  if (remain <= 0) return null;
+  return (
+    <div
+      className="tabular-nums mt-2 text-[26px] font-semibold leading-none tracking-tight"
+      style={{ color: tint }}
+    >
+      {countdown(remain)}
+    </div>
+  );
+}
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { GroupedList } from './ui/GroupedList';
@@ -77,12 +95,12 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
   const [alertDismissed, setAlertDismissed] = useState(false);
   const [advName, setAdvName] = useState<string | null>(null);
 
-  // Pause 1-second ticker while any drawer is open to prevent form re-renders
+  // 1 秒倒计时已隔离至 LiveCountdown 叶子组件，主面板仅 15 秒同步一次状态基准时间
   const drawerOpen = drawer !== null || friendCacheOpen;
   useEffect(() => {
     if (drawerOpen) return;
     setNow(Date.now());
-    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    const t = window.setInterval(() => setNow(Date.now()), 15000);
     return () => window.clearInterval(t);
   }, [drawerOpen]);
 
@@ -103,7 +121,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     queryKey: ['pet', uin],
     queryFn: () => api.petOverview(uin),
     enabled: Boolean(uin),
-    refetchInterval: 8000,
+    refetchInterval: 15000,
     retry: false,
   });
 
@@ -165,7 +183,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
         title: '托管已暂停',
         subtitle: '打开右侧开关后将自动执行任务',
         progress: null,
-        countdown: null,
+        countdownTargetMs: null,
         narrative: null,
       };
     }
@@ -176,7 +194,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
         title: '已手动暂停',
         subtitle: `暂停至 ${clock(pet.pausedUntilMs)}${pet.pauseReason ? ` · ${pet.pauseReason}` : ''}`,
         progress: null,
-        countdown: countdown(pet.pausedUntilMs - now),
+        countdownTargetMs: pet.pausedUntilMs,
         narrative: null,
       };
     }
@@ -187,7 +205,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
         title: '未读取到宠物',
         subtitle: friendlyError(pet.lastError) || '账号可能尚未开通 QQ 宠物',
         progress: null,
-        countdown: null,
+        countdownTargetMs: null,
         narrative: null,
       };
     }
@@ -201,7 +219,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
           ? `${kindLabel(pending.kind)}${pending.name ? `「${pending.name}」` : ''} · 结束后自动接手`
           : pending.name || kindLabel(pending.kind),
         progress,
-        countdown: remainMs > 0 ? countdown(remainMs) : null,
+        countdownTargetMs: remainMs > 0 ? pending.expectedEndAtMs : null,
         narrative: external ? null : pending.narrative || pet.lastAction || null,
       };
     }
@@ -212,7 +230,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
         title: '等待账号上线',
         subtitle: '长连接恢复后自动继续托管',
         progress: null,
-        countdown: null,
+        countdownTargetMs: null,
         narrative: null,
       };
     }
@@ -223,7 +241,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
       title: '稍作休息',
       subtitle: wake > now ? `下次巡检 ${clock(wake)}` : '正在安排下一项任务',
       progress: null,
-      countdown: wake > now ? countdown(wake - now) : null,
+      countdownTargetMs: wake > now ? wake : null,
       narrative: null,
     };
   }, [pet, now]);
@@ -512,13 +530,8 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
                   “{look.narrative}”
                 </p>
               )}
-              {look.countdown && (
-                <div
-                  className="tabular-nums mt-2 text-[26px] font-semibold leading-none tracking-tight"
-                  style={{ color: look.tint }}
-                >
-                  {look.countdown}
-                </div>
+              {look.countdownTargetMs && (
+                <LiveCountdown targetMs={look.countdownTargetMs} tint={look.tint} />
               )}
             </div>
           </div>
@@ -936,6 +949,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
 
       {/* 2 Unified Multi-Tab Inspector Drawers */}
       <PetDrawerNavContext.Provider value={drawerNavNode}>
+        <Suspense fallback={null}>
         {drawer === 'settings' && (
           <SettingsSheet
             pet={pet}
@@ -954,7 +968,6 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
                   ? String(applyMutation.error)
                   : undefined
             }
-            onRefreshCatalog={refreshCatalog}
           />
         )}
 
@@ -990,14 +1003,17 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
             onEnableNotify={enableNotify}
           />
         )}
+        </Suspense>
       </PetDrawerNavContext.Provider>
 
       {friendCacheOpen && (
+        <Suspense fallback={null}>
         <FriendCacheSheet
           pet={pet}
           onClose={() => setFriendCacheOpen(false)}
           onSaved={() => queryClient.invalidateQueries({ queryKey: ['pet-friends', pet.uin] })}
         />
+        </Suspense>
       )}
     </div>
   );

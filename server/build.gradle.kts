@@ -15,6 +15,17 @@ kotlin {
     }
 }
 
+sourceSets {
+    main {
+        kotlin.setSrcDirs(listOf("src/main"))
+        resources.setSrcDirs(listOf("src/resources"))
+    }
+    test {
+        kotlin.setSrcDirs(listOf("src/test"))
+        resources.setSrcDirs(listOf("src/testResources"))
+    }
+}
+
 application {
     mainClass.set("io.github.luna.autosinin.server.MainKt")
 }
@@ -32,6 +43,7 @@ dependencies {
     implementation("io.ktor:ktor-server-core-jvm:$ktorVersion")
     implementation("io.ktor:ktor-server-netty-jvm:$ktorVersion")
     implementation("io.ktor:ktor-server-content-negotiation-jvm:$ktorVersion")
+    implementation("io.ktor:ktor-server-compression-jvm:$ktorVersion")
     implementation("io.ktor:ktor-serialization-kotlinx-json-jvm:$ktorVersion")
     implementation("io.ktor:ktor-client-cio-jvm:$ktorVersion")
 

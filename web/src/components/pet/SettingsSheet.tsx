@@ -53,7 +53,6 @@ export function SettingsSheet({
   running: boolean;
   onPause: (minutes: number) => void;
   saveError?: string;
-  onRefreshCatalog: () => Promise<void>;
 }) {
   const [draft, setDraft] = useState<PetConfigDto>({ ...pet.config });
   const [searchTerm, setSearchTerm] = useState('');

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import {
   Activity,
   Check,
@@ -26,7 +26,7 @@ import {
   TaskRunDto,
 } from '../api';
 import { QqAvatar } from './QqAvatar';
-import { PetPanel } from './PetPanel';
+const PetPanel = lazy(() => import('./PetPanel').then((m) => ({ default: m.PetPanel })));
 import { Badge, BadgeTone } from './ui/Badge';
 import { Button } from './ui/Button';
 import { DropdownMenu } from './ui/DropdownMenu';
@@ -489,7 +489,17 @@ export function AccountDetail({
           </GroupedList>
         )}
 
-        {tab === 'pet' && <PetPanel uin={account.uin} onDirtyChange={onPetDirtyChange} />}
+        {tab === 'pet' && (
+          <Suspense
+            fallback={
+              <div className="ui-surface flex min-h-[220px] items-center justify-center text-[13px] text-[var(--label-secondary)]">
+                正在加载宠物模块…
+              </div>
+            }
+          >
+            <PetPanel uin={account.uin} onDirtyChange={onPetDirtyChange} />
+          </Suspense>
+        )}
       </main>
     </section>
   );

@@ -84,10 +84,10 @@ export default function App() {
     }, 3400);
   }, []);
 
-  const healthQuery = useQuery({ queryKey: ['health'], queryFn: api.health, refetchInterval: 15000 });
-  const signHealthQuery = useQuery({ queryKey: ['signHealth'], queryFn: api.signHealth, refetchInterval: 15000 });
+  const healthQuery = useQuery({ queryKey: ['health'], queryFn: api.health, refetchInterval: 30000 });
+  const signHealthQuery = useQuery({ queryKey: ['signHealth'], queryFn: api.signHealth, refetchInterval: 30000 });
   const tasksQuery = useQuery({ queryKey: ['tasks'], queryFn: api.tasks });
-  const accountsQuery = useQuery({ queryKey: ['accounts'], queryFn: api.accounts, refetchInterval: 8000 });
+  const accountsQuery = useQuery({ queryKey: ['accounts'], queryFn: api.accounts, refetchInterval: 10000 });
   const schedulerQuery = useQuery({
     queryKey: ['scheduler'],
     queryFn: api.scheduler,
@@ -123,37 +123,40 @@ export default function App() {
     window.history.replaceState(null, '', nextUrl);
   }, [viewMode, activeAccount?.uin, activeTab]);
 
+  const isAccountView = viewMode === 'account';
+
   const ledgerQuery = useQuery({
     queryKey: ['ledger', selectedUin],
     queryFn: () => api.ledger(selectedUin!),
-    enabled: Boolean(selectedUin),
-    refetchInterval: 10000,
+    enabled: Boolean(selectedUin && isAccountView && activeTab === 'tasks'),
+    refetchInterval: 12000,
   });
 
   const remoteStatusQuery = useQuery({
     queryKey: ['remoteStatus', selectedUin],
     queryFn: () => api.remoteStatus(selectedUin!),
-    enabled: Boolean(selectedUin && activeAccount?.online),
+    enabled: Boolean(selectedUin && activeAccount?.online && isAccountView && activeTab === 'tasks'),
     retry: false,
   });
 
   const allowlistQuery = useQuery({
     queryKey: ['allowlist', selectedUin],
     queryFn: () => api.taskAllowlist(selectedUin!),
-    enabled: Boolean(selectedUin),
+    enabled: Boolean(selectedUin && isAccountView && activeTab === 'tasks'),
   });
 
   const runsQuery = useQuery({
     queryKey: ['runs', selectedUin],
     queryFn: () => api.runs(selectedUin!, 40),
-    enabled: Boolean(selectedUin),
-    refetchInterval: 10000,
+    enabled: Boolean(selectedUin && isAccountView && activeTab === 'activity'),
+    refetchInterval: 12000,
   });
 
   const logsQuery = useQuery({
     queryKey: ['logs'],
     queryFn: () => api.logs(150),
-    refetchInterval: 8000,
+    enabled: viewMode === 'global',
+    refetchInterval: 10000,
   });
 
   const refreshAccountData = async (uin: string) => {
