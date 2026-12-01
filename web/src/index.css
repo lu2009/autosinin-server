@@ -2,40 +2,99 @@
 
 :root {
   color-scheme: light dark;
-  --apple-bg: #f5f5f7;
-  --apple-surface: #ffffff;
-  --apple-surface-secondary: #f2f2f7;
-  --apple-sidebar: rgba(255, 255, 255, 0.72);
-  --apple-header: rgba(245, 245, 247, 0.76);
-  --apple-text: #1d1d1f;
-  --apple-text-secondary: #6e6e73;
-  --apple-text-tertiary: #8e8e93;
-  --apple-border: rgba(0, 0, 0, 0.08);
-  --apple-separator: rgba(60, 60, 67, 0.12);
-  --apple-blue: #007aff;
-  --apple-green: #34c759;
-  --apple-orange: #ff9500;
-  --apple-red: #ff3b30;
-  --apple-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.03);
+
+  /* ─── Aevum 暖调纸墨设计系统（全站统一基调） ─── */
+  --aev-canvas: #f3f5f4;
+  --aev-surface: #ffffff;
+  --aev-raised: #ffffff;
+  --aev-sunken: #edf1ef;
+  --aev-sidebar: rgba(248, 250, 249, 0.92);
+  --aev-header: rgba(243, 245, 244, 0.92);
+  --aev-line: #dfe6e2;
+  --aev-line-strong: #cbd6d0;
+  --aev-ink: #17221e;
+  --aev-muted: #5c6b64;
+  --aev-faint: #87948d;
+
+  --aev-accent: #087f68;
+  --aev-accent-hover: #066b58;
+  --aev-on-accent: #ffffff;
+  --aev-accent-soft: #dff2eb;
+
+  --aev-study: #2a64a3;
+  --aev-work: #b35a00;
+  --aev-adventure: #0b7a6e;
+  --aev-care: #c92a62;
+  --aev-rest: #66636d;
+
+  --aev-success: #12784a;
+  --aev-success-soft: rgba(18, 120, 74, 0.11);
+  --aev-warning: #a65a00;
+  --aev-warning-soft: rgba(166, 90, 0, 0.11);
+  --aev-danger: #c0302b;
+  --aev-danger-soft: rgba(192, 48, 43, 0.11);
+  --aev-info: #2a64a3;
+  --aev-info-soft: rgba(42, 100, 163, 0.11);
+
+  --aev-pet-body: #ffffff;
+  --aev-shadow: 0 1px 2px rgba(23, 42, 33, 0.03), 0 5px 18px rgba(23, 42, 33, 0.035);
+  --aev-shadow-lg: 0 16px 44px rgba(23, 42, 33, 0.14), 0 3px 10px rgba(23, 42, 33, 0.06);
+
+  /* 兼容别名（逐步迁移至 --aev-*） */
+  --apple-bg: var(--aev-canvas);
+  --apple-surface: var(--aev-surface);
+  --apple-surface-secondary: var(--aev-sunken);
+  --apple-sidebar: var(--aev-sidebar);
+  --apple-header: var(--aev-header);
+  --apple-text: var(--aev-ink);
+  --apple-text-secondary: var(--aev-muted);
+  --apple-text-tertiary: var(--aev-faint);
+  --apple-border: var(--aev-line);
+  --apple-separator: var(--aev-line);
+  --apple-blue: var(--aev-accent);
+  --apple-green: var(--aev-success);
+  --apple-orange: var(--aev-warning);
+  --apple-red: var(--aev-danger);
+  --apple-shadow: var(--aev-shadow);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --apple-bg: #000000;
-    --apple-surface: #1c1c1e;
-    --apple-surface-secondary: #2c2c2e;
-    --apple-sidebar: rgba(28, 28, 30, 0.74);
-    --apple-header: rgba(18, 18, 20, 0.78);
-    --apple-text: #f5f5f7;
-    --apple-text-secondary: #98989d;
-    --apple-text-tertiary: #636366;
-    --apple-border: rgba(255, 255, 255, 0.1);
-    --apple-separator: rgba(255, 255, 255, 0.12);
-    --apple-blue: #0a84ff;
-    --apple-green: #30d158;
-    --apple-orange: #ff9f0a;
-    --apple-red: #ff453a;
-    --apple-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    --aev-canvas: #0d0d11;
+    --aev-surface: #16161c;
+    --aev-raised: #1d1d24;
+    --aev-sunken: #101015;
+    --aev-sidebar: rgba(20, 20, 26, 0.86);
+    --aev-header: rgba(13, 13, 17, 0.84);
+    --aev-line: #26262f;
+    --aev-line-strong: #34343f;
+    --aev-ink: #f3f2f6;
+    --aev-muted: #a6a4ae;
+    --aev-faint: #676570;
+
+    --aev-accent: #5fd3c6;
+    --aev-accent-hover: #74ddd1;
+    --aev-on-accent: #0b1f1d;
+    --aev-accent-soft: #15302d;
+
+    --aev-study: #8ab8ec;
+    --aev-work: #f2a646;
+    --aev-adventure: #3fd0bd;
+    --aev-care: #ff7eaa;
+    --aev-rest: #a6a4ae;
+
+    --aev-success: #4cd992;
+    --aev-success-soft: rgba(76, 217, 146, 0.14);
+    --aev-warning: #f5b547;
+    --aev-warning-soft: rgba(245, 181, 71, 0.14);
+    --aev-danger: #ff6e6a;
+    --aev-danger-soft: rgba(255, 110, 106, 0.14);
+    --aev-info: #8ab8ec;
+    --aev-info-soft: rgba(138, 184, 236, 0.14);
+
+    --aev-pet-body: #f4f2fa;
+    --aev-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    --aev-shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.55);
   }
 }
 
@@ -44,143 +103,98 @@ body,
 #root {
   height: 100%;
   margin: 0;
-  background-color: var(--apple-bg);
-  color: var(--apple-text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  background-color: var(--aev-canvas);
+  color: var(--aev-ink);
+  font-family: Inter, "SF Pro Display", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-.tabular-nums {
+button,
+[role="button"],
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--aev-accent);
+  outline-offset: 2px;
+}
+
+.tabular-nums,
+.aev-tnum {
   font-variant-numeric: tabular-nums;
 }
 
+.aev-vibrancy,
 .apple-vibrancy {
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(170%) blur(18px);
+  -webkit-backdrop-filter: saturate(170%) blur(18px);
 }
 
+.aev-card,
 .apple-card {
-  background-color: var(--apple-surface);
-  border: 0.5px solid var(--apple-border);
-  box-shadow: var(--apple-shadow);
-  border-radius: 16px;
-}
-
-@keyframes sheetIn {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.animate-sheet-in {
-  animation: sheetIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-
-/* ─── Autoqqpet / Aevum 设计语言（纸与墨；颜色只留给宠物此刻在做的事） ─── */
-.aevum {
-  --aev-canvas: #f6f5f2;
-  --aev-surface: #ffffff;
-  --aev-raised: #ffffff;
-  --aev-sunken: #efede8;
-  --aev-line: #e6e3dc;
-  --aev-line-strong: #d6d2c9;
-  --aev-ink: #17161b;
-  --aev-muted: #66636d;
-  --aev-faint: #a5a2aa;
-  --aev-accent: #0b7d75;
-  --aev-on-accent: #ffffff;
-  --aev-accent-soft: #e2f2ef;
-  --aev-study: #2a64a3;
-  --aev-work: #b35a00;
-  --aev-adventure: #0b7a6e;
-  --aev-care: #c92a62;
-  --aev-rest: #66636d;
-  --aev-success: #12784a;
-  --aev-warning: #a65a00;
-  --aev-danger: #c0302b;
-  --aev-pet-body: #ffffff;
-  background-color: var(--aev-canvas);
-  color: var(--aev-ink);
-}
-
-@media (prefers-color-scheme: dark) {
-  .aevum {
-    --aev-canvas: #0d0d11;
-    --aev-surface: #16161c;
-    --aev-raised: #1d1d24;
-    --aev-sunken: #101015;
-    --aev-line: #26262f;
-    --aev-line-strong: #34343f;
-    --aev-ink: #f3f2f6;
-    --aev-muted: #a6a4ae;
-    --aev-faint: #5e5c66;
-    --aev-accent: #5fd3c6;
-    --aev-on-accent: #0b1f1d;
-    --aev-accent-soft: #15302d;
-    --aev-study: #8ab8ec;
-    --aev-work: #f2a646;
-    --aev-adventure: #3fd0bd;
-    --aev-care: #ff7eaa;
-    --aev-rest: #a6a4ae;
-    --aev-success: #4cd992;
-    --aev-warning: #f5b547;
-    --aev-danger: #ff6e6a;
-    --aev-pet-body: #f4f2fa;
-  }
-}
-
-.aev-card {
   background-color: var(--aev-surface);
   border: 1px solid var(--aev-line);
-  border-radius: 22px;
+  box-shadow: var(--aev-shadow);
+  border-radius: 16px;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.aev-card:has(button:hover) {
+  border-color: var(--aev-line-strong);
 }
 
 .aev-stage {
   position: relative;
   overflow: hidden;
-  border-radius: 28px;
+  border-radius: 24px;
   padding: 20px;
   background-color: var(--aev-surface);
   border: 1px solid var(--aev-line);
+  box-shadow: var(--aev-shadow);
 }
 
 .aev-section-label {
   font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: var(--aev-muted);
   padding: 0 4px;
 }
 
 .aev-seg {
-  display: flex;
+  display: inline-flex;
   gap: 2px;
-  padding: 4px;
-  border-radius: 16px;
+  padding: 3px;
+  border-radius: 12px;
   background-color: var(--aev-sunken);
+  border: 1px solid var(--aev-line);
 }
 
 .aev-seg > button {
   flex: 1 1 0;
-  min-height: 40px;
-  border-radius: 12px;
-  padding: 6px 8px;
-  font-size: 13px;
+  min-height: 32px;
+  border-radius: 9px;
+  padding: 5px 12px;
+  font-size: 12.5px;
   font-weight: 600;
+  color: var(--aev-muted);
+  transition: background-color 0.16s ease, box-shadow 0.16s ease, color 0.16s ease;
+}
+
+.aev-seg > button:hover:not(:disabled) {
   color: var(--aev-ink);
-  transition: background-color 0.18s ease, box-shadow 0.18s ease, color 0.18s ease;
 }
 
 .aev-seg > button[data-active='true'] {
   background-color: var(--aev-surface);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
   color: var(--aev-accent);
 }
 
@@ -206,14 +220,16 @@ body,
   border: 1px solid var(--aev-line);
   background-color: var(--aev-sunken);
   color: var(--aev-ink);
-  padding: 8px 10px;
+  padding: 8px 11px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .aev-input:focus {
   border-color: var(--aev-accent);
+  background-color: var(--aev-surface);
 }
 
 .aev-btn {
@@ -221,16 +237,22 @@ body,
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 36px;
   border-radius: 999px;
-  padding: 8px 14px;
+  padding: 7px 14px;
   font-size: 13px;
   font-weight: 600;
-  transition: opacity 0.15s ease;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background-color 0.15s ease, transform 0.1s ease;
+}
+
+.aev-btn:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .aev-btn:disabled {
   opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .aev-btn-primary {
@@ -238,17 +260,68 @@ body,
   color: var(--aev-on-accent);
 }
 
+.aev-btn-primary:hover:not(:disabled) {
+  background-color: var(--aev-accent-hover);
+}
+
 .aev-btn-secondary {
   background-color: var(--aev-sunken);
   color: var(--aev-ink);
+  border: 1px solid var(--aev-line);
 }
 
-.aev-scroll {
+.aev-btn-secondary:hover:not(:disabled) {
+  border-color: var(--aev-line-strong);
+  background-color: var(--aev-surface);
+}
+
+::selection {
+  color: var(--aev-ink);
+  background: var(--aev-accent-soft);
+}
+
+@media (max-width: 640px) {
+  .aev-card,
+  .apple-card {
+    border-radius: 14px;
+  }
+
+  .aev-stage {
+    border-radius: 18px;
+    padding: 16px;
+  }
+
+  .aev-seg {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .aev-seg > button {
+    white-space: nowrap;
+    padding-inline: 9px;
+  }
+}
+
+.aev-scroll,
+.aev-scroll-soft {
   scrollbar-width: thin;
+  scrollbar-color: var(--aev-line-strong) transparent;
 }
 
-.aev-tnum {
-  font-variant-numeric: tabular-nums;
+@keyframes sheetIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-sheet-in,
+.aev-sheet {
+  animation: sheetIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes aev-breath {
@@ -287,12 +360,4 @@ body,
 
 @media (prefers-reduced-motion: reduce) {
   .aev-pet-breath, .aev-pet-blink, .aev-glow, .aev-sweep { animation: none !important; }
-}
-
-.aev-sheet {
-  animation: sheetIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.aev-scroll-soft {
-  scrollbar-color: var(--aev-line-strong) transparent;
 }
