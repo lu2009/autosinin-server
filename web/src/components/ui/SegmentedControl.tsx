@@ -1,6 +1,9 @@
+import type { ReactNode } from 'react';
+
 export interface SegmentOption<T extends string> {
   value: T;
   label: string;
+  icon?: ReactNode;
   badge?: string | number;
   disabled?: boolean;
 }
@@ -9,6 +12,7 @@ interface SegmentedControlProps<T extends string> {
   value: T;
   options: readonly SegmentOption<T>[];
   onChange: (value: T) => void;
+  fullWidth?: boolean;
   className?: string;
 }
 
@@ -16,10 +20,14 @@ export function SegmentedControl<T extends string>({
   value,
   options,
   onChange,
+  fullWidth = false,
   className = '',
 }: SegmentedControlProps<T>) {
   return (
-    <div className={`aev-seg ${className}`} role="tablist">
+    <div
+      className={`aev-seg ${fullWidth ? 'flex w-full' : ''} ${className}`}
+      role="tablist"
+    >
       {options.map((opt) => {
         const active = opt.value === value;
         return (
@@ -31,15 +39,18 @@ export function SegmentedControl<T extends string>({
             data-active={active ? 'true' : 'false'}
             disabled={opt.disabled}
             onClick={() => onChange(opt.value)}
-            className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+            className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              fullWidth ? 'flex-1' : ''
+            }`}
           >
+            {opt.icon}
             <span>{opt.label}</span>
             {opt.badge !== undefined && opt.badge !== '' && (
               <span
-                className="tabular-nums rounded-full px-1.5 py-0.2 text-[10px] font-semibold"
+                className="tabular-nums rounded-full px-1.5 text-[12px] font-medium"
                 style={{
-                  backgroundColor: active ? 'var(--aev-accent-soft)' : 'var(--aev-line)',
-                  color: active ? 'var(--aev-accent)' : 'var(--aev-muted)',
+                  backgroundColor: active ? 'var(--tint-blue-soft)' : 'var(--line-subtle)',
+                  color: active ? 'var(--tint-blue)' : 'var(--label-secondary)',
                 }}
               >
                 {opt.badge}

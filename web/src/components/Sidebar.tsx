@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
-  Clock,
-  LayoutDashboard,
+  AlertCircle,
+  CalendarClock,
+  ChevronRight,
+  LayoutGrid,
+  Moon,
   Plus,
   Search,
-  Server,
-  ShieldAlert,
+  Sun,
   X,
 } from 'lucide-react';
 import { AccountDto, HealthDto, SchedulerDto, SignHealthDto } from '../api';
-import { ActivityRing } from './ActivityRing';
 import { QqAvatar } from './QqAvatar';
 import { Button } from './ui/Button';
 
@@ -19,6 +19,9 @@ interface SidebarProps {
   loading?: boolean;
   viewMode: 'global' | 'account';
   selectedUin: string | null;
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
+  onOpenCommandPalette: () => void;
   onSelectGlobal: () => void;
   onSelect: (uin: string) => void;
   onAddAccount: () => void;
@@ -35,6 +38,9 @@ export function Sidebar({
   loading = false,
   viewMode,
   selectedUin,
+  theme,
+  onToggleTheme,
+  onOpenCommandPalette,
   onSelectGlobal,
   onSelect,
   onAddAccount,
@@ -45,345 +51,308 @@ export function Sidebar({
   scheduler,
   onSaveSchedule,
 }: SidebarProps) {
-  const signOk = Boolean(signHealth?.configured && signHealth?.healthy);
-  const [editingSchedule, setEditingSchedule] = useState(false);
-  const [startInput, setStartInput] = useState('09:00');
-  const [endInput, setEndInput] = useState('11:00');
-  const [savingSchedule, setSavingSchedule] = useState(false);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'all' | 'issues' | 'online'>('all');
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [start, setStart] = useState(scheduler?.windowStart ?? '09:00');
+  const [end, setEnd] = useState(scheduler?.windowEnd ?? '11:00');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!scheduler) return;
-    setStartInput(scheduler.windowStart);
-    setEndInput(scheduler.windowEnd);
+    setStart(scheduler.windowStart);
+    setEnd(scheduler.windowEnd);
   }, [scheduler?.windowStart, scheduler?.windowEnd]);
 
-  const issueCount = useMemo(
-    () => accounts.filter((a) => Boolean(a.verifyReason) || a.riskRestricted).length,
-    [accounts],
-  );
+  const visibleAccounts = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return accounts.filter(
+      (account) =>
+        !term ||
+        account.uin.includes(term) ||
+        account.nickname.toLowerCase().includes(term),
+    );
+  }, [accounts, search]);
 
-  const filteredAccounts = useMemo(() => {
-    const kw = search.trim().toLowerCase();
-    return accounts.filter((acc) => {
-      if (filter === 'issues' && !acc.verifyReason && !acc.riskRestricted) return false;
-      if (filter === 'online' && !acc.online) return false;
-      if (!kw) return true;
-      return acc.uin.toLowerCase().includes(kw) || (acc.nickname || '').toLowerCase().includes(kw);
-    });
-  }, [accounts, search, filter]);
+  const issues = accounts.filter((a) => a.verifyReason || a.riskRestricted).length;
+  const signOk = Boolean(signHealth?.configured && signHealth?.healthy);
 
-  const handleSaveSchedule = async () => {
-    setSavingSchedule(true);
-    try {
-      await onSaveSchedule(startInput, endInput);
-      setEditingSchedule(false);
-    } finally {
-      setSavingSchedule(false);
-    }
-  };
-
-  const formatNext = (ts?: number) => {
-    if (!ts) return '未排期';
-    const d = new Date(ts);
-    const now = new Date();
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    return d.toDateString() === now.toDateString()
-      ? `今天 ${hh}:${mm}`
-      : `${d.getMonth() + 1}月${d.getDate()}日 ${hh}:${mm}`;
-  };
-
-  const content = (
-    <aside
-      className="aev-vibrancy flex h-full w-[276px] flex-col border-r"
-      style={{
-        backgroundColor: 'var(--aev-sidebar)',
-        borderColor: 'var(--aev-line)',
-      }}
-    >
-      {/* Top App Title */}
-      <div className="flex items-center justify-between px-4 pt-5 pb-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-[var(--aev-accent)]" />
-            <span className="text-[17px] font-semibold tracking-tight text-[var(--aev-ink)]">AutoSinin</span>
+  const sidebarBody = (
+    <aside className="ui-vibrancy flex h-full w-full flex-col overflow-hidden border-r border-[var(--line-subtle)]">
+      {/* Brand & Quick Actions */}
+      <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-[var(--tint-blue)] text-[14px] font-bold text-white shadow-xs">
+            A
           </div>
-          <div className="mt-0.5 text-[11px] font-medium text-[var(--aev-faint)]">
-            {health?.day ?? '加载中'} · {loading && accounts.length === 0 ? '加载中' : `${accounts.length} 个账号`}
+          <div className="min-w-0">
+            <div className="truncate text-[14px] font-semibold tracking-tight text-[var(--label-primary)]">
+              AutoSinin
+            </div>
+            <div className="truncate text-[12px] text-[var(--label-secondary)]">
+              {health?.day ?? '任务控制台'}
+            </div>
           </div>
         </div>
-        {onCloseMobile && (
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            title={theme === 'light' ? '切换深色模式' : '切换浅色模式'}
+            aria-label={theme === 'light' ? '切换深色模式' : '切换浅色模式'}
+            className="grid h-8 w-8 place-items-center rounded-[8px] text-[var(--label-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--label-primary)]"
+          >
+            {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={onAddAccount}
+            title="添加账号"
+            aria-label="添加账号"
+            className="grid h-8 w-8 place-items-center rounded-[8px] bg-[var(--tint-blue-soft)] text-[var(--tint-blue)] transition-colors hover:bg-[var(--tint-blue)] hover:text-white"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
           <button
             type="button"
             onClick={onCloseMobile}
-            className="rounded-full bg-[var(--aev-sunken)] p-1.5 text-[var(--aev-muted)] lg:hidden"
-            aria-label="关闭侧边栏"
+            aria-label="关闭导航"
+            className="grid h-8 w-8 place-items-center rounded-[8px] text-[var(--label-secondary)] hover:bg-[var(--bg-hover)] md:hidden"
           >
             <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Quick Search / Cmd+K */}
+      <div className="px-3 pb-3">
+        {accounts.length > 4 ? (
+          <label className="flex h-8 items-center gap-2 rounded-[9px] bg-[var(--bg-sunken)] px-2.5 text-[var(--label-tertiary)]">
+            <Search className="h-3.5 w-3.5 shrink-0" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="筛选账号…"
+              className="w-full border-0 bg-transparent text-[12px] text-[var(--label-primary)] outline-none placeholder:text-[var(--label-tertiary)]"
+            />
+          </label>
+        ) : (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="flex h-8 w-full items-center gap-2 rounded-[9px] bg-[var(--bg-sunken)] px-2.5 text-[12px] text-[var(--label-tertiary)] transition-colors hover:text-[var(--label-secondary)]"
+          >
+            <Search className="h-3.5 w-3.5 shrink-0" />
+            <span className="flex-1 text-left">快速跳转</span>
+            <kbd className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[12px] font-medium text-[var(--label-secondary)]">
+              ⌘K
+            </kbd>
           </button>
         )}
       </div>
 
-      {/* Sign Server Status & Global Overview Entry */}
-      <div className="space-y-2 px-3 pb-3">
-        <div
-          className="flex items-center gap-2 rounded-xl border px-3 py-2 text-[12px]"
-          style={{
-            backgroundColor: 'var(--aev-sunken)',
-            borderColor: 'var(--aev-line)',
-          }}
-        >
-          <span
-            className="h-2 w-2 shrink-0 rounded-full"
-            style={{ backgroundColor: signOk ? 'var(--aev-success)' : 'var(--aev-danger)' }}
-          />
-          <Server className="h-3.5 w-3.5 shrink-0 text-[var(--aev-muted)]" />
-          <span className="truncate font-medium text-[var(--aev-ink)]">
-            {signHealth ? (signOk ? '签名服务正常' : '签名服务离线') : '检测签名服务...'}
-          </span>
-        </div>
-
+      {/* Primary Navigation */}
+      <nav className="aev-scroll flex-1 overflow-y-auto px-3 pb-3" aria-label="主导航">
         <button
           type="button"
           onClick={() => {
             onSelectGlobal();
             onCloseMobile?.();
           }}
-          className="flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-semibold transition-colors"
-          style={{
-            backgroundColor: viewMode === 'global' ? 'var(--aev-accent-soft)' : 'transparent',
-            color: viewMode === 'global' ? 'var(--aev-accent)' : 'var(--aev-ink)',
-          }}
+          className={`flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] font-medium transition-colors ${
+            viewMode === 'global'
+              ? 'bg-[var(--tint-blue-soft)] text-[var(--tint-blue)]'
+              : 'text-[var(--label-primary)] hover:bg-[var(--bg-hover)]'
+          }`}
         >
-          <span className="flex items-center gap-2">
-            <LayoutDashboard className="h-4 w-4" />
-            控制台总览
-          </span>
-          {issueCount > 0 && (
-            <span
-              className="tabular-nums rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
-              style={{
-                backgroundColor: 'var(--aev-warning-soft)',
-                color: 'var(--aev-warning)',
-              }}
-            >
-              {issueCount} 异常
+          <LayoutGrid className="h-4 w-4 shrink-0" />
+          <span className="flex-1 text-left">运行概览</span>
+          {issues > 0 && (
+            <span className="tabular-nums rounded-full bg-[var(--tint-orange-soft)] px-2 py-0.5 text-[12px] font-semibold text-[var(--tint-orange-text)]">
+              {issues}
             </span>
           )}
         </button>
-      </div>
 
-      {/* Search & Filter */}
-      <div className="space-y-2 border-t border-[var(--aev-line)] px-3 pt-3 pb-2">
-        <div className="flex items-center justify-between px-1">
-          <span className="text-[11px] font-semibold tracking-wider text-[var(--aev-faint)] uppercase">
-            托管账号
+        <div className="mt-5 mb-1.5 flex items-center justify-between px-2.5">
+          <span className="text-[12px] font-semibold text-[var(--label-tertiary)]">托管账号</span>
+          <span className="tabular-nums text-[12px] text-[var(--label-tertiary)]">
+            {accounts.length}
           </span>
-          <div className="flex items-center gap-1 text-[11px]">
-            {(
-              [
-                ['all', '全部'],
-                ['online', '在线'],
-                ['issues', '异常'],
-              ] as const
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setFilter(k)}
-                className="cursor-pointer rounded-md px-1.5 py-0.5 font-medium transition-colors"
-                style={{
-                  backgroundColor: filter === k ? 'var(--aev-accent-soft)' : 'transparent',
-                  color: filter === k ? 'var(--aev-accent)' : 'var(--aev-faint)',
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
         </div>
 
-        {accounts.length > 3 && (
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--aev-faint)]" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索 QQ 或昵称..."
-              className="aev-input !rounded-xl !py-1.5 !pr-3 !pl-8 !text-[12px]"
-            />
-          </div>
-        )}
-      </div>
-
-      {/* Account List */}
-      <div className="aev-scroll flex-1 space-y-1 overflow-y-auto px-2.5 pb-3">
-        {loading && accounts.length === 0 ? (
-          <div aria-hidden="true">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="flex items-center gap-3 rounded-xl px-2.5 py-2">
-                <div className="h-9 w-9 shrink-0 animate-pulse rounded-full bg-[var(--aev-sunken)]" />
-                <div className="flex-1 space-y-1.5">
-                  <div
-                    className="h-3 animate-pulse rounded bg-[var(--aev-sunken)]"
-                    style={{ width: `${58 + i * 9}%` }}
-                  />
-                  <div className="h-2.5 w-[44%] animate-pulse rounded bg-[var(--aev-sunken)]" />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : filteredAccounts.length === 0 ? (
-          <div className="mx-1.5 rounded-xl px-3 py-6 text-center text-[12.5px] text-[var(--aev-faint)]">
-            {accounts.length === 0 ? '暂无账号，点击下方添加' : '无匹配账号'}
-          </div>
-        ) : (
-          filteredAccounts.map((acc) => {
-            const active = viewMode === 'account' && acc.uin === selectedUin;
-            return (
-              <button
-                key={acc.uin}
-                type="button"
-                onClick={() => {
-                  onSelect(acc.uin);
-                  onCloseMobile?.();
-                }}
-                className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors"
-                style={{
-                  backgroundColor: active ? 'var(--aev-accent-soft)' : 'transparent',
-                  color: active ? 'var(--aev-ink)' : 'var(--aev-ink)',
-                }}
-              >
-                <div className="relative shrink-0">
-                  <QqAvatar uin={acc.uin} nickname={acc.nickname} size={36} />
-                  <span
-                    className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2"
-                    style={{
-                      backgroundColor: acc.online ? 'var(--aev-success)' : 'var(--aev-faint)',
-                      // @ts-expect-error Tailwind ring color var
-                      '--tw-ring-color': active ? 'var(--aev-accent-soft)' : 'var(--aev-surface)',
-                    }}
-                  />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className="truncate text-[13.5px] font-semibold"
-                      style={{ color: active ? 'var(--aev-accent)' : 'var(--aev-ink)' }}
-                    >
-                      {acc.nickname && acc.nickname !== acc.uin ? acc.nickname : acc.uin}
-                    </span>
-                    {acc.riskRestricted && (
-                      <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[var(--aev-danger)]" />
-                    )}
-                    {acc.verifyReason && (
-                      <span title={acc.verifyReason} className="shrink-0">
-                        <AlertTriangle className="h-3.5 w-3.5 text-[var(--aev-warning)]" />
+        <div className="space-y-0.5">
+          {loading && accounts.length === 0 ? (
+            <p className="px-2.5 py-4 text-[12px] text-[var(--label-tertiary)]">读取账号中…</p>
+          ) : visibleAccounts.length > 0 ? (
+            visibleAccounts.map((account) => {
+              const selected = viewMode === 'account' && selectedUin === account.uin;
+              const name =
+                account.nickname && account.nickname !== account.uin
+                  ? account.nickname
+                  : account.uin;
+              return (
+                <button
+                  key={account.uin}
+                  type="button"
+                  onClick={() => {
+                    onSelect(account.uin);
+                    onCloseMobile?.();
+                  }}
+                  aria-current={selected ? 'page' : undefined}
+                  className={`flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors ${
+                    selected
+                      ? 'bg-[var(--tint-blue-soft)] text-[var(--tint-blue)]'
+                      : 'text-[var(--label-primary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  <QqAvatar uin={account.uin} nickname={account.nickname} size={32} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-medium">{name}</span>
+                    <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[var(--label-secondary)]">
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{
+                          backgroundColor: account.verifyReason
+                            ? 'var(--tint-orange)'
+                            : account.online
+                              ? 'var(--tint-green)'
+                              : 'var(--label-tertiary)',
+                        }}
+                      />
+                      <span className="truncate">
+                        {account.verifyReason ? '需重新登录' : account.online ? '在线' : '离线'}
                       </span>
-                    )}
-                  </div>
-                  <div className="tabular-nums truncate text-[11px] text-[var(--aev-muted)]">
-                    {acc.uin} · {acc.verifyReason ? '需人工验证' : acc.online ? '在线' : '离线'}
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <span className="tabular-nums text-[11px] font-semibold text-[var(--aev-muted)]">
-                    {acc.doneCount}/{acc.totalCount}
+                      <span className="tabular-nums">
+                        · {account.doneCount}/{account.totalCount}
+                      </span>
+                    </span>
                   </span>
-                  <ActivityRing
-                    done={acc.doneCount}
-                    total={acc.totalCount}
-                    size={20}
-                    strokeWidth={2.5}
-                    color={active ? 'var(--aev-accent)' : 'var(--aev-success)'}
-                  />
-                </div>
-              </button>
-            );
-          })
-        )}
-      </div>
-
-      {/* Daily Schedule */}
-      <div className="border-t border-[var(--aev-line)] px-3 py-3">
-        <div className="flex items-center justify-between">
-          <span className="flex items-center gap-1 text-[11px] font-semibold text-[var(--aev-muted)]">
-            <Clock className="h-3 w-3" />
-            每日调度
-          </span>
-          <button
-            type="button"
-            onClick={() => setEditingSchedule((v) => !v)}
-            className="cursor-pointer text-[11px] font-semibold text-[var(--aev-accent)]"
-          >
-            {editingSchedule ? '取消' : '设置'}
-          </button>
+                  {account.riskRestricted && (
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[var(--tint-orange)]" />
+                  )}
+                </button>
+              );
+            })
+          ) : (
+            <p className="px-2.5 py-6 text-center text-[12px] text-[var(--label-tertiary)]">
+              {accounts.length ? '无匹配账号' : '点击右上角 + 添加账号'}
+            </p>
+          )}
         </div>
-        {editingSchedule ? (
-          <div className="mt-2 space-y-2">
-            <div className="flex items-center gap-1.5">
+      </nav>
+
+      {/* Compact Footer */}
+      <div className="border-t border-[var(--line-subtle)] p-3 space-y-2">
+        <button
+          type="button"
+          onClick={() => setScheduleOpen((v) => !v)}
+          aria-expanded={scheduleOpen}
+          className="flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left transition-colors hover:bg-[var(--bg-hover)]"
+        >
+          <CalendarClock className="h-4 w-4 shrink-0 text-[var(--tint-blue)]" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[12px] font-medium text-[var(--label-primary)]">
+              运行窗口
+            </span>
+            <span className="tabular-nums block text-[12px] text-[var(--label-secondary)]">
+              {scheduler ? `${scheduler.windowStart} – ${scheduler.windowEnd}` : '读取中…'}
+            </span>
+          </span>
+          <ChevronRight
+            className={`h-3.5 w-3.5 text-[var(--label-tertiary)] transition-transform ${
+              scheduleOpen ? 'rotate-90' : ''
+            }`}
+          />
+        </button>
+
+        {scheduleOpen && (
+          <form
+            className="grid grid-cols-2 gap-2 rounded-[12px] border border-[var(--line-subtle)] bg-[var(--bg-surface)] p-2.5"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setSaving(true);
+              try {
+                await onSaveSchedule(start, end);
+                setScheduleOpen(false);
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            <label className="text-[12px] text-[var(--label-secondary)]">
+              开始
               <input
                 type="time"
-                value={startInput}
-                onChange={(e) => setStartInput(e.target.value)}
-                className="aev-input !rounded-lg !px-2 !py-1 !text-[12px]"
+                value={start}
+                onChange={(e) => setStart(e.target.value)}
+                className="aev-input mt-1 !px-2 !py-1 !text-[12px]"
               />
-              <span className="text-[11px] text-[var(--aev-faint)]">–</span>
+            </label>
+            <label className="text-[12px] text-[var(--label-secondary)]">
+              结束
               <input
                 type="time"
-                value={endInput}
-                onChange={(e) => setEndInput(e.target.value)}
-                className="aev-input !rounded-lg !px-2 !py-1 !text-[12px]"
+                value={end}
+                onChange={(e) => setEnd(e.target.value)}
+                className="aev-input mt-1 !px-2 !py-1 !text-[12px]"
               />
-            </div>
+            </label>
             <Button
+              type="submit"
               variant="primary"
               size="sm"
-              loading={savingSchedule}
-              onClick={handleSaveSchedule}
-              className="w-full"
+              loading={saving}
+              className="col-span-2 w-full"
             >
-              {savingSchedule ? '保存中…' : '保存窗口'}
+              保存窗口
             </Button>
-            <div className="text-[10px] text-[var(--aev-faint)]">区间内随机选取一个时刻执行</div>
-          </div>
-        ) : (
-          <div className="mt-1.5 flex items-baseline justify-between">
-            <span className="tabular-nums text-[13px] font-semibold text-[var(--aev-ink)]">
-              {scheduler?.windowStart ?? '--:--'} – {scheduler?.windowEnd ?? '--:--'}
-            </span>
-            <span className="text-[11px] text-[var(--aev-faint)]">{formatNext(scheduler?.nextRunAt)}</span>
-          </div>
+          </form>
         )}
-      </div>
 
-      {/* Bottom Action */}
-      <div className="border-t border-[var(--aev-line)] p-3">
-        <Button
-          variant="primary"
-          size="md"
-          icon={<Plus className="h-4 w-4" />}
-          onClick={onAddAccount}
-          className="w-full !rounded-xl"
-        >
-          添加 / 登录账号
-        </Button>
+        <div className="flex items-center justify-between gap-2 px-2 pt-0.5 text-[12px] text-[var(--label-secondary)]">
+          <span className="flex items-center gap-1.5 truncate">
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{
+                backgroundColor: health?.ok ? 'var(--tint-green)' : 'var(--tint-red)',
+              }}
+            />
+            {health?.ok ? '服务正常' : '连接异常'}
+          </span>
+          <span
+            className="flex items-center gap-1.5 shrink-0"
+            title={signOk ? '签名服务正常' : '签名服务未就绪'}
+          >
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{
+                backgroundColor: signOk ? 'var(--tint-green)' : 'var(--tint-orange)',
+              }}
+            />
+            签名{signOk ? '就绪' : '待检'}
+          </span>
+        </div>
       </div>
     </aside>
   );
 
   return (
     <>
-      <div className="hidden h-full lg:block">{content}</div>
       {mobileOpen && (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
-          <div className="fixed inset-0 bg-black/35 backdrop-blur-xs" onClick={onCloseMobile} />
-          <div className="relative z-10 h-full">{content}</div>
-        </div>
+        <button
+          type="button"
+          className="fixed inset-0 z-40 animate-backdrop-in bg-black/30 md:hidden"
+          onClick={onCloseMobile}
+          aria-label="关闭导航"
+        />
       )}
+      <div
+        className={`fixed inset-y-0 left-0 z-50 w-[252px] shrink-0 transition-transform duration-200 ease-out md:static md:z-20 md:translate-x-0 ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        {sidebarBody}
+      </div>
     </>
   );
 }

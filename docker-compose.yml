@@ -1,7 +1,6 @@
 services:
   qsign:
-    # 可选：qsign 容器在 Linux/Unidbg 原生库上仍需验证；默认不启动，使用宿主机 8081
-    profiles: ["qsign"]
+    # Docker 容器内网模式：仅在 Compose 内网提供签名服务，不映射到宿主机或公网
     build:
       context: .
       dockerfile: qsign-server/Dockerfile
@@ -13,7 +12,6 @@ services:
       QSIGN_PORT: "8081"
       QSIGN_FEKIT_PATH: "/app/data/qsign/libfekit.so"
       QSIGN_QSEC_PATH: "/app/data/qsign/libQSec.so"
-    # 只在 Compose 内网提供，不映射到宿主机/公网
     expose:
       - "8081"
     volumes:
@@ -38,7 +36,7 @@ services:
     depends_on:
       qsign:
         condition: service_healthy
-        required: false
+        required: true
     ports:
       - "8080:8080"
     environment:
@@ -47,9 +45,9 @@ services:
       AUTOSININ_HOST: "0.0.0.0"
       AUTOSININ_DB_PATH: "/app/data/autosinin.db"
       AUTOSININ_SESSION_DIR: "/app/data/sessions"
-      # 自建 Android 签名服务 (Unidbg libfekit.so)
+      # 通过 Docker Compose 内网访问 qsign 容器
       AUTOSININ_PROTOCOL_MODE: "${AUTOSININ_PROTOCOL_MODE:-android}"
-      AUTOSININ_SIGN_URL: "${AUTOSININ_SIGN_URL:-http://host.docker.internal:8081}"
+      AUTOSININ_SIGN_URL: "${AUTOSININ_SIGN_URL:-http://qsign:8081}"
       AUTOSININ_SIGN_TOKEN: "${AUTOSININ_SIGN_TOKEN:-}"
       AUTOSININ_SCHEDULE_START: "00:00"
       AUTOSININ_SCHEDULE_END: "06:00"

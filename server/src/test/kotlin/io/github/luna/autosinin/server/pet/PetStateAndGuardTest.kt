@@ -145,16 +145,36 @@ class PetStateAndGuardTest {
     }
 
     @Test
-    fun windowEndForcesWrapUpRecall() {
+    fun windowEndDoesNotRecallOwnTaskButWrapsUpHiredWork() {
         val cfg = PetPolicyConfig(windowWrapUpMinutes = 10)
-        val pending = PetPendingStory("6400_x", "work", external = false)
         val now = 1_000_000L
-        val reason = PetGuards.recallReason(
-            cfg, pending, mine = true, hiredConfirmed = false, workingState = true,
+        val ownPending = PetPendingStory("6400_x", "work", external = false)
+        val ownReason = PetGuards.recallReason(
+            cfg, ownPending, mine = true, hiredConfirmed = false, workingState = true,
             progress = 0.1, remainingSec = 500, weatherWarned = false,
             nowMs = now, windowEndAtMs = now + 5 * 60_000L,
         )
-        assertTrue(reason?.contains("窗口") == true)
+        assertEquals(null, ownReason)
+
+        val hiredPending = PetPendingStory("6400_y", "work", external = true)
+        val hiredReason = PetGuards.recallReason(
+            cfg, hiredPending, mine = false, hiredConfirmed = true, workingState = true,
+            progress = 0.1, remainingSec = 500, weatherWarned = false,
+            nowMs = now, windowEndAtMs = now + 5 * 60_000L,
+        )
+        assertTrue(hiredReason?.contains("窗口") == true)
+    }
+
+    @Test
+    fun immediateRecallModeRecallsAtLowProgress() {
+        val cfg = PetPolicyConfig(recallEnabled = true, recallMode = "immediate")
+        val pending = PetPendingStory("6400_z", "work", external = true)
+        val reason = PetGuards.recallReason(
+            cfg, pending, mine = false, hiredConfirmed = true, workingState = true,
+            progress = 0.05, remainingSec = 1000, weatherWarned = false,
+            nowMs = 0, windowEndAtMs = 0,
+        )
+        assertTrue(reason?.contains("立刻召回") == true)
     }
 
     @Test

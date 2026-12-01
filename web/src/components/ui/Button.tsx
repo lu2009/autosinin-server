@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
-export type ButtonSize = 'sm' | 'md';
+export type ButtonSize = 'sm' | 'md' | 'icon';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
@@ -13,18 +13,19 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-[var(--aev-accent)] text-[var(--aev-on-accent)] hover:bg-[var(--aev-accent-hover)] border border-transparent',
+    'bg-[var(--tint-blue)] text-[var(--on-tint)] hover:bg-[var(--tint-blue-hover)] border border-transparent shadow-xs',
   secondary:
-    'bg-[var(--aev-surface)] text-[var(--aev-ink)] border border-[var(--aev-line)] hover:border-[var(--aev-line-strong)] hover:bg-[var(--aev-sunken)]',
+    'bg-[var(--bg-surface)] text-[var(--label-primary)] border border-[var(--line-subtle)] hover:bg-[var(--bg-hover)] hover:border-[var(--line-strong)]',
   ghost:
-    'bg-transparent text-[var(--aev-muted)] border border-transparent hover:text-[var(--aev-ink)] hover:bg-[var(--aev-sunken)]',
+    'bg-transparent text-[var(--label-secondary)] border border-transparent hover:text-[var(--label-primary)] hover:bg-[var(--bg-hover)]',
   danger:
-    'bg-[var(--aev-danger-soft)] text-[var(--aev-danger)] border border-transparent hover:opacity-85',
+    'bg-[var(--tint-red-soft)] text-[var(--tint-red-text)] border border-transparent hover:opacity-85',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'min-h-[30px] px-3 py-1 text-[12px] gap-1.5',
-  md: 'min-h-[36px] px-4 py-1.5 text-[13px] gap-1.5',
+  sm: 'h-[32px] px-3 text-[12px] gap-1.5 rounded-[9px]',
+  md: 'h-[36px] px-4 text-[13px] gap-1.5 rounded-[10px]',
+  icon: 'h-[34px] w-[34px] p-0 rounded-[9px]',
 };
 
 export function Button({
@@ -42,7 +43,7 @@ export function Button({
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full font-semibold transition-all active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center font-medium transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
       {...rest}
     >
       {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : icon}

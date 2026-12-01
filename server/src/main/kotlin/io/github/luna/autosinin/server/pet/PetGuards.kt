@@ -107,19 +107,22 @@ object PetGuards {
     ): String? {
         if (remainingSec <= 0) return null
         if (cfg.weatherGuard && weatherWarned && mine) return "叙事出现天气异常（整趟零金币），提前召回"
+        // 自家正常进行中的任务不因出窗而强行召回，让其自然跑完并在下次上线后结算
+        if (!cfg.recallEnabled || mine) return null
+        if (!workingState) return null
+        if (!hiredConfirmed && !cfg.recallExternalOn) return null
+        val label = if (hiredConfirmed) "确认被雇" else "外部打工"
         val wrapAt = if (cfg.windowWrapUpMinutes > 0 && windowEndAtMs > 0) {
             windowEndAtMs - cfg.windowWrapUpMinutes * 60_000L
         } else {
             Long.MAX_VALUE
         }
-        if (nowMs >= wrapAt) return "临近在线窗口结束，提前收尾"
-        if (!cfg.recallEnabled || mine) return null
-        if (!workingState) return null
-        if (!hiredConfirmed && !cfg.recallExternalOn) return null
-        val threshold = if (cfg.recallMode == "immediate") 0.0 else cfg.recallAtProgress
-        if (threshold <= 0.0) return null
-        if (progress >= threshold) {
-            val label = if (hiredConfirmed) "确认被雇" else "外部打工"
+        if (nowMs >= wrapAt) return "$label：临近在线窗口结束，提前召回"
+        if (cfg.recallMode == "immediate") {
+            return "$label：已设为立刻召回"
+        }
+        if (cfg.recallAtProgress <= 0.0) return null
+        if (progress >= cfg.recallAtProgress) {
             return "$label：进度 ${(progress * 100).toInt()}% 已进入高分成区间，召回"
         }
         return null

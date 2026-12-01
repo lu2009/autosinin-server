@@ -84,7 +84,7 @@ export function DiagnosticsSheet({
                   />
                   <div className="min-w-0 flex-1">
                     <div className="text-[13px]">{a.text}</div>
-                    <div className="text-[11px]" style={{ color: C.faint }}>
+                    <div className="text-[12px]" style={{ color: C.faint }}>
                       {clock(a.atMs)}
                     </div>
                   </div>
@@ -102,6 +102,24 @@ export function DiagnosticsSheet({
             </div>
           </section>
         )}
+
+        <section className="pt-4">
+          <div className="aev-section-label px-1 pb-2">运行快照</div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-[12px] border border-[var(--line-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
+              <div className="text-[12px] text-[var(--label-secondary)]">冒险池深 / 活池均价</div>
+              <div className="tabular-nums mt-0.5 text-[14px] font-semibold text-[var(--label-primary)]">
+                {pet.advCapObserved > 0 ? Math.round(pet.advCapObserved) : '先验'} / {pet.advEvLive > 0 ? pet.advEvLive.toFixed(1) : '—'}
+              </div>
+            </div>
+            <div className="rounded-[12px] border border-[var(--line-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
+              <div className="text-[12px] text-[var(--label-secondary)]">好友池 / 运行窗口</div>
+              <div className="tabular-nums mt-0.5 text-[14px] font-semibold text-[var(--label-primary)]">
+                {pet.friendRosterCount} 人 · {pet.windowStage || '常驻'}
+              </div>
+            </div>
+          </div>
+        </section>
 
         {pet.report ? (
           <div className="pt-4">
@@ -281,7 +299,7 @@ export function DiagnosticsSheet({
                   />
                 ))}
               </svg>
-              <div className="mt-1 flex flex-wrap gap-1.5 text-[10px]" style={{ color: C.muted }}>
+              <div className="mt-1 flex flex-wrap gap-1.5 text-[12px]" style={{ color: C.muted }}>
                 {series.map((s) => (
                   <span key={s.key} className="inline-flex items-center gap-1">
                     <span className="h-1.5 w-3 rounded-full" style={{ background: s.color }} />
@@ -289,7 +307,7 @@ export function DiagnosticsSheet({
                   </span>
                 ))}
               </div>
-              <div className="mt-1 text-[11px]" style={{ color: C.faint }}>
+              <div className="mt-1 text-[12px]" style={{ color: C.faint }}>
                 最近 {history.length} 个学习点 · 按 key 分线
               </div>
             </div>
@@ -311,7 +329,7 @@ export function DiagnosticsSheet({
                   <span className="min-w-0 flex-1 truncate text-[12px]" style={{ color: C.muted }}>
                     {e.name || e.note || '—'}
                   </span>
-                  <span className="aev-tnum text-[11px]" style={{ color: C.faint }}>
+                  <span className="aev-tnum text-[12px]" style={{ color: C.faint }}>
                     {e.seconds > 0 ? durationSeconds(e.seconds) : ''}
                   </span>
                 </div>
@@ -343,7 +361,7 @@ export function DiagnosticsSheet({
                   >
                     {r.ok ? 'OK' : r.pending ? 'PENDING' : 'FAILED'}
                   </span>
-                  <span className="aev-tnum ml-auto text-[11px]" style={{ color: C.faint }}>
+                  <span className="aev-tnum ml-auto text-[12px]" style={{ color: C.faint }}>
                     {clock(r.createdAt)}
                   </span>
                 </div>

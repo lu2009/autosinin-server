@@ -35,6 +35,7 @@ data class JobInfo(
     val incomeLearned: Boolean = false,
     /** 本次目录读数语境下的雇佣加成上限（f12 括号末尾；带好友读目录时就是那位好友的上限，自己读是服务器展示上限）。-1 = 目录没给。 */
     val hireBonusCap: Int = -1,
+    val careerName: String = "",
 ) {
     /** 本次读数下的“工分/小时”（横比档位的唯一可比量）。 */
     val pointsPerHour: Double get() = if (durationMin <= 0) 0.0 else points * 60.0 / durationMin

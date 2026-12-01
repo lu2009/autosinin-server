@@ -11,6 +11,7 @@ data class PetCatalog(
     val courses: List<CourseInfo> = emptyList(),
     val jobs: List<JobInfo> = emptyList(),
     val adventures: List<AdventureInfo> = emptyList(),
+    val careers: List<PetCareerRef> = emptyList(),
 ) {
     val isEmpty: Boolean get() = courses.isEmpty() && jobs.isEmpty() && adventures.isEmpty()
 }
@@ -35,10 +36,10 @@ data class PetDecision(
 )
 
 /**
- * 开任务决策（迁移/精简自 `OptimalPlanner` + `AutoRunner.decide/startMain` 的决策部分，纯函数）。
+ * 开任务决策（迁移自 `OptimalPlanner` + `DayPlanner` 决策部分，纯函数）。
  *
  * 有目录时优先交给 [PetOptimalPlanner]（数学最优：金币/工分/属性目标 + 疲劳三档折算 + 金币池）；
- * 求解失败/无目录时回退到按目标排序的贪心。两者都不认识“照顾”——照顾由 CycleRunner 在更早阶段处理。
+ * 求解失败/关闭求解器时回退到按目标与跨 8 小时疲劳线折算的贪心。
  */
 object PetPlanner {
 
@@ -52,7 +53,9 @@ object PetPlanner {
         zone: ZoneId = ZoneId.of("Asia/Shanghai"),
     ): PetDecision {
         val remainingWindowMin = if (windowEndAtMs > nowMs) ((windowEndAtMs - nowMs) / 60_000L).toInt() else Int.MAX_VALUE
-        val jobs = catalog.jobs.filter { it.canDo && affordable(it.staminaCost, it.cleanCost, values) && withinWindow(it.durationMin, remainingWindowMin) }
+        val jobs = catalog.jobs.filter {
+            it.canDo && affordable(it.staminaCost, it.cleanCost, values) && withinWindow(it.durationMin, remainingWindowMin)
+        }
         val courses = catalog.courses.filter {
             it.canDo && (it.fee <= 0 || it.fee <= values.gold) &&
                 affordable(it.staminaCost, it.cleanCost, values) && withinWindow(it.durationMin, remainingWindowMin)
@@ -60,7 +63,8 @@ object PetPlanner {
         val pinnedAdventures = if (cfg.preferAdventureName.isBlank()) {
             catalog.adventures
         } else {
-            catalog.adventures.filter { it.name == cfg.preferAdventureName }
+            val exact = catalog.adventures.filter { it.name == cfg.preferAdventureName }
+            exact.ifEmpty { catalog.adventures.filter { it.name.contains(cfg.preferAdventureName, ignoreCase = true) } }
         }
         val adventures = pinnedAdventures.filter {
             it.canDo && affordable(it.staminaCost, it.cleanCost, values) && withinWindow(it.durationMin, remainingWindowMin)
@@ -73,7 +77,9 @@ object PetPlanner {
             val solved = solve(cfg, state, values, courses, jobs, adventures, nowMs, zone)
             if (solved != null) return solved
         }
-        return greedy(cfg, courses, jobs, adventures, state.advTripMinutesByName())
+        // 贪心回退严格遵守 reserveGold 预留金币门槛（对齐 DayPlanner.kt）
+        val greedyCourses = courses.filter { it.fee <= 0 || (values.gold - it.fee) >= cfg.reserveGold }
+        return greedy(cfg, state, greedyCourses, jobs, adventures, state.advTripMinutesByName())
     }
 
     private fun solve(
@@ -115,11 +121,15 @@ object PetPlanner {
                 )
             },
             jobs = jobs.map {
+                val learnedPts = (
+                    state.rewardSamples["w2c${it.careerType}t${it.durationMin}"]?.takeIf { s -> s.count >= 2 && s.points > 0 }
+                        ?: state.rewardSamples["w2${it.subEventType}"]?.takeIf { s -> s.count >= 2 && s.points > 0 }
+                    )?.let { s -> s.points.toDouble() / s.count }
                 PetOptimalPlanner.JobIn(
                     name = it.name,
                     sub = it.subEventType,
                     income = it.income.toDouble(),
-                    points = PetOptimalPlanner.jobPoints(it.points, null),
+                    points = PetOptimalPlanner.jobPoints(it.points, learnedPts),
                     staminaCost = it.staminaCost,
                     cleanCost = it.cleanCost,
                     durationMin = it.durationMin,
@@ -127,12 +137,13 @@ object PetPlanner {
                 )
             },
             adventures = adventures.map {
+                val nominalMin = if (it.durationSec > 0) it.durationSec / 60.0 else it.durationMin.coerceAtLeast(1).toDouble()
                 PetOptimalPlanner.AdventureIn(
                     name = it.name,
                     sub = it.subEventType,
                     // 目录通常不给冒险金币：未知就是 0，不发明收益；需要时用配置的提示值。
                     evGold = if (it.incomeKnown) it.income.toDouble() else cfg.adventureEvGoldHint.toDouble(),
-                    cycleMin = state.advTripMinutes(it.name) ?: it.durationMin.coerceAtLeast(1).toDouble(),
+                    cycleMin = state.advTripMinutes(it.name)?.takeIf { m -> m > 0 } ?: nominalMin,
                     staminaCost = it.staminaCost,
                     cleanCost = it.cleanCost,
                 )
@@ -155,13 +166,25 @@ object PetPlanner {
         )
         val plan = runCatching { PetOptimalPlanner.solve(input, timeBudgetMs = 250) }.getOrNull() ?: return null
         val act = plan.first ?: return null
+
+        // 优先按 subEventType 回查条目（同名不同职业/时长避免错配），缺失时回退按名字匹配
+        val matchedCourse = if (act.kind == PetOptimalPlanner.ActKind.STUDY) {
+            courses.firstOrNull { act.sub != 0L && it.subEventType == act.sub }
+                ?: courses.firstOrNull { it.name == act.name }
+        } else null
+        val matchedJob = if (act.kind == PetOptimalPlanner.ActKind.WORK) {
+            jobs.firstOrNull { act.sub != 0L && it.subEventType == act.sub }
+                ?: jobs.firstOrNull { it.name == act.name }
+        } else null
+        val matchedAdv = if (act.kind == PetOptimalPlanner.ActKind.ADVENTURE) {
+            adventures.firstOrNull { act.sub != 0L && it.subEventType == act.sub }
+                ?: adventures.firstOrNull { it.name == act.name }
+        } else null
+
         val option: SceneOption = when (act.kind) {
-            PetOptimalPlanner.ActKind.STUDY ->
-                courses.firstOrNull { it.name == act.name }?.let { optionOf(it) }
-            PetOptimalPlanner.ActKind.WORK ->
-                jobs.firstOrNull { it.name == act.name }?.let { optionOf(it) }
-            PetOptimalPlanner.ActKind.ADVENTURE ->
-                adventures.firstOrNull { it.name == act.name }?.let { optionOf(it) }
+            PetOptimalPlanner.ActKind.STUDY -> matchedCourse?.let { optionOf(it) }
+            PetOptimalPlanner.ActKind.WORK -> matchedJob?.let { optionOf(it) }
+            PetOptimalPlanner.ActKind.ADVENTURE -> matchedAdv?.let { optionOf(it) }
             else -> null
         } ?: return null
         val kind = when (act.kind) {
@@ -170,86 +193,70 @@ object PetPlanner {
             PetOptimalPlanner.ActKind.ADVENTURE -> PetActionKind.START_ADVENTURE
             else -> return null
         }
-        val costGold = if (act.kind == PetOptimalPlanner.ActKind.STUDY) {
-            courses.firstOrNull { it.name == act.name }?.fee ?: 0
-        } else {
-            0
-        }
-        return PetDecision(kind, "求解器选择「${act.name}」：${plan.summary.take(160)}", option, costGold = costGold)
+        return PetDecision(
+            kind = kind,
+            reason = "求解器选择「${act.name}」：${plan.summary.take(160)}",
+            option = option,
+            careerType = matchedJob?.careerType ?: 0L,
+            costGold = matchedCourse?.fee ?: 0,
+        )
     }
 
     private fun greedy(
         cfg: PetPolicyConfig,
+        state: PetAccountState,
         courses: List<CourseInfo>,
         jobs: List<JobInfo>,
         adventures: List<AdventureInfo>,
         tripMinutes: Map<String, Double>,
     ): PetDecision {
-        fun jobDecision(j: JobInfo) = PetDecision(
-            PetActionKind.START_WORK,
-            "贪心：金币/小时最高「${j.name}」(${j.durationMin}分钟)",
-            optionOf(j),
-            j.careerType,
-        )
-        fun courseDecision(c: CourseInfo) = PetDecision(
-            PetActionKind.START_STUDY,
-            "贪心：属性收益最高「${c.name}」(${c.durationMin}分钟)",
-            optionOf(c),
-            costGold = c.fee,
-        )
-        fun advDecision(a: AdventureInfo) = PetDecision(
-            PetActionKind.START_ADVENTURE,
-            "贪心：冒险「${a.name}」(${a.durationMin}分钟)",
-            optionOf(a),
-        )
+        val fatigueMin = state.fatigueMinutes
 
-        // 完整 DayPlanner rate：学习/打工折算成目标属性等效/小时，再扣体力/清洁；
-        // 冒险优先用按名字学到的真实耗时，没样本才回退名义时长。
+        // 完整 DayPlanner rate + 跨 8 小时疲劳线折算（crossFactor）
+        fun jobScore(j: JobInfo) = PetDayRate.jobRate(j, PetDayRate.crossFactor(j.durationMin, fatigueMin))
+        fun courseScore(c: CourseInfo) = PetDayRate.courseRate(c, PetDayRate.crossFactor(c.durationMin, fatigueMin))
+        fun advScore(a: AdventureInfo) = PetDayRate.adventureRate(a, tripMinutes[a.name])
+
         val bestJob = jobs.filter { it.durationMin > 0 && (it.incomeKnown || it.points > 0) }
-            .maxByOrNull { PetDayRate.jobRate(it) }
+            .maxByOrNull { jobScore(it) }
         val bestCourse = courses.filter { it.durationMin > 0 }
             .filter { cfg.studyAttr.isBlank() || attrCn(it.attr) == cfg.studyAttr || it.attr == Attr.RANDOM }
-            .maxByOrNull { PetDayRate.courseRate(it) }
-            ?: courses.filter { it.durationMin > 0 }.maxByOrNull { PetDayRate.courseRate(it) }
-        val bestAdv = adventures.filter { it.durationMin > 0 }
-            .maxByOrNull { PetDayRate.adventureRate(it, tripMinutes[it.name]) }
+            .maxByOrNull { courseScore(it) }
+            ?: courses.filter { it.durationMin > 0 }.maxByOrNull { courseScore(it) }
+        val bestAdv = adventures.filter { it.durationMin > 0 || it.durationSec > 0 }
+            .maxByOrNull { advScore(it) }
 
         fun rateText(rate: Double) = String.format(java.util.Locale.US, "%.1f/h", rate)
         fun jobDecisionRate(j: JobInfo) = PetDecision(
             PetActionKind.START_WORK,
-            "贪心：rate ${rateText(PetDayRate.jobRate(j))}「${j.name}」(${j.durationMin}分钟)",
+            "贪心：rate ${rateText(jobScore(j))}「${j.name}」(${j.durationMin}分钟)",
             optionOf(j),
             j.careerType,
         )
         fun courseDecisionRate(c: CourseInfo) = PetDecision(
             PetActionKind.START_STUDY,
-            "贪心：rate ${rateText(PetDayRate.courseRate(c))}「${c.name}」(${c.durationMin}分钟)",
+            "贪心：rate ${rateText(courseScore(c))}「${c.name}」(${c.durationMin}分钟)",
             optionOf(c),
             costGold = c.fee,
         )
         fun advDecisionRate(a: AdventureInfo) = PetDecision(
             PetActionKind.START_ADVENTURE,
-            "贪心：rate ${rateText(PetDayRate.adventureRate(a, tripMinutes[a.name]))}「${a.name}」(${a.durationMin}分钟)",
+            "贪心：rate ${rateText(advScore(a))}「${a.name}」(${if (a.durationSec in 1..299) "${a.durationSec}秒" else "${a.durationMin}分钟"})",
             optionOf(a),
         )
 
+        // 对齐 DayPlanner：学习/打工优先于冒险，避免短冒险无收益基线抢占学工时段
         return when (cfg.goal) {
-            PetGoal.GOLD -> when {
+            PetGoal.GOLD, PetGoal.POINTS -> when {
                 bestJob != null -> jobDecisionRate(bestJob)
                 bestCourse != null -> courseDecisionRate(bestCourse)
                 bestAdv != null -> advDecisionRate(bestAdv)
-                else -> PetDecision(PetActionKind.IDLE, "没有可执行的任务")
-            }
-            PetGoal.POINTS -> when {
-                bestJob != null -> jobDecisionRate(bestJob)
-                bestAdv != null -> advDecisionRate(bestAdv)
-                bestCourse != null -> courseDecisionRate(bestCourse)
                 else -> PetDecision(PetActionKind.IDLE, "没有可执行的任务")
             }
             PetGoal.ATTR -> when {
                 bestCourse != null -> courseDecisionRate(bestCourse)
-                bestAdv != null -> advDecisionRate(bestAdv)
                 bestJob != null -> jobDecisionRate(bestJob)
+                bestAdv != null -> advDecisionRate(bestAdv)
                 else -> PetDecision(PetActionKind.IDLE, "没有可执行的任务")
             }
         }
@@ -302,7 +309,7 @@ object PetPlanner {
         name = a.name,
         subEventType = a.subEventType,
         canDo = a.canDo,
-        duration = "${a.durationMin}分钟",
+        duration = if (a.durationSec in 1..299) "${a.durationSec}秒" else "${a.durationMin}分钟",
         reward = "",
     )
 

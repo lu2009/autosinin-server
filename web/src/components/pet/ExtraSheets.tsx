@@ -1,74 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, PetOverviewDto } from '../../api';
-import { C, clock, parseCsvLine } from './petUtils';
+import { C, parseCsvLine } from './petUtils';
 import { PetSheet } from './PetPrimitives';
-
-export function AboutSheet({
-  pet,
-  onClose,
-  notifyGranted,
-  onEnableNotify,
-  onPause,
-}: {
-  pet: PetOverviewDto;
-  onClose: () => void;
-  notifyGranted: boolean;
-  onEnableNotify: () => void;
-  onPause: (minutes: number) => void;
-}) {
-  return (
-    <PetSheet title="关于" subtitle="AutoSinIn · QQ 宠物" onClose={onClose}>
-      <div className="aev-scroll flex-1 overflow-y-auto px-5 pb-10">
-        <div className="mt-4 rounded-[22px] px-4 py-4 text-[13px] leading-6" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
-          <div className="font-semibold">从 Autoqqpet 迁移的协议托管版</div>
-          <div className="mt-1" style={{ color: C.muted }}>
-            账号 {pet.uin} · {pet.petName || '未读到宠物'} · petId {pet.petId ? `${pet.petId.slice(0, 12)}…` : '—'}
-          </div>
-          <div className="mt-3" style={{ color: C.muted }}>
-            已迁移：登录/面板/签到/信箱/道具/福袋/照顾/学工/冒险/PK/雇佣/好友/火花/日记/召回/排班/日报。 广告与宿主 UI 不迁移。
-          </div>
-        </div>
-        <div className="mt-3 rounded-[22px] px-4 py-4 text-[12px] leading-6" style={{ background: C.surface, border: `1px solid ${C.line}`, color: C.muted }}>
-          <div>
-            调度：{pet.scheduler.running ? '运行中' : '已停'} · 账号在线：{pet.online ? '是' : '否'}
-          </div>
-          <div>
-            窗口：{pet.dailyWindow || pet.windowStage || '无'} · 下次唤醒：{pet.nextWakeAtMs > 0 ? clock(pet.nextWakeAtMs) : '—'}
-          </div>
-          <div>文档：docs/PET_MIGRATION.md</div>
-        </div>
-        <div className="mt-3 rounded-[22px] px-4 py-4 text-[12px] leading-6" style={{ background: C.surface, border: `1px solid ${C.line}`, color: C.muted }}>
-          <div className="text-[13px] font-semibold" style={{ color: C.ink }}>
-            系统通知
-          </div>
-          <div className="mt-1">开启后，新的召回/被雇/疲劳/火花提醒会弹浏览器系统通知；页面需保持打开。</div>
-          <button type="button" className="aev-btn aev-btn-secondary mt-3" onClick={onEnableNotify} disabled={notifyGranted}>
-            {notifyGranted ? '通知已开启' : '开启浏览器通知'}
-          </button>
-        </div>
-        <div className="mt-3 rounded-[22px] px-4 py-4 text-[12px] leading-6" style={{ background: C.surface, border: `1px solid ${C.line}`, color: C.muted }}>
-          <div className="text-[13px] font-semibold" style={{ color: C.ink }}>
-            远程暂停
-          </div>
-          <div className="mt-1">
-            {pet.pausedUntilMs > Date.now()
-              ? `暂停到 ${clock(pet.pausedUntilMs)}（${pet.pauseReason || '手动暂停'}）`
-              : '服务端无法读取 Android 息屏状态，用这里做手动暂停替代。'}
-          </div>
-          <div className="mt-2 flex gap-2">
-            <button type="button" className="aev-btn aev-btn-secondary" onClick={() => onPause(60)}>
-              暂停 1 小时
-            </button>
-            <button type="button" className="aev-btn aev-btn-secondary" onClick={() => onPause(0)}>
-              恢复
-            </button>
-          </div>
-        </div>
-      </div>
-    </PetSheet>
-  );
-}
 
 export function FriendCacheSheet({
   pet,
@@ -196,7 +130,7 @@ export function FriendCacheSheet({
   };
 
   return (
-    <PetSheet title="好友备注 / 分组" subtitle={`${friendsQuery.data?.length ?? 0} 人 · 本地缓存`} onClose={onClose}>
+    <PetSheet zIndexClass="z-[60]" title="好友备注 / 分组" subtitle={`${friendsQuery.data?.length ?? 0} 人 · 本地缓存`} onClose={onClose}>
       <div className="aev-scroll flex-1 overflow-y-auto px-5 pb-10">
         <div className="mt-3 flex gap-2">
           <input className="aev-input" placeholder="搜昵称 / QQ / 备注 / 分组" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -235,7 +169,7 @@ export function FriendCacheSheet({
               <div key={f.uin} className="border-b px-3 py-2 last:border-b-0" style={{ borderColor: C.line }}>
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{f.nick || f.uin}</span>
-                  <span className="aev-tnum text-[11px]" style={{ color: C.muted }}>
+                  <span className="aev-tnum text-[12px]" style={{ color: C.muted }}>
                     {f.uin}
                   </span>
                 </div>

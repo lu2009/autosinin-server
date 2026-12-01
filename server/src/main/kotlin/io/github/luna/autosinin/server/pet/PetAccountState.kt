@@ -8,6 +8,7 @@ data class PetCatalogEntry(
     val name: String,
     val sub: Long = 0,
     val career: Long = 0,
+    val careerName: String = "",
     val attr: String = "",
     val durationMin: Int = 0,
     val durationSec: Long = 0,
@@ -16,8 +17,15 @@ data class PetCatalogEntry(
 )
 
 @Serializable
+data class PetCareerRef(
+    val career: Long = 0,
+    val name: String = "",
+)
+
+@Serializable
 data class PetCatalogSnapshot(
     val atMs: Long = 0,
+    val careers: List<PetCareerRef> = emptyList(),
     val courses: List<PetCatalogEntry> = emptyList(),
     val jobs: List<PetCatalogEntry> = emptyList(),
     val adventures: List<PetCatalogEntry> = emptyList(),
@@ -128,7 +136,6 @@ data class PetPolicyConfig(
     /** 召回策略：best_split（到 71%）/ immediate。 */
     val recallMode: String = "best_split",
     /** 旧字段：仅用于兼容旧配置，运行时不使用。 */
-    val recallExternalOnly: Boolean = true,
     /** 到期是否发 action=1000 的结算包（原 settle_claim_on）；不发也会自然到账。 */
     val settleClaimOn: Boolean = true,
     /** 出窗前 N 分钟若还有任务在跑，提前召回/收尾。 */

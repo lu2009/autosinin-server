@@ -13,7 +13,7 @@
   - `protocol/`：`MiniGameStatus`、`DramaSso`、`VipSign`、`MiniGameArena`、`VisitReport`、`FeedReadTask`、`DailySignCards`、`WelfareClaim`、`MiniGameProtocolSession`、`FarmGateway`、`TaskPageAction`
   - `server/engine/TaskEngine.kt` & `TaskScheduler.kt`：任务编排与周期调度
   - `server/ServerApp.kt` & `Main.kt`：Ktor Netty 服务与内置 Web 控制台
-  - `protocol/pet/` + `server/pet/`：从 Autoqqpet 迁入的 QQ 宠物协议层、多账号状态机、独立节拍调度与控制台面板（见 `docs/PET_MIGRATION.md`）
+  - `protocol/pet/` + `server/pet/`：从 Autoqqpet 迁入的 QQ 宠物协议层、多账号状态机、独立节拍调度与控制台面板
 
 ## 运行与测试
 
@@ -55,4 +55,3 @@
 - `GET|PUT /api/accounts/{uin}/pet/config`：读取/部分更新宠物托管策略
 - `GET /api/pet/scheduler`：宠物节拍器状态
 
-> QQ 宠物迁移的架构映射、状态键、调度语义与未迁移清单见 `docs/PET_MIGRATION.md`。

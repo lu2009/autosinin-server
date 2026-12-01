@@ -133,6 +133,7 @@ export interface PetScheduleStepDto {
   n: number;
   enabled: boolean;
   career: number;
+  careerName?: string;
   attr: string;
   dur: number;
   groupName: string;
@@ -298,7 +299,6 @@ export interface PetConfigDto {
   recallEnabled: boolean;
   recallExternalOn: boolean;
   recallMode: string;
-  recallExternalOnly: boolean;
   settleClaimOn: boolean;
   autoHireFriend: boolean;
   hireMaxPerDay: number;
@@ -402,6 +402,7 @@ export interface PetCatalogEntryDto {
   name: string;
   sub: number;
   career: number;
+  careerName?: string;
   attr: string;
   durationMin: number;
   durationSec: number;
@@ -409,8 +410,14 @@ export interface PetCatalogEntryDto {
   canDo: boolean;
 }
 
+export interface PetCareerRefDto {
+  career: number;
+  name: string;
+}
+
 export interface PetCatalogSnapshotDto {
   atMs: number;
+  careers?: PetCareerRefDto[];
   courses: PetCatalogEntryDto[];
   jobs: PetCatalogEntryDto[];
   adventures: PetCatalogEntryDto[];

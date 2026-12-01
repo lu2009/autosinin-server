@@ -8,8 +8,17 @@ import { DetailSkeleton } from './components/DetailSkeleton';
 import { GlobalOverview } from './components/GlobalOverview';
 import { LoginSheet } from './components/LoginSheet';
 import { Button } from './components/ui/Button';
+import { CommandPalette } from './components/ui/CommandPalette';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import { ToastContainer, ToastItem, ToastTone } from './components/ui/ToastContainer';
+
+type ThemeMode = 'light' | 'dark';
+
+function readInitialTheme(): ThemeMode {
+  const saved = localStorage.getItem('autosinin-theme');
+  if (saved === 'light' || saved === 'dark') return saved;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
 
 function readInitialNav(): {
   viewMode: 'global' | 'account';
@@ -17,23 +26,26 @@ function readInitialNav(): {
   tab: AccountTabKey;
 } {
   const params = new URLSearchParams(window.location.search);
-  const view = params.get('view') === 'global' ? 'global' : 'account';
+  const view = params.get('view') === 'account' || params.has('uin') ? 'account' : 'global';
   const uin = params.get('uin');
   const rawTab = params.get('tab');
   const tab: AccountTabKey =
-    rawTab === 'pet' || rawTab === 'remote' || rawTab === 'activity' ? rawTab : 'overview';
+    rawTab === 'pet' || rawTab === 'activity' ? rawTab : 'tasks';
   return { viewMode: view, uin, tab };
 }
 
 export default function App() {
   const queryClient = useQueryClient();
   const initial = readInitialNav();
+  const [theme, setTheme] = useState<ThemeMode>(readInitialTheme);
   const [viewMode, setViewMode] = useState<'global' | 'account'>(initial.viewMode);
   const [selectedUin, setSelectedUin] = useState<string | null>(initial.uin);
   const [activeTab, setActiveTab] = useState<AccountTabKey>(initial.tab);
   const [loginOpen, setLoginOpen] = useState(false);
   const [loginInitialUin, setLoginInitialUin] = useState('');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [petDirty, setPetDirty] = useState(false);
   const [runningKey, setRunningKey] = useState<string | null>(null);
   const [reconciling, setReconciling] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -45,6 +57,24 @@ export default function App() {
     danger?: boolean;
     onConfirm: () => void;
   }>({ open: false, title: '', description: '', onConfirm: () => {} });
+
+  // Sync light/dark theme to root element
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('autosinin-theme', theme);
+  }, [theme]);
+
+  // Global Cmd+K / Ctrl+K shortcut for quick switching
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const showToast = useCallback((message: string, tone: ToastTone = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -77,12 +107,12 @@ export default function App() {
 
   const activeAccount = accounts.find((a) => a.uin === selectedUin) ?? accounts[0] ?? null;
 
-  // 同步 URL 查询参数，刷新不丢失当前视图与账号
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (viewMode === 'global') {
       params.set('view', 'global');
       params.delete('uin');
+      params.delete('tab');
     } else {
       params.delete('view');
       if (activeAccount?.uin) params.set('uin', activeAccount.uin);
@@ -136,22 +166,30 @@ export default function App() {
   };
 
   const guardPetUnsaved = (proceed: () => void) => {
-    const w = window as unknown as { __petDirty?: boolean };
-    if (w.__petDirty) {
+    const legacyDirty = Boolean((window as unknown as { __petDirty?: boolean }).__petDirty);
+    if (petDirty || legacyDirty) {
       setConfirmState({
         open: true,
         title: '有未保存的宠物策略',
-        description: '当前账号有未保存的宠物托管策略，切换页面会丢失这些修改，确认继续吗？',
-        confirmText: '放弃修改并切换',
+        description: '当前账号有未保存的宠物托管修改，切换页面将放弃这些改动，确认继续吗？',
+        confirmText: '放弃并切换',
         danger: true,
         onConfirm: () => {
           setConfirmState((s) => ({ ...s, open: false }));
+          setPetDirty(false);
+          (window as unknown as { __petDirty?: boolean }).__petDirty = false;
           proceed();
         },
       });
       return;
     }
     proceed();
+  };
+
+  const handleSaveSchedule = async (start: string, end: string) => {
+    await api.setSchedule(start, end);
+    await schedulerQuery.refetch();
+    showToast(`自动运行窗口已更新为 ${start} – ${end}`, 'success');
   };
 
   const handleRunAll = async (force: boolean) => {
@@ -187,8 +225,8 @@ export default function App() {
     setReconciling(true);
     try {
       const promoted = await api.reconcile(selectedUin);
-      showToast(`0x9172 对账完成，转正 ${promoted.length} 项`, 'success');
-      await refreshAccountData(selectedUin);
+      showToast(`远端对账完成，转正 ${promoted.length} 项`, 'success');
+      await Promise.all([refreshAccountData(selectedUin), remoteStatusQuery.refetch()]);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '对账失败', 'error');
     } finally {
@@ -199,7 +237,7 @@ export default function App() {
   const handleToggleTasks = async (uin: string, enabled: boolean) => {
     try {
       await api.setTasksEnabled(uin, enabled);
-      showToast(enabled ? '已开启每日任务' : '已关闭每日任务', 'success');
+      showToast(enabled ? '已开启每日任务' : '已暂停每日任务', 'success');
       await queryClient.invalidateQueries({ queryKey: ['accounts'] });
     } catch (err) {
       showToast(err instanceof Error ? err.message : '切换失败', 'error');
@@ -225,7 +263,7 @@ export default function App() {
       await api.setTaskAllowlist(selectedUin, Array.from(current));
       await queryClient.invalidateQueries({ queryKey: ['allowlist', selectedUin] });
       await queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      showToast(enabled ? '已加入每日任务' : '已从每日任务移除', 'success');
+      showToast(enabled ? '已加入每日计划' : '已从每日计划移除', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '保存失败', 'error');
     }
@@ -235,7 +273,7 @@ export default function App() {
     setConfirmState({
       open: true,
       title: `移除账号 ${uin}`,
-      description: '移除后将停止该账号的定时托管与宠物巡检，本地会话文件也将失效。',
+      description: '移除后将停止该账号的定时任务与宠物托管，本地会话文件也将失效。',
       confirmText: '确认移除',
       danger: true,
       onConfirm: async () => {
@@ -252,18 +290,17 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[var(--aev-canvas)] text-[var(--aev-ink)]">
+    <div className="ui-shell">
       <Sidebar
         accounts={accounts}
         scheduler={schedulerQuery.data}
-        onSaveSchedule={async (start, end) => {
-          await api.setSchedule(start, end);
-          await schedulerQuery.refetch();
-          showToast(`每日调度已设为 ${start} – ${end}`, 'success');
-        }}
+        onSaveSchedule={handleSaveSchedule}
         loading={accountsLoading}
         viewMode={viewMode}
         selectedUin={selectedUin ?? activeAccount?.uin ?? null}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+        onOpenCommandPalette={() => setPaletteOpen(true)}
         onSelectGlobal={() => {
           if (viewMode === 'global') return;
           guardPetUnsaved(() => setViewMode('global'));
@@ -292,6 +329,7 @@ export default function App() {
           signHealth={signHealthQuery.data}
           scheduler={schedulerQuery.data}
           logs={logsQuery.data ?? []}
+          onSaveSchedule={handleSaveSchedule}
           onSelectAccount={(uin) => {
             setSelectedUin(uin);
             setViewMode('account');
@@ -321,13 +359,15 @@ export default function App() {
         <AccountDetail
           account={activeAccount}
           tab={activeTab}
-          onTabChange={setActiveTab}
+          onTabChange={(nextTab) => {
+            if (nextTab === activeTab) return;
+            guardPetUnsaved(() => setActiveTab(nextTab));
+          }}
           tasks={tasksQuery.data ?? []}
           ledger={ledgerQuery.data ?? []}
           remoteStatus={remoteStatusQuery.data}
           remoteError={remoteStatusQuery.error instanceof Error ? remoteStatusQuery.error : null}
           runs={runsQuery.data ?? []}
-          signHealth={signHealthQuery.data}
           runningKey={runningKey}
           reconciling={reconciling}
           onRunAll={handleRunAll}
@@ -343,16 +383,19 @@ export default function App() {
           }}
           onDelete={handleDelete}
           onRefreshRemote={() => remoteStatusQuery.refetch()}
+          onPetDirtyChange={setPetDirty}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
         />
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-          <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--aev-line)] bg-[var(--aev-surface)]">
-            <Smartphone className="h-8 w-8 text-[var(--aev-accent)]" />
+          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--line-subtle)] bg-[var(--bg-surface)]">
+            <Smartphone className="h-7 w-7 text-[var(--tint-blue)]" />
           </div>
-          <h2 className="text-[20px] font-semibold text-[var(--aev-ink)]">欢迎使用 AutoSinin</h2>
-          <p className="mt-1.5 max-w-sm text-[13px] text-[var(--aev-muted)]">
-            添加并登录一个 QQ 账号后，即可在这里查看每日任务进度、0x9172 远端状态与宠物托管。
+          <h2 className="text-[19px] font-semibold tracking-tight text-[var(--label-primary)]">
+            欢迎使用 AutoSinin
+          </h2>
+          <p className="mt-1.5 max-w-sm text-[13px] text-[var(--label-secondary)]">
+            添加一个 QQ 账号即可开始自动执行每日任务、同步远端状态与宠物托管。
           </p>
           <Button
             variant="primary"
@@ -364,7 +407,7 @@ export default function App() {
             }}
             className="mt-5"
           >
-            添加 / 登录账号
+            添加账号
           </Button>
         </div>
       )}
@@ -381,6 +424,23 @@ export default function App() {
         }}
       />
 
+      <CommandPalette
+        open={paletteOpen}
+        accounts={accounts}
+        onClose={() => setPaletteOpen(false)}
+        onSelectGlobal={() => guardPetUnsaved(() => setViewMode('global'))}
+        onSelectAccount={(uin) =>
+          guardPetUnsaved(() => {
+            setSelectedUin(uin);
+            setViewMode('account');
+          })
+        }
+        onAddAccount={() => {
+          setLoginInitialUin('');
+          setLoginOpen(true);
+        }}
+      />
+
       <ConfirmDialog
         open={confirmState.open}
         title={confirmState.title}
@@ -391,7 +451,10 @@ export default function App() {
         onCancel={() => setConfirmState((s) => ({ ...s, open: false }))}
       />
 
-      <ToastContainer items={toasts} onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
+      <ToastContainer
+        items={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
     </div>
   );
 }

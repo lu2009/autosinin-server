@@ -183,6 +183,18 @@ object PetDayRate {
         return maxOf(known, ADVENTURE_BASELINE)
     }
 
+    const val FATIGUE_CAP_MIN = 480
+    const val CROSS_PENALTY = 0.25
+
+    /** 跨 8 小时疲劳线折算系数（对齐原版 DayPlanner.crossFactor）。 */
+    fun crossFactor(durationMin: Int, fatigueMin: Int): Double {
+        if (durationMin <= 0) return 1.0
+        val remaining = (FATIGUE_CAP_MIN - fatigueMin).coerceAtLeast(0)
+        val within = remaining.coerceAtMost(durationMin)
+        if (within >= durationMin) return 1.0
+        return (within + (durationMin - within) * CROSS_PENALTY) / durationMin
+    }
+
     /** [learnedTripMinutes] = 该冒险名字实测“每完成一趟真实耗时”；没有则回退名义时长。 */
     fun adventureRate(a: AdventureInfo, learnedTripMinutes: Double? = null): Double {
         val nominal = if (a.durationSec > 0) a.durationSec / 60.0 else a.durationMin.toDouble()

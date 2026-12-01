@@ -88,7 +88,7 @@ export function SparkSheet({
               最近 7 天
             </div>
             {(pet.sparkHistory ?? []).slice(-7).map((d) => (
-              <div key={d.day} className="flex items-center gap-2 py-1 text-[11px]">
+              <div key={d.day} className="flex items-center gap-2 py-1 text-[12px]">
                 <span className="aev-tnum w-[64px]" style={{ color: C.muted }}>
                   {d.day.slice(5)}
                 </span>
@@ -109,7 +109,7 @@ export function SparkSheet({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                className="rounded-full px-2 py-1 text-[11px]"
+                className="rounded-full px-2 py-1 text-[12px]"
                 style={{ background: C.sunken, color: C.ink }}
                 disabled={historyRows.length === 0}
                 onClick={() => {
@@ -130,7 +130,7 @@ export function SparkSheet({
               >
                 导出 CSV
               </button>
-              <label className="flex items-center gap-1 text-[11px]" style={{ color: C.muted }}>
+              <label className="flex items-center gap-1 text-[12px]" style={{ color: C.muted }}>
                 <input type="checkbox" checked={historyOnlyRisk} onChange={(e) => setHistoryOnlyRisk(e.target.checked)} />
                 仅断火
               </label>
@@ -143,7 +143,7 @@ export function SparkSheet({
             onChange={(e) => setHistoryQuery(e.target.value)}
           />
           {historyRows.map((h) => (
-            <div key={`${h.day}-${h.uin}`} className="flex items-center gap-2 border-t py-1 text-[11px]" style={{ borderColor: C.line }}>
+            <div key={`${h.day}-${h.uin}`} className="flex items-center gap-2 border-t py-1 text-[12px]" style={{ borderColor: C.line }}>
               <span className="aev-tnum w-[64px]" style={{ color: C.muted }}>
                 {h.day.slice(5)}
               </span>
@@ -154,7 +154,7 @@ export function SparkSheet({
             </div>
           ))}
           {historyRows.length === 0 && (
-            <div className="py-2 text-[11px]" style={{ color: C.muted }}>
+            <div className="py-2 text-[12px]" style={{ color: C.muted }}>
               没有匹配的记录
             </div>
           )}
@@ -165,7 +165,7 @@ export function SparkSheet({
             <span className="text-[13px] font-medium">{sparkWhite ? '批量白名单' : '批量黑名单'}</span>
             <button
               type="button"
-              className="rounded-full px-2 py-1 text-[11px]"
+              className="rounded-full px-2 py-1 text-[12px]"
               style={{ background: C.sunken, color: C.ink }}
               onClick={onOpenFriendCache}
             >
@@ -173,13 +173,13 @@ export function SparkSheet({
             </button>
             <button
               type="button"
-              className="rounded-full px-2 py-1 text-[11px]"
+              className="rounded-full px-2 py-1 text-[12px]"
               style={{ background: C.sunken, color: C.ink }}
               onClick={refreshFriends}
             >
               刷新好友池
             </button>
-            <span className="text-[11px]" style={{ color: C.muted }}>
+            <span className="text-[12px]" style={{ color: C.muted }}>
               {blacklist.size} 人
             </span>
           </div>
@@ -189,7 +189,7 @@ export function SparkSheet({
             value={blacklistText}
             onChange={(e) => setBlacklistText(e.target.value)}
           />
-          <div className="mt-1 text-[11px]" style={{ color: blacklistMsg.startsWith('已匹配') && !blacklistMsg.includes('未找到') ? C.success : C.muted }}>
+          <div className="mt-1 text-[12px]" style={{ color: blacklistMsg.startsWith('已匹配') && !blacklistMsg.includes('未找到') ? C.success : C.muted }}>
             {blacklistMsg || `昵称按好友池（${nicknamePool.length} 人）匹配；缓存于 ${pet.friendRosterAtMs > 0 ? clock(pet.friendRosterAtMs) : '尚未缓存'}。`}
           </div>
           <div className="mt-2 flex items-center gap-2">
@@ -240,7 +240,7 @@ export function SparkSheet({
           <div className="mt-3 rounded-[20px] px-4 py-3" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
             <div className="flex items-center gap-2">
               <span className="text-[13px] font-medium">按分组批量</span>
-              <select className="aev-input !w-[130px] !py-1" value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
+              <select className="aev-input !w-[140px] !py-1.5 !text-[14px]" value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
                 <option value="">选择分组</option>
                 {groups.map((g) => (
                   <option key={g} value={g}>
@@ -290,7 +290,7 @@ export function SparkSheet({
               </span>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[13px] font-medium">{s.nick || s.uin}</div>
-                <div className="text-[11px]" style={{ color: C.muted }}>
+                <div className="text-[12px]" style={{ color: C.muted }}>
                   连 {s.days} 天{s.gapDays >= 0 ? ` · ${s.gapDays} 天没互踩` : ''}
                   {s.pokedToday ? ' · 今日已踩' : ''}
                 </div>
@@ -321,7 +321,7 @@ export function SparkSheet({
               {!blacklist.has(s.uin) && (
                 <button
                   type="button"
-                  className="rounded-full px-2 py-1 text-[11px]"
+                  className="rounded-full px-2 py-1 text-[12px]"
                   style={{ background: C.sunken, color: C.muted }}
                   onClick={() => onToggleBlacklist(s.uin, true)}
                 >
@@ -336,7 +336,7 @@ export function SparkSheet({
             </div>
           )}
         </div>
-        <div className="pt-3 text-[11px]" style={{ color: C.faint }}>
+        <div className="pt-3 text-[12px]" style={{ color: C.faint }}>
           名册缓存于 {pet.sparkRosterAtMs > 0 ? clock(pet.sparkRosterAtMs) : '—'}；断火提醒按 gapDays ≥5 与今晚 20:00 后判断。
         </div>
       </div>

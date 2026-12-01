@@ -1298,11 +1298,19 @@ class PetCycleRunner(
         return when (step.kind) {
             "study" -> {
                 val all = catalog.courses.filter { it.canDo && it.durationMin > 0 }
-                val grouped = all.filter {
+                val byGroupAndDur = all.filter {
                     (step.attr.isBlank() || attrName(it.attr) == step.attr) &&
-                        (step.dur <= 0 || it.durationMin == step.dur) &&
-                        (step.itemName.isBlank() || it.name == step.itemName)
+                        (step.dur <= 0 || it.durationMin == step.dur)
                 }
+                val exact = if (step.sub > 0 || step.itemName.isNotBlank()) {
+                    byGroupAndDur.filter {
+                        (step.sub <= 0 || it.subEventType == step.sub) &&
+                            (step.itemName.isBlank() || it.name == step.itemName)
+                    }
+                } else {
+                    byGroupAndDur
+                }
+                val grouped = exact.ifEmpty { byGroupAndDur }
                 if (grouped.isEmpty()) {
                     return SchedulePick(block = if (step.attr.isNotBlank() || step.dur > 0) ScheduleBlock.NO_SUCH_SUB else ScheduleBlock.NOT_DOABLE)
                 }
@@ -1322,12 +1330,19 @@ class PetCycleRunner(
             }
             "work" -> {
                 val all = catalog.jobs.filter { it.canDo && it.durationMin > 0 }
-                val grouped = all.filter {
-                    (step.sub <= 0 || it.subEventType == step.sub) &&
-                        (step.career <= 0 || it.careerType == step.career) &&
-                        (step.dur <= 0 || it.durationMin == step.dur) &&
-                        (step.itemName.isBlank() || it.name == step.itemName)
+                val byGroupAndDur = all.filter {
+                    (step.career <= 0 || it.careerType == step.career) &&
+                        (step.dur <= 0 || it.durationMin == step.dur)
                 }
+                val exact = if (step.sub > 0 || step.itemName.isNotBlank()) {
+                    byGroupAndDur.filter {
+                        (step.sub <= 0 || it.subEventType == step.sub) &&
+                            (step.itemName.isBlank() || it.name == step.itemName)
+                    }
+                } else {
+                    byGroupAndDur
+                }
+                val grouped = exact.ifEmpty { byGroupAndDur }
                 if (grouped.isEmpty()) {
                     return SchedulePick(block = if (step.career > 0 || step.dur > 0) ScheduleBlock.NO_SUCH_SUB else ScheduleBlock.NOT_DOABLE)
                 }
@@ -1478,9 +1493,15 @@ class PetCycleRunner(
             return state.copy(nextWakeAtMs = nowMs + 5_000L)
         }
 
-        // 排班步骤可能不在“自动模式”的开关里：读目录时临时放开三类任务。
+        // 排班步骤可能不在“自动模式”或默认前 3 个职业探测里：读目录时临时放开三类任务并保证探测到目标职业。
         val catalogCfg = if (scheduled != null) {
-            cfg.copy(workEnabled = true, studyEnabled = true, adventureEnabled = true)
+            cfg.copy(
+                workEnabled = true,
+                studyEnabled = true,
+                adventureEnabled = true,
+                preferCareerType = if (scheduled.step.career > 0) scheduled.step.career else cfg.preferCareerType,
+                careerProbeLimit = maxOf(cfg.careerProbeLimit, 50),
+            )
         } else {
             cfg
         }
@@ -1491,6 +1512,7 @@ class PetCycleRunner(
                 state.count("career-gate-${it.careerType}") == 0
             },
             adventures = if (capped(cfg, state, "adventure", ignoreAdventureCap = scheduled != null)) emptyList() else loaded.adventures,
+            careers = loaded.careers,
         )
         state = state.copy(catalog = snapshotOf(catalog, nowMs))
         store.saveState(apis.session.uin, state)
@@ -1523,16 +1545,16 @@ class PetCycleRunner(
                 "work" -> if (tired) PetCatalog(adventures = catalog.adventures) else PetCatalog(jobs = catalog.jobs)
                 else -> catalog
             }
-            val planCfg = if (cfg.balancedStudy && mode == "auto") {
+            val rotatedStudyAttr = if (cfg.balancedStudy && (mode == "auto" || mode == "mix")) {
                 val available = modeCatalog.courses.filter { it.canDo }.map { it.attr }.toSet()
-                val target = StudyRotation.resolve(state.studyRotationNext, available)
-                cfg.copy(studyAttr = attrName(target))
-            } else if (mode == "mix") {
-                cfg.copy(goal = PetGoal.ATTR, usePlanner = false)
-            } else if (mode == "work") {
-                cfg.copy(goal = PetGoal.GOLD, usePlanner = false)
+                attrName(StudyRotation.resolve(state.studyRotationNext, available))
             } else {
-                cfg
+                cfg.studyAttr
+            }
+            val planCfg = when (mode) {
+                "mix" -> cfg.copy(goal = PetGoal.ATTR, usePlanner = false, studyAttr = rotatedStudyAttr)
+                "work" -> cfg.copy(goal = PetGoal.GOLD, usePlanner = false)
+                else -> if (rotatedStudyAttr != cfg.studyAttr) cfg.copy(studyAttr = rotatedStudyAttr) else cfg
             }
             decision = PetPlanner.choose(
                 cfg = planCfg,
@@ -1807,7 +1829,8 @@ class PetCycleRunner(
         return runCatching {
             val apis = runtime.apis(uin)
             val nowMs = clock()
-            val loaded = loadCatalog(apis, cfg, state.values, state.rewardSamples, state.advEvLive, nowMs)
+            val fullCfg = cfg.copy(workEnabled = true, studyEnabled = true, adventureEnabled = true, careerProbeLimit = 50)
+            val loaded = loadCatalog(apis, fullCfg, state.values, state.rewardSamples, state.advEvLive, nowMs)
             val snap = snapshotOf(loaded, nowMs)
             store.saveState(uin, state.copy(catalog = snap))
             snap
@@ -1816,14 +1839,15 @@ class PetCycleRunner(
 
     private fun snapshotOf(catalog: PetCatalog, nowMs: Long): PetCatalogSnapshot = PetCatalogSnapshot(
         atMs = nowMs,
+        careers = catalog.careers,
         courses = catalog.courses.map {
-            PetCatalogEntry(it.name, it.subEventType, 0, attrName(it.attr), it.durationMin, it.durationSec, it.fee, it.canDo)
+            PetCatalogEntry(it.name, it.subEventType, 0, "", attrName(it.attr), it.durationMin, it.durationSec, it.fee, it.canDo)
         },
         jobs = catalog.jobs.map {
-            PetCatalogEntry(it.name, it.subEventType, it.careerType, "", it.durationMin, it.durationSec, 0, it.canDo)
+            PetCatalogEntry(it.name, it.subEventType, it.careerType, it.careerName, "", it.durationMin, it.durationSec, 0, it.canDo)
         },
         adventures = catalog.adventures.map {
-            PetCatalogEntry(it.name, it.subEventType, 0, attrName(it.attr), it.durationMin, it.durationSec, 0, it.canDo)
+            PetCatalogEntry(it.name, it.subEventType, 0, "", attrName(it.attr), it.durationMin, it.durationSec, 0, it.canDo)
         },
     )
 
@@ -1841,15 +1865,18 @@ class PetCycleRunner(
                 val stage = apis.story.schoolStage()
                 apis.story.courses(stage)
                     .map { PetSceneEconomics.parseCourse(it) }
-                    .filter { it.canDo }
             }.onFailure { log(TAG, "读取课程目录失败：${it.message}") }.getOrDefault(emptyList())
         } else {
             emptyList()
         }
+        val unlockedCareers = ArrayList<PetCareerRef>()
         val jobs = if (cfg.workEnabled) {
             val careers = runCatching { apis.story.careers().filter { it.unlocked } }
                 .onFailure { log(TAG, "读取职业总览失败：${it.message}") }
                 .getOrDefault(emptyList())
+            careers.forEach { c ->
+                if (c.careerType > 0) unlockedCareers += PetCareerRef(c.careerType, c.name)
+            }
             val ordered = careers.sortedBy {
                 if (cfg.preferCareerType > 0 && it.careerType == cfg.preferCareerType) 0 else 1
             }
@@ -1861,7 +1888,7 @@ class PetCycleRunner(
                 if (probed >= cfg.careerProbeLimit.coerceAtLeast(1)) break
                 val list = runCatching {
                     apis.story.jobs(career.careerType)
-                        .map { PetSceneEconomics.parseJob(it, career.careerType) }
+                        .map { PetSceneEconomics.parseJob(it, career.careerType).copy(careerName = career.name) }
                 }.onFailure { e ->
                     val code = (e as? PetGateway.PetServerError)?.code
                     if (code in PetProto.CAREER_GATE_CODES || e.message?.contains("未达到该职业参与要求") == true) {
@@ -1875,7 +1902,7 @@ class PetCycleRunner(
                     probed++
                 }
             }
-            collected.filter { it.canDo }
+            collected
         } else {
             emptyList()
         }
@@ -1883,20 +1910,27 @@ class PetCycleRunner(
             runCatching {
                 apis.story.adventures()
                     .map { PetSceneEconomics.parseAdventure(it) }
-                    .filter { it.canDo }
             }.onFailure { log(TAG, "读取冒险目录失败：${it.message}") }.getOrDefault(emptyList())
         } else {
             emptyList()
         }
         val learnedJobs = jobs.map { job ->
             val key = "w2c${job.careerType}t${job.durationMin}"
-            val byCareer = learned[key]?.takeIf { it.count >= 1 && it.gold > 0 }
-            val bySub = learned["w2${job.subEventType}"]?.takeIf { it.count >= 1 && it.gold > 0 }
-            val legacy = learned["w${job.durationMin}"]?.takeIf { it.count >= 2 && it.gold > 0 }
+            val byCareer = learned[key]?.takeIf { it.count >= 1 && (it.gold > 0 || it.points > 0) }
+            val bySub = learned["w2${job.subEventType}"]?.takeIf { it.count >= 1 && (it.gold > 0 || it.points > 0) }
+            val legacy = learned["w${job.durationMin}"]?.takeIf { it.count >= 2 && (it.gold > 0 || it.points > 0) }
             val sample = byCareer ?: bySub ?: legacy
-            val avg = sample?.let { it.gold / it.count }
-            if (avg != null && (job.income <= 0 || !job.incomeKnown)) {
-                job.copy(income = avg.toInt(), incomeKnown = true, incomeLearned = true)
+            val avgGold = sample?.takeIf { it.gold > 0 }?.let { it.gold / it.count }
+            val avgPoints = sample?.takeIf { it.points > 0 }?.let { (it.points / it.count).toInt() }
+            val needGold = avgGold != null && (job.income <= 0 || !job.incomeKnown)
+            val needPoints = avgPoints != null && job.points <= 0
+            if (needGold || needPoints) {
+                job.copy(
+                    income = if (needGold) avgGold!!.toInt() else job.income,
+                    incomeKnown = if (needGold) true else job.incomeKnown,
+                    incomeLearned = if (needGold) true else job.incomeLearned,
+                    points = if (needPoints) avgPoints!! else job.points,
+                )
             } else {
                 job
             }
@@ -1915,7 +1949,7 @@ class PetCycleRunner(
             TAG,
             "目录读数 courses=${courses.size} jobs=${learnedJobs.size} adventures=${learnedAdventures.size} learned=${learned.size} @$nowMs",
         )
-        return PetCatalog(courses, learnedJobs, learnedAdventures)
+        return PetCatalog(courses, learnedJobs, learnedAdventures, unlockedCareers)
     }
 
     private fun capped(

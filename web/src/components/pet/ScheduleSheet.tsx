@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, Save } from 'lucide-react';
+import { Save } from 'lucide-react';
 import { PetOverviewDto, PetScheduleDto } from '../../api';
+import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { SegmentedControl } from '../ui/SegmentedControl';
 import { C, SCHEDULE_TEMPLATES, kindLabel, ruleSentenceText, scheduleGoalText, scheduleGroupText, scheduleItemText } from './petUtils';
 import { PetSheet } from './PetPrimitives';
 import { ScheduleEditor } from './ScheduleEditor';
@@ -104,10 +106,10 @@ export function ScheduleSheet({
               保存失败：{error}
             </div>
           )}
-          <div className="flex gap-2 border-t px-5 py-4" style={{ borderColor: C.line, background: 'var(--aev-raised)' }}>
-            <button
-              type="button"
-              className="aev-btn aev-btn-secondary"
+          <div className="flex gap-2 border-t border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-5 py-4">
+            <Button
+              variant="secondary"
+              size="md"
               onClick={() => {
                 if (dirty) {
                   setConfirmAction('cancel');
@@ -117,61 +119,59 @@ export function ScheduleSheet({
               }}
             >
               取消
-            </button>
-            <button type="button" className="aev-btn aev-btn-primary flex-1" onClick={save} disabled={saving || !dirty}>
-              {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              loading={saving}
+              disabled={!dirty}
+              icon={<Save className="h-4 w-4" />}
+              onClick={save}
+              className="flex-1"
+            >
               保存排班
-            </button>
+            </Button>
           </div>
         </PetSheet>
       ) : (
         <PetSheet title="排班" subtitle="按顺序做，做完一步进下一步。" onClose={close}>
           <div className="aev-scroll flex-1 overflow-y-auto px-5 pb-10">
-            <div className="mt-3 rounded-[22px] px-4 py-4" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
+            <div className="mt-3 rounded-[14px] px-4 py-4" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
               <div className="text-[15px] font-semibold">{schedule.enabled ? '正在按排班干活' : '排班未启用'}</div>
               <div className="mt-1 text-[12px]" style={{ color: C.muted }}>
                 {schedule.enabled ? '主页「怎么干活」选的是排班。' : `现在按「${pet.config.usePlanner ? '最优调度' : '只冒险'}」干活。`}
               </div>
               {!schedule.enabled && steps.length > 0 && (
-                <button
-                  type="button"
-                  className="aev-btn aev-btn-secondary mt-3"
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={saving}
                   onClick={() => savePatch({ enabled: true })}
-                  disabled={saving}
+                  className="mt-3"
                 >
                   改用排班干活
-                </button>
+                </Button>
               )}
             </div>
 
             <div className="aev-section-label px-1 pb-2 pt-5">跑完一轮后</div>
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                { key: 'loop', label: '回到第一步继续' },
-                { key: 'stop', label: '停下来等明天' },
-              ].map((o) => (
-                <button
-                  key={o.key}
-                  type="button"
-                  onClick={() => savePatch({ wrap: o.key })}
-                  disabled={saving || schedule.wrap === o.key}
-                  className="rounded-[16px] px-3 py-2 text-[13px] font-medium"
-                  style={{
-                    background: schedule.wrap === o.key ? `color-mix(in srgb, ${C.accent} 14%, transparent)` : C.surface,
-                    color: schedule.wrap === o.key ? C.accent : C.ink,
-                    border: `1px solid ${schedule.wrap === o.key ? C.accent : C.line}`,
-                  }}
-                >
-                  {o.label}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              fullWidth
+              value={schedule.wrap === 'stop' ? 'stop' : 'loop'}
+              onChange={(next) => {
+                if (!saving && next !== schedule.wrap) void savePatch({ wrap: next });
+              }}
+              options={[
+                { value: 'loop', label: '回到第一步继续', disabled: saving },
+                { value: 'stop', label: '停下来等明天', disabled: saving },
+              ]}
+            />
 
             <div className="flex items-end justify-between pb-2 pt-5">
               <div>
                 <div className="aev-section-label px-1">步骤 · {steps.length}</div>
                 {!pet.scheduleFinished && steps.length > 0 && (
-                  <div className="mt-0.5 px-1 text-[11px]" style={{ color: C.accent }}>
+                  <div className="mt-0.5 px-1 text-[12px]" style={{ color: C.accent }}>
                     第 {Math.min(pet.scheduleCursor + 1, steps.length)} 步进行中
                   </div>
                 )}
@@ -188,7 +188,7 @@ export function ScheduleSheet({
             )}
 
             {steps.length === 0 && (
-              <div className="rounded-[22px] px-4 py-5" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
+              <div className="rounded-[14px] px-4 py-5" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
                 <div className="text-center">
                   <div className="text-[15px] font-semibold">还没有排班</div>
                   <div className="mt-1 text-[12px]" style={{ color: C.muted }}>
@@ -204,11 +204,11 @@ export function ScheduleSheet({
                         setDraft({ ...schedule, enabled: true, steps: tpl.steps });
                         setEditing(true);
                       }}
-                      className="rounded-[16px] px-3 py-2 text-left"
+                      className="rounded-[12px] px-3 py-2 text-left"
                       style={{ background: C.sunken, border: `1px solid ${C.line}` }}
                     >
                       <div className="text-[13px] font-medium">{tpl.name}</div>
-                      <div className="mt-0.5 text-[11px]" style={{ color: C.muted }}>
+                      <div className="mt-0.5 text-[12px]" style={{ color: C.muted }}>
                         {tpl.blurb}
                       </div>
                     </button>

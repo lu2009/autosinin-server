@@ -2,34 +2,37 @@ interface SwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label?: string;
+  ariaLabel?: string;
   title?: string;
   disabled?: boolean;
 }
 
-export function Switch({ checked, onChange, label, title, disabled = false }: SwitchProps) {
+export function Switch({ checked, onChange, label, ariaLabel, title, disabled = false }: SwitchProps) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={ariaLabel ?? label}
       disabled={disabled}
       title={title}
       onClick={() => onChange(!checked)}
-      className="inline-flex shrink-0 cursor-pointer items-center gap-2 text-[12px] font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
-      style={{ color: checked ? 'var(--aev-accent)' : 'var(--aev-muted)' }}
+      className="inline-flex shrink-0 items-center gap-2 text-[12px] font-medium text-[var(--label-secondary)] transition-opacity disabled:cursor-not-allowed disabled:opacity-45"
     >
       <span
-        className="relative inline-flex h-[18px] w-[32px] rounded-full transition-colors"
+        className="relative inline-flex h-[22px] w-[38px] rounded-full transition-colors duration-200"
         style={{
-          backgroundColor: checked ? 'var(--aev-accent)' : 'var(--aev-line-strong)',
+          backgroundColor: checked ? 'var(--tint-green)' : 'var(--line-strong)',
         }}
       >
         <span
-          className="absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white shadow-xs transition-all"
-          style={{ left: checked ? '16px' : '2px' }}
+          className="absolute top-[2px] h-[18px] w-[18px] rounded-full bg-white shadow-xs transition-transform duration-200"
+          style={{
+            transform: checked ? 'translateX(18px)' : 'translateX(2px)',
+          }}
         />
       </span>
-      {label ? <span>{label}</span> : null}
+      {label ? <span className={checked ? 'text-[var(--label-primary)]' : ''}>{label}</span> : null}
     </button>
   );
 }

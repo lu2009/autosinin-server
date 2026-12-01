@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { PetDayReportDto, PetTimelineEventDto } from '../../api';
 import { C, Mood, clock, durationMinutes, durationSeconds, kindIcon, kindLabel, kindTint } from './petUtils';
+
+export const PetDrawerNavContext = createContext<ReactNode>(null);
 
 export function PetSheet({
   title,
@@ -20,6 +22,7 @@ export function PetSheet({
   headerActions?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const drawerNav = useContext(PetDrawerNavContext);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -31,27 +34,23 @@ export function PetSheet({
   if (variant === 'modal') {
     return (
       <div
-        className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]`}
+        className={`animate-backdrop-in fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/35 p-4`}
         onClick={onClose}
         role="dialog"
         aria-modal="true"
       >
         <div
-          className="aev-sheet flex max-h-[88vh] w-full max-w-[440px] flex-col overflow-hidden rounded-[26px] border"
-          style={{
-            background: 'var(--aev-raised)',
-            borderColor: C.line,
-            boxShadow: 'var(--aev-shadow-lg)',
-          }}
+          className="aev-sheet flex max-h-[88vh] w-full max-w-[440px] flex-col overflow-hidden rounded-[20px] border border-[var(--line-subtle)] bg-[var(--bg-elevated)]"
+          style={{ boxShadow: 'var(--shadow-sheet)' }}
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: C.line }}>
+          <div className="flex items-center justify-between gap-3 border-b border-[var(--line-subtle)] px-5 py-4">
             <div className="min-w-0">
-              <div className="truncate text-[17px] font-bold" style={{ color: C.ink }}>
+              <div className="truncate text-[16px] font-semibold text-[var(--label-primary)]">
                 {title}
               </div>
               {subtitle && (
-                <div className="mt-0.5 truncate text-[12px]" style={{ color: C.muted }}>
+                <div className="mt-0.5 truncate text-[12px] text-[var(--label-secondary)]">
                   {subtitle}
                 </div>
               )}
@@ -61,8 +60,7 @@ export function PetSheet({
               <button
                 type="button"
                 onClick={onClose}
-                className="grid h-9 w-9 cursor-pointer place-items-center rounded-full transition-colors hover:opacity-80"
-                style={{ background: C.sunken, color: C.muted }}
+                className="grid h-8 w-8 place-items-center rounded-full bg-[var(--bg-sunken)] text-[var(--label-secondary)] transition-colors hover:text-[var(--label-primary)]"
                 aria-label="关闭"
               >
                 <X className="h-4 w-4" />
@@ -77,27 +75,25 @@ export function PetSheet({
 
   return (
     <div
-      className={`fixed inset-0 ${zIndexClass} flex justify-end bg-black/45 backdrop-blur-[2px]`}
+      className={`animate-backdrop-in fixed inset-0 ${zIndexClass} flex justify-end bg-black/30`}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="aev-sheet flex h-full w-full max-w-[460px] flex-col"
+        className="animate-drawer-in flex h-full w-full max-w-[480px] flex-col border-l border-[var(--line-subtle)] bg-[var(--bg-elevated)]"
         style={{
-          background: 'var(--aev-raised)',
-          borderRadius: '28px 0 0 28px',
-          boxShadow: 'var(--aev-shadow-lg)',
+          boxShadow: 'var(--shadow-sheet)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: C.line }}>
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--line-subtle)] px-5 py-4">
           <div className="min-w-0">
-            <div className="truncate text-[20px] font-bold leading-7" style={{ color: C.ink }}>
+            <div className="truncate text-[17px] font-semibold tracking-tight text-[var(--label-primary)]">
               {title}
             </div>
             {subtitle && (
-              <div className="mt-0.5 truncate text-[12px]" style={{ color: C.muted }}>
+              <div className="mt-0.5 truncate text-[12px] text-[var(--label-secondary)]">
                 {subtitle}
               </div>
             )}
@@ -107,14 +103,18 @@ export function PetSheet({
             <button
               type="button"
               onClick={onClose}
-              className="grid h-9 w-9 cursor-pointer place-items-center rounded-full transition-colors hover:opacity-80"
-              style={{ background: C.sunken, color: C.muted }}
+              className="grid h-8 w-8 place-items-center rounded-full bg-[var(--bg-sunken)] text-[var(--label-secondary)] transition-colors hover:text-[var(--label-primary)]"
               aria-label="关闭"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
+        {drawerNav && (
+          <div className="border-b border-[var(--line-subtle)] px-5 py-2.5">
+            {drawerNav}
+          </div>
+        )}
         {children}
       </div>
     </div>
@@ -122,7 +122,7 @@ export function PetSheet({
 }
 
 export function PetGlyph({ mood, tint, size = 132 }: { mood: Mood; tint: string; size?: number }) {
-  const face = '#1C1B22';
+  const face = 'var(--label-primary)';
   return (
     <svg viewBox="0 0 132 132" className="relative" style={{ width: size, height: size }} aria-hidden>
       <g className="aev-pet-breath">
@@ -171,11 +171,11 @@ export function PetGlyph({ mood, tint, size = 132 }: { mood: Mood; tint: string;
   );
 }
 
-export function Ring({ progress, tint }: { progress: number | null; tint: string }) {
+export function Ring({ progress, tint, size = 220 }: { progress: number | null; tint: string; size?: number }) {
   const r = 104;
   const c = 2 * Math.PI * r;
   return (
-    <svg viewBox="0 0 220 220" className="absolute h-[220px] w-[220px] -rotate-90" aria-hidden>
+    <svg viewBox="0 0 220 220" className="absolute -rotate-90" style={{ width: size, height: size }} aria-hidden>
       <circle cx="110" cy="110" r={r} fill="none" stroke={C.sunken} strokeWidth="12" opacity="0.9" />
       {progress != null && (
         <circle
@@ -202,26 +202,6 @@ export function SectionLabel({ children, trailing }: { children: React.ReactNode
         {children}
       </span>
       {trailing}
-    </div>
-  );
-}
-
-export function Segmented<T extends string>({
-  options,
-  value,
-  onChange,
-}: {
-  options: { key: T; label: string; disabled?: boolean }[];
-  value: T;
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div className="aev-seg flex w-full">
-      {options.map((o) => (
-        <button key={o.key} type="button" data-active={o.key === value} disabled={o.disabled} onClick={() => onChange(o.key)}>
-          {o.label}
-        </button>
-      ))}
     </div>
   );
 }
@@ -267,110 +247,6 @@ export function AlertStrip({
         )}
       </div>
     </div>
-  );
-}
-
-export function SwitchRow({
-  label,
-  hint,
-  checked,
-  onChange,
-}: {
-  label: string;
-  hint?: string;
-  checked: boolean;
-  onChange: (v: boolean) => void;
-}) {
-  return (
-    <label className="flex min-h-[54px] cursor-pointer items-center justify-between gap-3 border-b py-3 last:border-b-0" style={{ borderColor: C.line }}>
-      <span className="min-w-0">
-        <span className="block text-[14.5px]" style={{ color: C.ink }}>
-          {label}
-        </span>
-        {hint && (
-          <span className="mt-0.5 block text-[12px]" style={{ color: C.muted }}>
-            {hint}
-          </span>
-        )}
-      </span>
-      <span
-        className="relative h-7 w-12 shrink-0 rounded-full transition-colors"
-        style={{ background: checked ? C.accent : 'var(--aev-line-strong)' }}
-      >
-        <span
-          className="absolute top-1 h-5 w-5 rounded-full transition-all"
-          style={{ left: checked ? 26 : 4, background: checked ? 'var(--aev-on-accent)' : '#fff' }}
-        />
-        <input
-          type="checkbox"
-          checked={checked}
-          onChange={(e) => onChange(e.target.checked)}
-          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-        />
-      </span>
-    </label>
-  );
-}
-
-export function NumberRow({
-  label,
-  hint,
-  value,
-  min,
-  max,
-  onChange,
-}: {
-  label: string;
-  hint?: string;
-  value: number;
-  min: number;
-  max: number;
-  onChange: (v: number) => void;
-}) {
-  const [text, setText] = useState(String(value ?? min));
-  const [editing, setEditing] = useState(false);
-  useEffect(() => {
-    if (!editing) setText(String(value ?? min));
-  }, [value, editing, min]);
-  const commit = () => {
-    const n = Number(text);
-    const clamped = Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : min;
-    setText(String(clamped));
-    setEditing(false);
-    if (clamped !== value) onChange(clamped);
-  };
-  return (
-    <label className="flex min-h-[54px] items-center justify-between gap-3 border-b py-3 last:border-b-0" style={{ borderColor: C.line }}>
-      <span className="min-w-0">
-        <span className="block text-[14.5px]" style={{ color: C.ink }}>
-          {label}
-        </span>
-        {hint && (
-          <span className="mt-0.5 block text-[12px]" style={{ color: C.muted }}>
-            {hint}
-          </span>
-        )}
-      </span>
-      <input
-        type="number"
-        className="aev-input aev-tnum !w-[104px] text-right"
-        value={text}
-        min={min}
-        max={max}
-        onFocus={() => setEditing(true)}
-        onChange={(e) => {
-          const raw = e.target.value;
-          setText(raw);
-          setEditing(true);
-          const n = Number(raw);
-          if (raw.trim() !== '' && Number.isFinite(n) && n >= min && n <= max) onChange(n);
-        }}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-        }}
-      />
-    </label>
   );
 }
 
@@ -433,7 +309,7 @@ export function ReportCard({ title, report }: { title: string; report: PetDayRep
   if (report.friendCare > 0) rows.push({ k: '互助', v: `${report.friendCare} 次`, tint: C.care });
   return (
     <div className="aev-card flex-1 p-4">
-      <div className="text-[11px] font-semibold tracking-wider uppercase" style={{ color: C.muted }}>
+      <div className="text-[12px] font-semibold tracking-wider uppercase" style={{ color: C.muted }}>
         {title}
       </div>
       <div className="mt-2.5 flex flex-col gap-1.5">

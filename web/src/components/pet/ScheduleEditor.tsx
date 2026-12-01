@@ -228,7 +228,7 @@ export function ScheduleEditor({
                 style={{ background: C.sunken, border: `1px solid ${C.line}` }}
               >
                 <span className="block text-[13px] font-medium">{tpl.name}</span>
-                <span className="mt-0.5 block text-[11px]" style={{ color: C.muted }}>
+                <span className="mt-0.5 block text-[12px]" style={{ color: C.muted }}>
                   {tpl.steps
                     .map(
                       (s) =>
@@ -269,7 +269,7 @@ export function ScheduleEditor({
                 {scheduleItemText(st)} · {scheduleGoalText(st)}
               </div>
             </button>
-            <label className="flex shrink-0 items-center gap-1 text-[11px]" style={{ color: C.muted }}>
+            <label className="flex shrink-0 items-center gap-1 text-[12px]" style={{ color: C.muted }}>
               <input
                 type="checkbox"
                 checked={st.enabled}
@@ -278,7 +278,7 @@ export function ScheduleEditor({
               启用
             </label>
           </div>
-          <div className="mt-2 flex items-center gap-1 border-t pt-2 text-[11px]" style={{ borderColor: C.line, color: C.muted }}>
+          <div className="mt-2 flex items-center gap-1 border-t pt-2 text-[12px]" style={{ borderColor: C.line, color: C.muted }}>
             <button type="button" className="rounded px-2 py-1" style={{ background: C.sunken }} onClick={() => moveStep(idx, -1)} disabled={idx === 0}>
               <ArrowUp className="mr-0.5 inline h-3 w-3" />
               上移
@@ -310,7 +310,7 @@ export function ScheduleEditor({
       <div className="mt-3 flex items-center justify-between border-t pt-3" style={{ borderColor: C.line }}>
         <div>
           <div className="text-[13px] font-medium">例外规则</div>
-          <div className="text-[11px]" style={{ color: C.muted }}>
+          <div className="text-[12px]" style={{ color: C.muted }}>
             规则从上往下匹配，第一条命中的生效。喂食洗澡永远优先，不用写进排班。
           </div>
         </div>
@@ -401,7 +401,6 @@ function StepEditModal({
         ? (catalog?.courses ?? [])
         : (catalog?.adventures ?? []);
   const items = catalogItems.filter((it) => {
-    if (!it.canDo) return false;
     if (step.kind === 'work' && step.career > 0 && it.career !== step.career) return false;
     if (step.kind === 'study' && step.attr && it.attr !== step.attr) return false;
     return true;
@@ -430,19 +429,70 @@ function StepEditModal({
           </select>
         </label>
 
-        {step.kind === 'work' && (
-          <label className="mt-3 block text-[12px]" style={{ color: C.muted }}>
-            去哪打工
-            <input
-              type="number"
-              className="aev-input aev-tnum mt-1"
-              min={0}
-              value={step.career}
-              onChange={(e) => onChange({ career: Number(e.target.value), groupName: '' })}
-            />
-            <span className="mt-1 block text-[11px]">0 = 任意职业</span>
-          </label>
-        )}
+        {step.kind === 'work' && (() => {
+          const allJobs = catalog?.jobs ?? [];
+          const careerMap = new Map<number, { id: number; label: string }>();
+          for (const c of catalog?.careers ?? []) {
+            if (c.career > 0 && !careerMap.has(c.career)) {
+              careerMap.set(c.career, { id: c.career, label: c.name?.trim() || `职业 ${c.career}` });
+            }
+          }
+          for (const j of allJobs) {
+            if (j.career <= 0) continue;
+            if (!careerMap.has(j.career)) {
+              const sampleNames = allJobs
+                .filter((x) => x.career === j.career)
+                .map((x) => x.name)
+                .slice(0, 2)
+                .join(' / ');
+              const label = j.careerName?.trim()
+                ? j.careerName.trim()
+                : sampleNames
+                  ? `职业 ${j.career}（${sampleNames}）`
+                  : `职业 ${j.career}`;
+              careerMap.set(j.career, { id: j.career, label });
+            }
+          }
+          const careerOptions = Array.from(careerMap.values());
+          const hasCurrent = step.career > 0 && careerMap.has(step.career);
+          return (
+            <label className="mt-3 block text-[12px]" style={{ color: C.muted }}>
+              去哪打工
+              <select
+                className="aev-input mt-1"
+                value={step.career}
+                onChange={(e) => {
+                  const nextCareer = Number(e.target.value);
+                  const found = careerMap.get(nextCareer);
+                  onChange({
+                    career: nextCareer,
+                    groupName: found?.label ?? '',
+                    itemName: '',
+                    sub: 0,
+                    dur: 0,
+                  });
+                }}
+              >
+                <option value={0}>任意职业（自动选最划算）</option>
+                {!hasCurrent && step.career > 0 && (
+                  <option value={step.career}>
+                    {step.groupName || `职业 ${step.career}`}
+                  </option>
+                )}
+                {careerOptions.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              {careerOptions.length === 0 && (
+                <span className="mt-1 block text-[12px]">
+                  尚未读到职业目录，点下方「刷新目录」后会列出全部已解锁职业。
+                </span>
+              )}
+            </label>
+          );
+        })()}
 
         {step.kind === 'study' && (
           <label className="mt-3 block text-[12px]" style={{ color: C.muted }}>
@@ -496,7 +546,7 @@ function StepEditModal({
                   itemName: item.name,
                   sub: item.sub,
                   dur: item.durationMin,
-                  ...(step.kind === 'work' ? { career: item.career } : {}),
+                  ...(step.kind === 'work' ? { career: item.career, groupName: item.careerName || step.groupName } : {}),
                   ...(step.kind === 'study' ? { attr: item.attr } : {}),
                 });
               }}
@@ -507,6 +557,7 @@ function StepEditModal({
                   {it.name} · {durationText(it.durationMin)}
                   {step.kind === 'study' && it.attr ? ` · +${it.attr}` : ''}
                   {step.kind === 'study' && it.fee > 0 ? ` · 学费 ${it.fee}` : ''}
+                  {!it.canDo ? ' · 当前暂不可做' : ''}
                 </option>
               ))}
             </select>
@@ -514,7 +565,7 @@ function StepEditModal({
           {onRefreshCatalog && (
             <button
               type="button"
-              className="mt-1 text-[11px]"
+              className="mt-1 text-[12px]"
               style={{ color: C.accent }}
               disabled={refreshing}
               onClick={async () => {
