@@ -8,7 +8,8 @@ dist/
 *.sqlite
 *.log
 .tmp/
-data/
+data/*
+!data/qsign/
 qsign-server/
 node_modules/data/
 *.session.json
