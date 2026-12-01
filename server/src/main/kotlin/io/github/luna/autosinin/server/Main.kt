@@ -11,6 +11,11 @@ import io.github.luna.autosinin.server.core.StubProtoTransport
 import io.github.luna.autosinin.server.engine.DailyWindowPlanner
 import io.github.luna.autosinin.server.engine.TaskEngine
 import io.github.luna.autosinin.server.engine.TaskScheduler
+import io.github.luna.autosinin.server.pet.PetCycleRunner
+import io.github.luna.autosinin.server.pet.PetLedgerStore
+import io.github.luna.autosinin.server.pet.PetRuntime
+import io.github.luna.autosinin.server.pet.PetSchedulerService
+import io.github.luna.autosinin.server.pet.PetService
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import java.io.File
@@ -30,9 +35,11 @@ fun main() {
     val scheduleEnd = System.getenv("AUTOSININ_SCHEDULE_END") ?: "06:00"
     val scheduleEnabled = System.getenv("AUTOSININ_SCHEDULE_ENABLED")?.toBooleanStrictOrNull() ?: true
     val dailyWindowEnabled = System.getenv("AUTOSININ_DAILY_WINDOW_ENABLED")?.toBooleanStrictOrNull() ?: true
+    val petEnabled = System.getenv("AUTOSININ_PET_ENABLED")?.toBooleanStrictOrNull() ?: true
 
     val ledger = SqliteAccountLedger(dbPath)
     val planner = DailyWindowPlanner(ledger)
+    val presenceStore = io.github.luna.autosinin.server.core.PresenceStore(ledger)
     val sessionManager = AcidifySessionManager(
         ledger = ledger,
         sessionDir = sessionDir,
@@ -41,7 +48,12 @@ fun main() {
         httpProxy = httpProxy,
         protocolMode = protocolMode,
         windowGate = { uin ->
-            !dailyWindowEnabled || planner.planFor(uin).isOnlineWindow(System.currentTimeMillis())
+            when (presenceStore.modeOf(uin)) {
+                io.github.luna.autosinin.server.core.PresenceMode.MANUAL_ONLINE -> true
+                io.github.luna.autosinin.server.core.PresenceMode.MANUAL_OFFLINE -> false
+                io.github.luna.autosinin.server.core.PresenceMode.AUTO ->
+                    !dailyWindowEnabled || planner.planFor(uin).isOnlineWindow(System.currentTimeMillis())
+            }
         },
     )
     sessionManager.restoreAllSessions()
@@ -83,8 +95,54 @@ fun main() {
     )
     scheduler.start()
 
+    // —— QQ 宠物托管：独立节拍器，与主任务共用同一每日在线窗口与长连接 ——
+    val petStore = PetLedgerStore(ledger)
+    val petRuntime = PetRuntime(transport)
+    val petWindowEndAt: (String, Long) -> Long = { uin, now ->
+        if (!dailyWindowEnabled || presenceStore.modeOf(uin) != io.github.luna.autosinin.server.core.PresenceMode.AUTO) {
+            0L
+        } else {
+            scheduler.windowStatus(uin, now).endAtMs
+        }
+    }
+    val petRunner = PetCycleRunner(
+        store = petStore,
+        runtime = petRuntime,
+        windowEndAt = petWindowEndAt,
+        notifier = io.github.luna.autosinin.server.pet.PetWebhookNotifier::send,
+    )
+    val petScheduler = PetSchedulerService(
+        ledger = ledger,
+        store = petStore,
+        executor = petRunner,
+        enabled = petEnabled,
+        windowActive = { uin, now ->
+            when (presenceStore.modeOf(uin)) {
+                io.github.luna.autosinin.server.core.PresenceMode.MANUAL_ONLINE -> true
+                io.github.luna.autosinin.server.core.PresenceMode.MANUAL_OFFLINE -> false
+                io.github.luna.autosinin.server.core.PresenceMode.AUTO ->
+                    !dailyWindowEnabled || scheduler.isInsideWindow(uin, now)
+            }
+        },
+        windowEndAt = petWindowEndAt,
+        isOnline = { uin -> sessionManager.isOnline(uin) },
+    )
+    petScheduler.start()
+    val petService = PetService(
+        ledger = ledger,
+        store = petStore,
+        runner = petRunner,
+        scheduler = petScheduler,
+        connectUin = { uin -> sessionManager.connect(uin) },
+        disconnectUin = { uin, reason -> sessionManager.disconnect(uin, reason) },
+        isOnline = { uin -> sessionManager.isOnline(uin) },
+        windowStage = { uin -> scheduler.windowStatus(uin).let { it.stage to it.window } },
+        windowEndAt = { uin -> petWindowEndAt(uin, System.currentTimeMillis()) },
+    )
+
     Runtime.getRuntime().addShutdownHook(
         Thread {
+            petScheduler.stop()
             scheduler.stop()
             sessionManager.shutdown()
         },
@@ -98,6 +156,8 @@ fun main() {
             engine = engine,
             scheduler = scheduler,
             sessionManager = sessionManager,
+            petService = petService,
+            petRuntime = petRuntime,
         )
     }.start(wait = true)
 }

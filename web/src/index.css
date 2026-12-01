@@ -81,3 +81,218 @@ body,
 .animate-sheet-in {
   animation: sheetIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+
+/* ─── Autoqqpet / Aevum 设计语言（纸与墨；颜色只留给宠物此刻在做的事） ─── */
+.aevum {
+  --aev-canvas: #f6f5f2;
+  --aev-surface: #ffffff;
+  --aev-raised: #ffffff;
+  --aev-sunken: #efede8;
+  --aev-line: #e6e3dc;
+  --aev-line-strong: #d6d2c9;
+  --aev-ink: #17161b;
+  --aev-muted: #66636d;
+  --aev-faint: #a5a2aa;
+  --aev-accent: #0b7d75;
+  --aev-on-accent: #ffffff;
+  --aev-accent-soft: #e2f2ef;
+  --aev-study: #2a64a3;
+  --aev-work: #b35a00;
+  --aev-adventure: #0b7a6e;
+  --aev-care: #c92a62;
+  --aev-rest: #66636d;
+  --aev-success: #12784a;
+  --aev-warning: #a65a00;
+  --aev-danger: #c0302b;
+  --aev-pet-body: #ffffff;
+  background-color: var(--aev-canvas);
+  color: var(--aev-ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  .aevum {
+    --aev-canvas: #0d0d11;
+    --aev-surface: #16161c;
+    --aev-raised: #1d1d24;
+    --aev-sunken: #101015;
+    --aev-line: #26262f;
+    --aev-line-strong: #34343f;
+    --aev-ink: #f3f2f6;
+    --aev-muted: #a6a4ae;
+    --aev-faint: #5e5c66;
+    --aev-accent: #5fd3c6;
+    --aev-on-accent: #0b1f1d;
+    --aev-accent-soft: #15302d;
+    --aev-study: #8ab8ec;
+    --aev-work: #f2a646;
+    --aev-adventure: #3fd0bd;
+    --aev-care: #ff7eaa;
+    --aev-rest: #a6a4ae;
+    --aev-success: #4cd992;
+    --aev-warning: #f5b547;
+    --aev-danger: #ff6e6a;
+    --aev-pet-body: #f4f2fa;
+  }
+}
+
+.aev-card {
+  background-color: var(--aev-surface);
+  border: 1px solid var(--aev-line);
+  border-radius: 22px;
+}
+
+.aev-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 28px;
+  padding: 20px;
+  background-color: var(--aev-surface);
+  border: 1px solid var(--aev-line);
+}
+
+.aev-section-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--aev-muted);
+  padding: 0 4px;
+}
+
+.aev-seg {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 16px;
+  background-color: var(--aev-sunken);
+}
+
+.aev-seg > button {
+  flex: 1 1 0;
+  min-height: 40px;
+  border-radius: 12px;
+  padding: 6px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--aev-ink);
+  transition: background-color 0.18s ease, box-shadow 0.18s ease, color 0.18s ease;
+}
+
+.aev-seg > button[data-active='true'] {
+  background-color: var(--aev-surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  color: var(--aev-accent);
+}
+
+.aev-seg > button:disabled {
+  color: var(--aev-faint);
+  cursor: not-allowed;
+}
+
+.aev-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.aev-input {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--aev-line);
+  background-color: var(--aev-sunken);
+  color: var(--aev-ink);
+  padding: 8px 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.aev-input:focus {
+  border-color: var(--aev-accent);
+}
+
+.aev-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: opacity 0.15s ease;
+}
+
+.aev-btn:disabled {
+  opacity: 0.45;
+}
+
+.aev-btn-primary {
+  background-color: var(--aev-accent);
+  color: var(--aev-on-accent);
+}
+
+.aev-btn-secondary {
+  background-color: var(--aev-sunken);
+  color: var(--aev-ink);
+}
+
+.aev-scroll {
+  scrollbar-width: thin;
+}
+
+.aev-tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes aev-breath {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(0.985, 1.03); }
+}
+
+@keyframes aev-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.08); }
+}
+
+@keyframes aev-glow {
+  0%, 100% { opacity: 0.75; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.03); }
+}
+
+@keyframes aev-sweep {
+  0% { transform: translateX(-60%); }
+  100% { transform: translateX(160%); }
+}
+
+.aev-pet-breath {
+  transform-origin: 50% 88%;
+  animation: aev-breath 3.2s cubic-bezier(0.2, 0, 0, 1) infinite;
+}
+
+.aev-pet-blink {
+  transform-origin: 50% 50%;
+  animation: aev-blink 4.2s linear infinite;
+}
+
+.aev-glow {
+  animation: aev-glow 4.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aev-pet-breath, .aev-pet-blink, .aev-glow, .aev-sweep { animation: none !important; }
+}
+
+.aev-sheet {
+  animation: sheetIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aev-scroll-soft {
+  scrollbar-color: var(--aev-line-strong) transparent;
+}

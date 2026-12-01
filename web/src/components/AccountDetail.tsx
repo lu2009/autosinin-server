@@ -24,6 +24,7 @@ import {
 } from '../api';
 import { ActivityRing } from './ActivityRing';
 import { QqAvatar } from './QqAvatar';
+import { PetPanel } from './PetPanel';
 
 interface AccountDetailProps {
   account: AccountDto;
@@ -49,7 +50,7 @@ interface AccountDetailProps {
   onOpenMobileSidebar: () => void;
 }
 
-type TabKey = 'overview' | 'remote' | 'activity';
+type TabKey = 'overview' | 'remote' | 'activity' | 'pet';
 
 function windowStageLabel(stage?: string) {
   switch (stage) {
@@ -102,7 +103,10 @@ export function AccountDetail({
   onRefreshRemote,
   onOpenMobileSidebar,
 }: AccountDetailProps) {
-  const [tab, setTab] = useState<TabKey>('overview');
+  const [tab, setTab] = useState<TabKey>(() => {
+    const requested = new URLSearchParams(window.location.search).get('tab');
+    return requested === 'pet' || requested === 'remote' || requested === 'activity' ? requested : 'overview';
+  });
   const [remoteFilter, setRemoteFilter] = useState<'all' | 'undone' | 'vip'>('all');
   const [logFilter, setLogFilter] = useState('');
 
@@ -285,12 +289,13 @@ export function AccountDetail({
         </div>
 
         {/* Apple Segmented Control */}
-        <div className="mt-4 inline-grid grid-cols-3 rounded-xl p-1" style={{ backgroundColor: 'var(--apple-surface-secondary)' }}>
+        <div className="mt-4 inline-grid grid-cols-4 rounded-xl p-1" style={{ backgroundColor: 'var(--apple-surface-secondary)' }}>
           {(
             [
               ['overview', '今日任务'],
               ['remote', '0x9172 远端'],
               ['activity', '活动与日志'],
+              ['pet', 'QQ 宠物'],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -599,6 +604,8 @@ export function AccountDetail({
             )}
           </div>
         )}
+
+        {tab === 'pet' && <PetPanel uin={account.uin} />}
 
         {tab === 'activity' && (
           <div className="mx-auto max-w-5xl space-y-6">

@@ -189,7 +189,11 @@ export default function App() {
         }}
         loading={accountsLoading}
         selectedUin={selectedUin ?? activeAccount?.uin ?? null}
-        onSelect={setSelectedUin}
+        onSelect={(uin) => {
+          const w = window as unknown as { __petDirty?: boolean };
+          if (uin !== selectedUin && w.__petDirty && !window.confirm('当前账号有未保存的宠物策略，切换会丢失修改。继续？')) return;
+          setSelectedUin(uin);
+        }}
         onAddAccount={() => {
           setLoginInitialUin('');
           setLoginOpen(true);

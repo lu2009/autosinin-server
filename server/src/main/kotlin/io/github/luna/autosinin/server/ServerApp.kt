@@ -13,6 +13,21 @@ import io.github.luna.autosinin.server.engine.TaskExecutionResult
 import io.github.luna.autosinin.server.engine.TaskScheduler
 import io.github.luna.autosinin.server.core.PresenceMode
 import io.github.luna.autosinin.server.core.PresenceStore
+import io.github.luna.autosinin.server.pet.PetCatalogSnapshot
+import io.github.luna.autosinin.server.pet.PetDayReport
+import io.github.luna.autosinin.server.pet.PetFriendRef
+import io.github.luna.autosinin.server.pet.PetAlert
+import io.github.luna.autosinin.server.pet.PetPkRecord
+import io.github.luna.autosinin.server.pet.PetRewardPoint
+import io.github.luna.autosinin.server.pet.PetRewardSample
+import io.github.luna.autosinin.server.pet.PetSparkDay
+import io.github.luna.autosinin.server.pet.PetSparkFriendHistory
+import io.github.luna.autosinin.server.pet.PetSparkSnapshot
+import io.github.luna.autosinin.server.pet.PetPendingStory
+import io.github.luna.autosinin.server.pet.PetPolicyConfig
+import io.github.luna.autosinin.server.pet.PetRuntime
+import io.github.luna.autosinin.server.pet.PetService
+import io.github.luna.autosinin.server.pet.PetSchedulerStatus
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
@@ -21,6 +36,7 @@ import io.ktor.server.application.install
 import io.ktor.server.http.content.staticFiles
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.request.receive
+import io.ktor.server.request.receiveText
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondFile
 import io.ktor.server.response.respondText
@@ -36,6 +52,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 @Serializable
@@ -134,6 +154,107 @@ data class RunTasksRequest(
 )
 
 @Serializable
+data class PetPendingDto(
+    val storyId: String,
+    val kind: String,
+    val kindCn: String,
+    val name: String,
+    val dispatchedAtMs: Long,
+    val expectedEndAtMs: Long,
+    val durationSec: Long,
+    val external: Boolean,
+    val narrative: String,
+    /** 本趟是否带好友雇佣（工钱按雇佣账学习）。 */
+    val hired: Boolean,
+    val encouraged: Boolean,
+)
+
+@Serializable
+data class PetSchedulerDto(
+    val enabled: Boolean,
+    val running: Boolean,
+    val accountsInFlight: Int,
+    val lastCycleUin: String,
+    val lastCycleAtMs: Long,
+    val lastCycleDetail: String,
+)
+
+@Serializable
+data class PetTimelineDto(
+    val atMs: Long,
+    val kind: String,
+    val name: String,
+    val seconds: Long,
+    val note: String,
+)
+
+@Serializable
+data class PetOverviewDto(
+    val uin: String,
+    val nickname: String,
+    val enabled: Boolean,
+    val petId: String,
+    val petName: String,
+    val day: String,
+    val feel: Double,
+    val hunger: Double,
+    val clean: Double,
+    val total: Double,
+    val gold: Double,
+    val strength: Long,
+    val intel: Long,
+    val charm: Long,
+    val todayWork: Int,
+    val todayStudy: Int,
+    val todayAdventure: Int,
+    val goldStart: Long,
+    val expToday: Long,
+    val expCap: Long,
+    val fatigueMinutes: Int,
+    val minutes: Map<String, Int>,
+    val timeline: List<PetTimelineDto>,
+    val report: PetDayReport,
+    val yesterday: PetDayReport?,
+    val reports: List<PetDayReport>,
+    val scheduleCursor: Int,
+    val scheduleRound: Int,
+    val scheduleFinished: Boolean,
+    val scheduleStepCount: Map<String, Int>,
+    val scheduleStepMinutes: Map<String, Int>,
+    val pkExcludedUins: List<String>,
+    val pkHistory: List<PetPkRecord>,
+    val alerts: List<PetAlert>,
+    val sparkRoster: List<PetSparkSnapshot>,
+    val sparkRosterAtMs: Long,
+    val sparkPokedToday: List<String>,
+    val sparkHistory: List<PetSparkDay>,
+    val sparkFriendHistory: List<PetSparkFriendHistory>,
+    val learned: Map<String, PetRewardSample>,
+    val pausedUntilMs: Long,
+    val pauseReason: String,
+    val friendRosterCount: Int,
+    val friendRosterAtMs: Long,
+    val rewardHistory: List<PetRewardPoint>,
+    val advCapObserved: Int,
+    val advEvLive: Double,
+    val counters: Map<String, Int>,
+    val rewards: Map<String, Long>,
+    val pending: PetPendingDto?,
+    val nextWakeAtMs: Long,
+    val lastCycleAtMs: Long,
+    val lastAction: String,
+    val lastOutcome: String,
+    val lastError: String,
+    val online: Boolean,
+    val windowStage: String,
+    val dailyWindow: String,
+    val windowEndAtMs: Long,
+    val config: PetPolicyConfig,
+    val catalog: PetCatalogSnapshot,
+    val scheduler: PetSchedulerDto,
+)
+
+@Serializable
 data class LedgerEntryDto(
     val uin: String,
     val day: String,
@@ -211,6 +332,8 @@ fun Application.configureAutoSininModule(
     engine: TaskEngine,
     scheduler: TaskScheduler,
     sessionManager: AcidifySessionManager? = null,
+    petService: PetService? = null,
+    petRuntime: PetRuntime? = null,
 ) {
     install(ContentNegotiation) {
         json(
@@ -343,6 +466,7 @@ fun Application.configureAutoSininModule(
             if (deleted) {
                 // 只删数据库会让账号在后台继续挂机，重启后 restoreAllSessions 还会把它拉回来
                 sessionManager?.forgetAccount(uin)
+                petRuntime?.evict(uin)
                 call.respond(HttpStatusCode.OK, DeleteAccountResponse(deleted = true, uin = uin))
             } else {
                 call.respond(HttpStatusCode.NotFound, ErrorResponse("account not found"))
@@ -391,6 +515,231 @@ fun Application.configureAutoSininModule(
                 return@get
             }
             call.respond(tasks.map { StatusTaskDto(it.id, it.title, it.status, it.done, it.isVipTask) })
+        }
+
+        get("/api/accounts/{uin}/pet") {
+            val svc = petService
+            if (svc == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("宠物模块未启用"))
+                return@get
+            }
+            val uin = call.parameters["uin"].orEmpty()
+            val overview = svc.overview(uin)
+            if (overview == null) {
+                call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+                return@get
+            }
+            call.respond(overview.toDto())
+        }
+
+        post("/api/accounts/{uin}/pet/run") {
+            val svc = petService
+            if (svc == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("宠物模块未启用"))
+                return@post
+            }
+            val uin = call.parameters["uin"].orEmpty()
+            if (ledger.getAccount(uin) == null) {
+                call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+                return@post
+            }
+            val result = svc.runNowAsync(uin, "manual")
+            call.respond(
+                if (result.accepted) HttpStatusCode.Accepted else HttpStatusCode.Conflict,
+                RunAcceptedResponse(result.accepted, result.message),
+            )
+        }
+
+        post("/api/accounts/{uin}/pet/catalog/refresh") {
+            val svc = petService
+            if (svc == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("宠物模块未启用"))
+                return@post
+            }
+            val uin = call.parameters["uin"].orEmpty()
+            val snap = svc.refreshCatalog(uin)
+            if (snap == null) {
+                call.respond(HttpStatusCode.Conflict, ErrorResponse("账号离线或还没读到目录，请先上线/巡检一次"))
+            } else {
+                call.respond(snap)
+            }
+        }
+
+        post("/api/accounts/{uin}/pet/pause") {
+            val svc = petService
+            if (svc == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("宠物模块未启用"))
+                return@post
+            }
+            val uin = call.parameters["uin"].orEmpty()
+            val body = runCatching { Json.parseToJsonElement(call.receiveText()).jsonObject }.getOrNull()
+            val minutes = body?.get("minutes")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 60
+            val reason = body?.get("reason")?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (!svc.pause(uin, minutes, reason)) {
+                call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+                return@post
+            }
+            call.respond(svc.overview(uin)!!.toDto())
+        }
+
+        put("/api/accounts/{uin}/pet/friends/meta") {
+            val svc = petService
+            if (svc == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("宠物模块未启用"))
+                return@put
+            }
+            val uin = call.parameters["uin"].orEmpty()
+            val items = runCatching {
+                Json.parseToJsonElement(call.receiveText()).jsonObject["friends"]!!.jsonArray.mapNotNull { e ->
+                    val o = e.jsonObject
+                    val u = o["uin"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    if (u.isBlank()) null else PetFriendRef(
+                        uin = u,
+                        nick = o["nick"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        petId = o["petId"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        remark = o["remark"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        group = o["group"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    )
+                }
+            }.getOrElse {
+                call.respond(HttpStatusCode.BadRequest, ErrorResponse("好友备注 JSON 不合法：${it.message}"))
+                return@put
+            }
+            if (!svc.updateFriendMeta(uin, items)) {
+                call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+                return@put
+            }
+            call.respond(svc.friendRoster(uin) ?: emptyList<PetFriendRef>())
+        }
+
+        get("/api/accounts/{uin}/pet/friends") {
+            val svc = petService
+            if (svc == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("宠物模块未启用"))
+                return@get
+            }
+            val uin = call.parameters["uin"].orEmpty()
+            val force = call.request.queryParameters["refresh"] == "1"
+            val friends = svc.friendRoster(uin, force)
+                ?: return@get call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+            call.respond(friends)
+        }
+
+        post("/api/accounts/{uin}/pet/spark/poke-batch") {
+            val svc = petService
+            if (svc == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("宠物模块未启用"))
+                return@post
+            }
+            val uin = call.parameters["uin"].orEmpty()
+            val targets = runCatching {
+                Json.parseToJsonElement(call.receiveText()).jsonObject["uins"]!!.jsonArray
+                    .mapNotNull { it.jsonPrimitive.contentOrNull }
+            }.getOrElse {
+                call.respond(HttpStatusCode.BadRequest, ErrorResponse("缺少 uins"))
+                return@post
+            }
+            val count = svc.pokeSparkBatch(uin, targets)
+                ?: return@post call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+            call.respond(mapOf("ok" to (count > 0), "count" to count))
+        }
+
+        post("/api/accounts/{uin}/pet/spark/poke") {
+            val svc = petService
+            if (svc == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("宠物模块未启用"))
+                return@post
+            }
+            val uin = call.parameters["uin"].orEmpty()
+            val target = runCatching {
+                Json.parseToJsonElement(call.receiveText()).jsonObject["uin"]?.jsonPrimitive?.contentOrNull
+            }.getOrNull().orEmpty()
+            if (target.isBlank()) {
+                call.respond(HttpStatusCode.BadRequest, ErrorResponse("缺少好友 uin"))
+                return@post
+            }
+            if (!svc.pokeSpark(uin, target)) {
+                call.respond(HttpStatusCode.BadGateway, ErrorResponse("补踩失败（服务器拒绝或未就绪）"))
+                return@post
+            }
+            call.respond(svc.overview(uin)!!.toDto())
+        }
+
+        post("/api/accounts/{uin}/pet/alerts/dismiss") {
+            val svc = petService
+            if (svc == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("宠物模块未启用"))
+                return@post
+            }
+            val uin = call.parameters["uin"].orEmpty()
+            val id = runCatching {
+                Json.parseToJsonElement(call.receiveText()).jsonObject["id"]?.jsonPrimitive?.contentOrNull
+            }.getOrNull().orEmpty()
+            if (id.isBlank() || !svc.dismissAlert(uin, id)) {
+                call.respond(HttpStatusCode.BadRequest, ErrorResponse("缺少提醒 id 或账号不存在"))
+                return@post
+            }
+            call.respond(svc.overview(uin)!!.toDto())
+        }
+
+        post("/api/accounts/{uin}/pet/pk/unblock") {
+            val svc = petService
+            if (svc == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("宠物模块未启用"))
+                return@post
+            }
+            val uin = call.parameters["uin"].orEmpty()
+            val target = runCatching {
+                kotlinx.serialization.json.Json.parseToJsonElement(call.receiveText())
+                    .jsonObject["uin"]?.jsonPrimitive?.contentOrNull
+            }.getOrNull()
+            if (!svc.unblockPk(uin, target)) {
+                call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+                return@post
+            }
+            call.respond(svc.overview(uin)!!.toDto())
+        }
+
+        get("/api/accounts/{uin}/pet/config") {
+            val svc = petService
+            if (svc == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("宠物模块未启用"))
+                return@get
+            }
+            val uin = call.parameters["uin"].orEmpty()
+            if (ledger.getAccount(uin) == null) {
+                call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+                return@get
+            }
+            call.respond(svc.overview(uin)?.config ?: PetPolicyConfig())
+        }
+
+        put("/api/accounts/{uin}/pet/config") {
+            val svc = petService
+            if (svc == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("宠物模块未启用"))
+                return@put
+            }
+            val uin = call.parameters["uin"].orEmpty()
+            if (ledger.getAccount(uin) == null) {
+                call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+                return@put
+            }
+            val body = call.receiveText()
+            val updated = runCatching { svc.updateConfigJson(uin, body) }.getOrElse {
+                call.respond(HttpStatusCode.BadRequest, ErrorResponse("invalid body: ${it.message}"))
+                return@put
+            }
+            call.respond(updated)
+        }
+
+        get("/api/pet/scheduler") {
+            val svc = petService
+            if (svc == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("宠物模块未启用"))
+                return@get
+            }
+            call.respond(svc.schedulerStatus().toDto())
         }
 
         post("/api/accounts/{uin}/run") {
@@ -722,6 +1071,96 @@ private val TASK_CATALOG: List<TaskMetaDto> = listOf(
     TaskMetaDto("add_friend", "加一位好友", "社交关系", 23),
     TaskMetaDto("song_exchange", "听歌领金币兑换加速", "小游戏与广告", 1020),
     TaskMetaDto("yuanbao_try", "去元宝体验技能", "小游戏与广告", 1052),
+)
+
+private fun PetSchedulerStatus.toDto(): PetSchedulerDto = PetSchedulerDto(
+    enabled = enabled,
+    running = running,
+    accountsInFlight = accountsInFlight,
+    lastCycleUin = lastCycleUin,
+    lastCycleAtMs = lastCycleAtMs,
+    lastCycleDetail = lastCycleDetail,
+)
+
+private fun PetPendingStory.toDto(): PetPendingDto = PetPendingDto(
+    storyId = storyId,
+    kind = kind,
+    kindCn = kindCn,
+    name = name,
+    dispatchedAtMs = dispatchedAtMs,
+    expectedEndAtMs = expectedEndAtMs,
+    durationSec = durationSec,
+    external = external,
+    narrative = narrative,
+    hired = hired,
+    encouraged = encouraged,
+)
+
+private fun io.github.luna.autosinin.server.pet.PetOverview.toDto(): PetOverviewDto = PetOverviewDto(
+    uin = uin,
+    nickname = nickname,
+    enabled = config.enabled,
+    petId = state.petId,
+    petName = state.petName,
+    day = state.day,
+    feel = state.values.feel,
+    hunger = state.values.hunger,
+    clean = state.values.clean,
+    total = state.values.total,
+    gold = state.values.gold,
+    strength = state.strength,
+    intel = state.intel,
+    charm = state.charm,
+    todayWork = todayWork,
+    todayStudy = todayStudy,
+    todayAdventure = todayAdventure,
+    goldStart = state.dayStartGold,
+    expToday = state.dailyExpToday,
+    expCap = state.dailyExpCap,
+    fatigueMinutes = state.fatigueMinutes,
+    minutes = state.minutesByKind,
+    timeline = state.timeline.map {
+        PetTimelineDto(it.atMs, it.kind, it.name, it.seconds, it.note)
+    },
+    report = state.report(),
+    yesterday = state.yesterdayReport,
+    reports = state.reportHistory,
+    scheduleCursor = state.scheduleCursor,
+    scheduleRound = state.scheduleRound,
+    scheduleFinished = state.scheduleFinished,
+    scheduleStepCount = state.scheduleStepCount,
+    scheduleStepMinutes = state.scheduleStepMinutes,
+    pkExcludedUins = state.pkExcludedUins,
+    pkHistory = state.pkHistory,
+    alerts = state.alerts,
+    sparkRoster = state.sparkRoster,
+    sparkRosterAtMs = state.sparkRosterAtMs,
+    sparkPokedToday = state.sparkPokedToday,
+    sparkHistory = state.sparkHistory,
+    sparkFriendHistory = state.sparkFriendHistory,
+    learned = state.rewardSamples,
+    pausedUntilMs = state.pausedUntilMs,
+    pauseReason = state.pauseReason,
+    friendRosterCount = state.friendRoster.size,
+    friendRosterAtMs = state.friendRosterAtMs,
+    rewardHistory = state.rewardHistory,
+    advCapObserved = state.advCapObserved,
+    advEvLive = state.advEvLive,
+    counters = state.counters,
+    rewards = todayRewards,
+    pending = state.pending?.toDto(),
+    nextWakeAtMs = state.nextWakeAtMs,
+    lastCycleAtMs = state.lastCycleAtMs,
+    lastAction = state.lastAction,
+    lastOutcome = state.lastOutcome,
+    lastError = state.lastError,
+    online = online,
+    windowStage = windowStage,
+    dailyWindow = dailyWindow,
+    windowEndAtMs = windowEndAtMs,
+    config = config,
+    catalog = state.catalog,
+    scheduler = scheduler.toDto(),
 )
 
 private val backgroundScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
