@@ -2,6 +2,7 @@ package io.github.luna.autosinin.qsign
 
 import com.github.unidbg.AndroidEmulator
 import com.github.unidbg.Emulator
+import com.github.unidbg.arm.backend.Unicorn2Factory
 import com.github.unidbg.arm.context.Arm64RegisterContext
 import com.github.unidbg.file.linux.AndroidFileIO
 import com.github.unidbg.linux.ARM64SyscallHandler
@@ -61,7 +62,7 @@ class FekitEmulator(
         rootDir.mkdirs()
         File(rootDir, "data/data/com.tencent.mobileqq/files/5463306EE50FE3AA").mkdirs()
 
-        emulator = object : AndroidARM64Emulator("com.tencent.mobileqq", rootDir, emptyList()) {
+        emulator = object : AndroidARM64Emulator("com.tencent.mobileqq", rootDir, listOf(Unicorn2Factory(true))) {
             override fun createSyscallHandler(svcMemory: SvcMemory): UnixSyscallHandler<AndroidFileIO> {
                 return object : ARM64SyscallHandler(svcMemory) {
                     override fun clock_gettime(emulator: Emulator<*>): Int {

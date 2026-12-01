@@ -1,4 +1,21 @@
 services:
+  qsign:
+    # 可选：qsign 容器在 Linux/Unidbg 原生库上仍需验证；默认不启动，使用宿主机 8081
+    profiles: ["qsign"]
+    build:
+      context: .
+      dockerfile: qsign-server/Dockerfile
+    container_name: autosinin-qsign
+    restart: unless-stopped
+    environment:
+      TZ: "Asia/Shanghai"
+      QSIGN_PORT: "8081"
+      QSIGN_FEKIT_PATH: "/app/data/qsign/libfekit.so"
+      QSIGN_QSEC_PATH: "/app/data/qsign/libQSec.so"
+    # 只在 Compose 内网提供，不映射到宿主机/公网
+    expose:
+      - "8081"
+
   autosinin-server:
     build: .
     container_name: autosinin-server

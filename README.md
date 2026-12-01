@@ -13,6 +13,7 @@
   - `protocol/`：`MiniGameStatus`、`DramaSso`、`VipSign`、`MiniGameArena`、`VisitReport`、`FeedReadTask`、`DailySignCards`、`WelfareClaim`、`MiniGameProtocolSession`、`FarmGateway`、`TaskPageAction`
   - `server/engine/TaskEngine.kt` & `TaskScheduler.kt`：任务编排与周期调度
   - `server/ServerApp.kt` & `Main.kt`：Ktor Netty 服务与内置 Web 控制台
+  - `protocol/pet/` + `server/pet/`：从 Autoqqpet 迁入的 QQ 宠物协议层、多账号状态机、独立节拍调度与控制台面板（见 `docs/PET_MIGRATION.md`）
 
 ## 运行与测试
 
@@ -35,6 +36,8 @@
 | `AUTOSININ_GATEWAY_TOKEN` | 空 | 网关 Bearer Token |
 | `AUTOSININ_SCHEDULE_INTERVAL_MIN` | `360` | 自动调度间隔（分钟） |
 | `AUTOSININ_SCHEDULE_ENABLED` | `true` | 是否开启定时调度 |
+| `AUTOSININ_DAILY_WINDOW_ENABLED` | `true` | 是否启用每日随机在线窗口（关闭后常在线） |
+| `AUTOSININ_PET_ENABLED` | `true` | 是否启用 QQ 宠物独立节拍器 |
 
 ## 管理接口
 
@@ -47,3 +50,9 @@
 - `POST /api/accounts/{uin}/run`：手动触发指定账号任务
 - `GET /api/scheduler` / `POST /api/scheduler/run`：调度器状态与全量触发
 - `GET /api/runs` / `GET /api/logs`：执行记录与服务日志
+- `GET /api/accounts/{uin}/pet`：QQ 宠物面板（四维、金币、pending、策略、调度状态）
+- `POST /api/accounts/{uin}/pet/run`：手动触发一轮宠物巡检
+- `GET|PUT /api/accounts/{uin}/pet/config`：读取/部分更新宠物托管策略
+- `GET /api/pet/scheduler`：宠物节拍器状态
+
+> QQ 宠物迁移的架构映射、状态键、调度语义与未迁移清单见 `docs/PET_MIGRATION.md`。

@@ -1,0 +1,14 @@
+.git
+.gradle
+.idea
+**/build
+**/node_modules
+**/dist
+**/.DS_Store
+data/*
+!data/qsign
+*.db
+*.sqlite
+*.log
+*.session.json
+sign-server

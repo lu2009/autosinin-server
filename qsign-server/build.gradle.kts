@@ -23,6 +23,7 @@ val ktorVersion = "3.1.1"
 
 dependencies {
     implementation("com.github.zhkl0228:unidbg-android:0.9.9")
+    implementation("com.github.zhkl0228:unidbg-unicorn2:0.9.9")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
     implementation("io.ktor:ktor-server-core-jvm:$ktorVersion")
     implementation("io.ktor:ktor-server-netty-jvm:$ktorVersion")
