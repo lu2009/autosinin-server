@@ -5,6 +5,7 @@ import io.github.luna.autosinin.protocol.pet.PetFatigueText
 import io.github.luna.autosinin.protocol.pet.PetGateway
 import io.github.luna.autosinin.protocol.pet.PetProto
 import io.github.luna.autosinin.protocol.pet.PetResult
+import io.github.luna.autosinin.protocol.pet.SceneOption
 import io.github.luna.autosinin.protocol.pet.StartedStory
 import io.github.luna.autosinin.protocol.pet.api.PetApis
 
@@ -23,6 +24,9 @@ internal class PetScheduleResolver(
         val step: ScheduledStep? = null,
         val decision: PetDecision? = null,
         val stopReason: String? = null,
+        /** true = 由例外规则改做的替代任务，开工时不得计入原步骤进度。 */
+        val altAction: Boolean = false,
+        val blocked: ScheduleBlock = ScheduleBlock.NONE,
     )
 
     private fun payTired(state: PetAccountState, cfg: PetPolicyConfig): Boolean =
@@ -53,6 +57,27 @@ internal class PetScheduleResolver(
         else -> ""
     }
 
+    /**
+     * 钉选步候选集（1:1 移植自 `SchedulePlanner.pinnedPool`）：
+     * 按【组+时长】严格匹配；没存 dur 时依次按 sub、itemName 反查目标时长，找不到报 NO_SUCH_SUB。
+     */
+    private fun <T> pinnedPool(
+        step: PetScheduleStep,
+        group: List<T>,
+        pool: List<T>,
+        subOf: (T) -> Long,
+        durOf: (T) -> Int,
+        nameOf: (T) -> String,
+    ): List<T>? {
+        if (step.sub <= 0L && step.dur <= 0) return group
+        val targetDur = when {
+            step.dur > 0 -> step.dur
+            else -> group.firstOrNull { subOf(it) == step.sub }?.let(durOf)
+                ?: pool.firstOrNull { step.itemName.isNotBlank() && nameOf(it) == step.itemName }?.let(durOf)
+        } ?: return null
+        return group.filter { durOf(it) == targetDur }.ifEmpty { null }
+    }
+
     private fun pickScheduled(
         apis: PetApis,
         cfg: PetPolicyConfig,
@@ -61,90 +86,64 @@ internal class PetScheduleResolver(
         step: PetScheduleStep,
         nowMs: Long,
     ): SchedulePick {
-        val windowEnd = env.windowEndAt(apis.session.uin, nowMs)
+        // 排班是用户指令：无视 penalizedSubs 与 rate<=0，rate 仅用于同一步内择优（对齐 SchedulePlanner.entryFor）
         return when (step.kind) {
             "study" -> {
-                val all = catalog.courses.filter { it.canDo && it.durationMin > 0 }
-                val byGroupAndDur = all.filter {
-                    (step.attr.isBlank() || attrName(it.attr) == step.attr) &&
-                        (step.dur <= 0 || it.durationMin == step.dur)
-                }
-                val exact = if (step.sub > 0 || step.itemName.isNotBlank()) {
-                    byGroupAndDur.filter {
-                        (step.sub <= 0 || it.subEventType == step.sub) &&
-                            (step.itemName.isBlank() || it.name == step.itemName)
-                    }
-                } else {
-                    byGroupAndDur
-                }
-                val grouped = exact.ifEmpty { byGroupAndDur }
-                if (grouped.isEmpty()) {
-                    return SchedulePick(block = if (step.attr.isNotBlank() || step.dur > 0) ScheduleBlock.NO_SUCH_SUB else ScheduleBlock.NOT_DOABLE)
-                }
-                val budget = (state.values.gold - cfg.reserveGold).coerceAtLeast(0.0)
-                val affordable = grouped.filter { it.fee <= 0 || it.fee <= budget }
-                if (affordable.isEmpty()) return SchedulePick(block = ScheduleBlock.NO_MONEY)
-                val d = PetPlanner.choose(
-                    cfg = cfg.copy(goal = PetGoal.ATTR, usePlanner = false, studyAttr = ""),
-                    state = state,
-                    values = state.values,
-                    catalog = PetCatalog(courses = affordable),
-                    nowMs = nowMs,
-                    windowEndAtMs = windowEnd,
-                    zone = env.zone,
+                val pool = catalog.courses.filter { it.canDo && it.durationMin > 0 }
+                if (pool.isEmpty()) return SchedulePick(block = ScheduleBlock.NOT_DOABLE)
+                val group = if (step.attr.isBlank()) pool else pool.filter { attrName(it.attr) == step.attr }
+                if (group.isEmpty()) return SchedulePick(block = ScheduleBlock.NO_SUCH_SUB)
+                val tiered = pinnedPool(step, group, pool, { it.subEventType }, { it.durationMin }, { it.name })
+                    ?: return SchedulePick(block = ScheduleBlock.NO_SUCH_SUB)
+                val canPay = tiered.filter { it.fee <= 0 || (state.values.gold - it.fee) >= cfg.reserveGold }
+                if (canPay.isEmpty()) return SchedulePick(block = ScheduleBlock.NO_MONEY)
+                val best = canPay.maxByOrNull { PetDayRate.courseRate(it) } ?: return SchedulePick(block = ScheduleBlock.NOT_DOABLE)
+                SchedulePick(
+                    PetDecision(
+                        kind = PetActionKind.START_STUDY,
+                        reason = "排班学习「${best.name}」(${best.durationMin}分钟)",
+                        option = SceneOption(best.name, best.subEventType, best.canDo, duration = "${best.durationMin}分钟", reward = ""),
+                        costGold = best.fee,
+                    ),
                 )
-                if (d.kind == PetActionKind.IDLE || d.option == null) SchedulePick(block = ScheduleBlock.NOT_DOABLE) else SchedulePick(d)
             }
             "work" -> {
-                val all = catalog.jobs.filter { it.canDo && it.durationMin > 0 }
-                val byGroupAndDur = all.filter {
-                    (step.career <= 0 || it.careerType == step.career) &&
-                        (step.dur <= 0 || it.durationMin == step.dur)
-                }
-                val exact = if (step.sub > 0 || step.itemName.isNotBlank()) {
-                    byGroupAndDur.filter {
-                        (step.sub <= 0 || it.subEventType == step.sub) &&
-                            (step.itemName.isBlank() || it.name == step.itemName)
-                    }
-                } else {
-                    byGroupAndDur
-                }
-                val grouped = exact.ifEmpty { byGroupAndDur }
-                if (grouped.isEmpty()) {
-                    return SchedulePick(block = if (step.career > 0 || step.dur > 0) ScheduleBlock.NO_SUCH_SUB else ScheduleBlock.NOT_DOABLE)
-                }
-                val d = PetPlanner.choose(
-                    cfg = cfg.copy(goal = PetGoal.GOLD, usePlanner = false, preferCareerType = 0),
-                    state = state,
-                    values = state.values,
-                    catalog = PetCatalog(jobs = grouped),
-                    nowMs = nowMs,
-                    windowEndAtMs = windowEnd,
-                    zone = env.zone,
+                val pool = catalog.jobs.filter { it.canDo && it.durationMin > 0 }
+                if (pool.isEmpty()) return SchedulePick(block = ScheduleBlock.NOT_DOABLE)
+                val group = if (step.career <= 0L) pool else pool.filter { it.careerType == step.career }
+                if (group.isEmpty()) return SchedulePick(block = ScheduleBlock.NO_SUCH_SUB)
+                val tiered = pinnedPool(step, group, pool, { it.subEventType }, { it.durationMin }, { it.name })
+                    ?: return SchedulePick(block = ScheduleBlock.NO_SUCH_SUB)
+                val best = tiered.maxByOrNull { PetDayRate.jobRate(it) } ?: return SchedulePick(block = ScheduleBlock.NOT_DOABLE)
+                SchedulePick(
+                    PetDecision(
+                        kind = PetActionKind.START_WORK,
+                        reason = "排班打工「${best.name}」(${best.durationMin}分钟)",
+                        option = SceneOption(best.name, best.subEventType, best.canDo, duration = "${best.durationMin}分钟", reward = ""),
+                        careerType = best.careerType,
+                    ),
                 )
-                if (d.kind == PetActionKind.IDLE || d.option == null) SchedulePick(block = ScheduleBlock.NOT_DOABLE) else SchedulePick(d)
             }
             "adventure" -> {
                 if (capped(cfg, state, "adventure", ignoreAdventureCap = true)) return SchedulePick(block = ScheduleBlock.QUOTA)
-                val grouped = catalog.adventures.filter {
-                    it.canDo &&
-                        (step.sub <= 0 || it.subEventType == step.sub) &&
-                        (step.dur <= 0 || it.durationMin == step.dur) &&
-                        (step.itemName.isBlank() || it.name == step.itemName)
+                val pool = catalog.adventures.filter { it.canDo }
+                if (pool.isEmpty()) return SchedulePick(block = ScheduleBlock.NOT_DOABLE)
+                val tiered = when {
+                    step.itemName.isNotBlank() -> pool.filter { it.name == step.itemName }
+                    step.sub > 0L -> pool.filter { it.subEventType == step.sub }
+                    else -> pool
                 }
-                if (grouped.isEmpty()) {
-                    return SchedulePick(block = if (step.dur > 0 || step.itemName.isNotBlank()) ScheduleBlock.NO_SUCH_SUB else ScheduleBlock.NOT_DOABLE)
-                }
-                val d = PetPlanner.choose(
-                    cfg = cfg.copy(goal = PetGoal.GOLD, usePlanner = false, preferAdventureName = ""),
-                    state = state,
-                    values = state.values,
-                    catalog = PetCatalog(adventures = grouped),
-                    nowMs = nowMs,
-                    windowEndAtMs = windowEnd,
-                    zone = env.zone,
+                if (tiered.isEmpty()) return SchedulePick(block = ScheduleBlock.NO_SUCH_SUB)
+                val tripMinutes = state.advTripMinutesByName()
+                val best = tiered.maxByOrNull { PetDayRate.adventureRate(it, tripMinutes[it.name]) }
+                    ?: return SchedulePick(block = ScheduleBlock.NOT_DOABLE)
+                SchedulePick(
+                    PetDecision(
+                        kind = PetActionKind.START_ADVENTURE,
+                        reason = "排班冒险「${best.name}」",
+                        option = SceneOption(best.name, best.subEventType, best.canDo, duration = if (best.durationSec in 1..299) "${best.durationSec}秒" else "${best.durationMin}分钟", reward = ""),
+                    ),
                 )
-                if (d.kind == PetActionKind.IDLE || d.option == null) SchedulePick(block = ScheduleBlock.NOT_DOABLE) else SchedulePick(d)
             }
             else -> SchedulePick(block = ScheduleBlock.NOT_DOABLE)
         }
@@ -176,13 +175,23 @@ internal class PetScheduleResolver(
             )
             if (pick.decision != null) return ScheduleResolution(state, current, pick.decision)
             val block = pick.block
+            if (block == ScheduleBlock.NO_MONEY && step.kind == "study" && state.count("sch-fee-alert") == 0) {
+                val course = catalog.courses.firstOrNull { step.sub > 0L && it.subEventType == step.sub }
+                    ?: catalog.courses.firstOrNull { step.itemName.isNotBlank() && it.name == step.itemName }
+                    ?: catalog.courses.filter {
+                        (step.attr.isBlank() || attrName(it.attr) == step.attr) && (step.dur <= 0 || it.durationMin == step.dur)
+                    }.minByOrNull { it.fee }
+                val feeText = "学费不够：「${course?.name ?: (step.attr.ifBlank { "本学院" } + "的课")}」要 ${course?.fee ?: 0}，金币只有 ${state.values.gold.toInt()}（还要留 ${cfg.reserveGold}）。已按排班规则继续。"
+                state = state.bump("sch-fee-alert").withAlert(id = "fee", text = feeText, nowMs = nowMs, level = "action")
+                actions += feeText
+            }
             val rule = schedule.rules.firstOrNull { scheduleRuleFires(it, step, block, state, cfg) }
             val then = rule?.then ?: "skip_step"
             val label = "排班第${current.index + 1}/${schedule.steps.size}步（${step.kind}）"
             when (then) {
                 "pause" -> {
                     actions += "$label 被规则停下：${rule?.cond}（$block）"
-                    return ScheduleResolution(state, stopReason = "$label 按规则暂停")
+                    return ScheduleResolution(state, stopReason = "$label 按规则暂停", blocked = block)
                 }
                 "care" -> {
                     val before = state.values
@@ -208,7 +217,7 @@ internal class PetScheduleResolver(
                     )
                     if (alt.decision != null) {
                         actions += "$label 做不了（$block），规则改做${then}"
-                        return ScheduleResolution(state, current, alt.decision)
+                        return ScheduleResolution(state, current, alt.decision, altAction = true, blocked = block)
                     }
                 }
                 else -> Unit
@@ -227,7 +236,12 @@ internal class PetScheduleResolver(
         actions: MutableList<String>,
     ): PetAccountState {
         var state = stateIn
-        if (state.pending != null) return state
+        if (state.pending != null) {
+            if (state.pending.expectedEndAtMs > nowMs) {
+                return state.copy(nextWakeAtMs = minOf(state.nextWakeAtMs.takeIf { it > nowMs } ?: Long.MAX_VALUE, nowMs + 30_000L))
+            }
+            return state
+        }
 
         state.startClaim?.let { claim ->
             if (!claim.expired(nowMs)) {
@@ -255,18 +269,32 @@ internal class PetScheduleResolver(
             return state.copy(nextWakeAtMs = nowMs + 5_000L)
         }
 
+        val rosterCareers = if (scheduled != null) {
+            schedule.steps.filter { it.kind == "work" && it.career > 0L }.map { it.career }.toSet()
+        } else emptySet()
         val catalogCfg = if (scheduled != null) {
-            cfg.copy(
-                workEnabled = true,
-                studyEnabled = true,
-                adventureEnabled = true,
-                preferCareerType = if (scheduled.step.career > 0) scheduled.step.career else cfg.preferCareerType,
-                careerProbeLimit = maxOf(cfg.careerProbeLimit, 50),
+            cfg.copy(workEnabled = true, studyEnabled = true, adventureEnabled = true)
+        } else cfg
+        val readRes = PetCatalogReader.read(
+            apis = apis,
+            cfg = catalogCfg,
+            stateIn = state,
+            nowMs = nowMs,
+            zone = env.zone,
+            extraFocusCareers = rosterCareers,
+            log = env.log,
+        )
+        state = readRes.state
+        val loaded = readRes.catalog
+        val pay = readRes.pay
+        if (pay.allDropped && state.count("pay-tired-notice") == 0) {
+            state = state.bump("pay-tired-notice").withAlert(
+                id = "pay_tired",
+                text = "今日学工报酬都比早上低了（宠物疲劳），会按当前报酬自动在学工与冒险之间取舍；明天自动恢复。",
+                nowMs = nowMs,
+                level = "info",
             )
-        } else {
-            cfg
         }
-        val loaded = loadCatalog(apis, catalogCfg, state.rewardSamples, state.advEvLive, nowMs)
         val catalog = PetCatalog(
             courses = if (capped(cfg, state, "study")) emptyList() else loaded.courses,
             jobs = if (capped(cfg, state, "work")) emptyList() else loaded.jobs.filter {
@@ -287,6 +315,7 @@ internal class PetScheduleResolver(
             return state.copy(nextWakeAtMs = nowMs + cfg.idleRecheckSeconds * 1000L)
         }
         val decision: PetDecision
+        var scheduleAltAction = false
         if (scheduled != null) {
             val resolution = resolveSchedule(apis, cfg, state, catalog, nowMs, actions)
             state = resolution.state
@@ -296,41 +325,88 @@ internal class PetScheduleResolver(
                 return state.copy(nextWakeAtMs = nowMs + if (careStop) 5_000L else cfg.idleRecheckSeconds * 1000L)
             }
             scheduled = resolution.step
+            scheduleAltAction = resolution.altAction
             decision = resolution.decision
         } else {
             val mode = cfg.advMode
-            val tired = payTired(state, cfg)
-            val modeCatalog = when (mode) {
-                "only" -> PetCatalog(adventures = catalog.adventures)
-                "mix" -> if (tired) PetCatalog(adventures = catalog.adventures) else PetCatalog(courses = catalog.courses)
-                "work" -> if (tired) PetCatalog(adventures = catalog.adventures) else PetCatalog(jobs = catalog.jobs)
-                else -> catalog
-            }
             val rotatedStudyAttr = if (cfg.balancedStudy && (mode == "auto" || mode == "mix")) {
-                val available = modeCatalog.courses.filter { it.canDo }.map { it.attr }.toSet()
+                val available = catalog.courses.filter { it.canDo }.map { it.attr }.toSet()
                 attrName(StudyRotation.resolve(state.studyRotationNext, available))
             } else {
                 cfg.studyAttr
             }
-            val planCfg = when (mode) {
-                "mix" -> cfg.copy(goal = PetGoal.ATTR, usePlanner = false, studyAttr = rotatedStudyAttr)
-                "work" -> cfg.copy(goal = PetGoal.GOLD, usePlanner = false)
-                else -> if (rotatedStudyAttr != cfg.studyAttr) cfg.copy(studyAttr = rotatedStudyAttr) else cfg
+            val windowEnd = env.windowEndAt(apis.session.uin, nowMs)
+            decision = when (mode) {
+                "only" -> {
+                    val advOnly = if (!capped(cfg, state, "adventure")) {
+                        val scope = if (cfg.preferAdventureName.isBlank()) catalog.adventures
+                        else catalog.adventures.filter { it.name == cfg.preferAdventureName }.ifEmpty { catalog.adventures }
+                        val best = scope.filter { it.canDo }.maxByOrNull {
+                            PetDayRate.adventureRate(it, state.advTripMinutes(it.name))
+                        }
+                        best?.let {
+                            PetDecision(
+                                PetActionKind.START_ADVENTURE,
+                                "只冒险模式：「${it.name}」",
+                                SceneOption(it.name, it.subEventType, it.canDo, duration = if (it.durationSec in 1..299) "${it.durationSec}秒" else "${it.durationMin}分钟", reward = ""),
+                            )
+                        }
+                    } else null
+                    // 对齐 AutoRunner.decideAdventureOnly：冒险见底/上限/无可用时回退常规 DayPlanner
+                    advOnly ?: PetPlanner.choose(
+                        cfg = cfg.copy(usePlanner = false, studyAttr = rotatedStudyAttr),
+                        state = state,
+                        values = state.values,
+                        catalog = catalog,
+                        nowMs = nowMs,
+                        windowEndAtMs = windowEnd,
+                        zone = env.zone,
+                        penalizedSubs = pay.penalized,
+                    )
+                }
+                "mix" -> PetPlanner.choose(
+                    cfg = cfg.copy(goal = PetGoal.ATTR, usePlanner = false, studyAttr = rotatedStudyAttr),
+                    state = state,
+                    values = state.values,
+                    catalog = catalog,
+                    nowMs = nowMs,
+                    windowEndAtMs = windowEnd,
+                    zone = env.zone,
+                    penalizedSubs = pay.penalized,
+                )
+                "work" -> PetPlanner.choose(
+                    cfg = cfg.copy(goal = PetGoal.GOLD, usePlanner = false, studyAttr = rotatedStudyAttr),
+                    state = state,
+                    values = state.values,
+                    catalog = catalog,
+                    nowMs = nowMs,
+                    windowEndAtMs = windowEnd,
+                    zone = env.zone,
+                    penalizedSubs = pay.penalized,
+                )
+                else -> PetPlanner.choose(
+                    cfg = if (rotatedStudyAttr != cfg.studyAttr) cfg.copy(studyAttr = rotatedStudyAttr) else cfg,
+                    state = state,
+                    values = state.values,
+                    catalog = catalog,
+                    nowMs = nowMs,
+                    windowEndAtMs = windowEnd,
+                    zone = env.zone,
+                    penalizedSubs = pay.penalized,
+                )
             }
-            decision = PetPlanner.choose(
-                cfg = planCfg,
-                state = state,
-                values = state.values,
-                catalog = modeCatalog,
-                nowMs = nowMs,
-                windowEndAtMs = env.windowEndAt(apis.session.uin, nowMs),
-                zone = env.zone,
-            )
         }
         actions += if (scheduled != null) {
             "排班 第${scheduled.index + 1}/${schedule.steps.size}步：${decision.reason}"
         } else {
             "决策：${decision.reason}"
+        }
+        if (decision.kind == PetActionKind.CARE) {
+            val cared = care.runCare(apis, cfg, state, nowMs, actions)
+            return cared.copy(nextWakeAtMs = nowMs + 5_000L)
+        }
+        if (decision.kind == PetActionKind.PK) {
+            return social.maybePk(apis, cfg, state, nowMs, actions).copy(nextWakeAtMs = nowMs + 20_000L)
         }
         if (decision.kind == PetActionKind.IDLE) {
             return state.copy(nextWakeAtMs = nowMs + cfg.idleRecheckSeconds * 1000L)
@@ -364,6 +440,17 @@ internal class PetScheduleResolver(
 
         if (!pageGate(apis, cfg, kindKey, actions)) {
             return state.copy(nextWakeAtMs = nowMs + PetRunnerEnv.FAIL_BACKOFF_MS)
+        }
+
+        // 写前探活（对齐 AutoRunner.startMain）：读不通则不发写，已有在跑任务则转接管
+        val probe = PetResult.read { apis.story.status() }
+        if (probe !is PetResult.Ok) {
+            actions += "写前探活失败（${probe.describe()}），30 秒后重试"
+            return state.copy(nextWakeAtMs = nowMs + 30_000L)
+        }
+        if (probe.value.storyId.isNotEmpty() && probe.value.remainingSeconds > 0L) {
+            actions += "写前核对发现服务器已有在跑任务 ${probe.value.storyId.take(24)}，停止下单并转接管"
+            return state.copy(nextWakeAtMs = nowMs + 5_000L)
         }
 
         val hirePlan = if (kindKey == "work") {
@@ -409,70 +496,144 @@ internal class PetScheduleResolver(
         }
         val startResult = started ?: return claimed.copy(nextWakeAtMs = nowMs + PetRunnerEnv.FAIL_BACKOFF_MS)
         val story = startResult.getOrNull()
-        if (story == null || story.storyId.isEmpty()) {
+        var sid = story?.storyId.orEmpty()
+        var effDurationSec = story?.durationSeconds?.takeIf { it > 0L } ?: plannedDurationSec
+        var effStartSec = story?.startedAt ?: 0L
+        var inferred = false
+        var finishedAlready = false
+
+        if (sid.isEmpty() && startResult is PetResult.Rejected) {
             val failureText = startResult.describe()
-            val rejected = startResult is PetResult.Rejected
-            actions += if (rejected) "开始$kindKey 失败：$failureText" else "开始$kindKey 已发出未确认：$failureText"
-            val fatigue = if (rejected) PetFatigueText.detect(failureText, option.unavailableReason) else null
-            val careerGate = startResult is PetResult.Rejected && (
-                startResult.code in PetProto.CAREER_GATE_CODES ||
-                    failureText.contains("未达到该职业参与要求")
-                )
+            actions += "开始$kindKey 失败：$failureText"
+            val fatigue = PetFatigueText.detect(failureText, option.unavailableReason)
+            val careerGate = startResult.code in PetProto.CAREER_GATE_CODES ||
+                failureText.contains("未达到该职业参与要求")
             if (careerGate) {
                 actions += "职业门禁：$kindKey career=${decision.careerType} 今天不再试该职业"
             }
+            val streak = if (startResult.code == state.startRejectCode) state.startRejectStreak + 1 else 1
+            val retryDelayMs = PetStartRetry.delayMs(streak)
             val newCounters = buildMap {
                 putAll(state.counters)
                 if (fatigue != null) put("$kindKey-fatigue", (get("$kindKey-fatigue") ?: 0) + 1)
                 if (careerGate) put("career-gate-${decision.careerType}", (get("career-gate-${decision.careerType}") ?: 0) + 1)
             }
+            val newFatigueTexts = if (fatigue != null && option.subEventType > 0L) {
+                state.fatigueTextSubs + (option.subEventType to fatigue)
+            } else state.fatigueTextSubs
+            val (invCache, _) = PetCatalogReader.invalidateForReject(state.catalogCache, startResult.code, nowMs)
             var failed = claimed.copy(
                 counters = newCounters,
-                startClaim = if (rejected) null else claimed.startClaim,
-                consecutiveFailures = if (rejected) state.consecutiveFailures + 1 else state.consecutiveFailures,
-                lastError = (if (fatigue != null) "检测到疲劳：${fatigue.take(60)}" else state.lastError).take(300),
-                nextWakeAtMs = nowMs + if (!rejected) 60_000L else if (fatigue != null) cfg.idleRecheckSeconds * 1000L else env.backoffMs(state.consecutiveFailures + 1),
+                fatigueTextSubs = newFatigueTexts,
+                catalogCache = invCache,
+                startClaim = null,
+                startRejectCode = startResult.code,
+                startRejectStreak = streak,
+                consecutiveFailures = state.consecutiveFailures + 1,
+                lastError = (if (fatigue != null) "检测到疲劳：${fatigue.take(60)}" else failureText).take(300),
+                nextWakeAtMs = nowMs + if (fatigue != null) cfg.idleRecheckSeconds * 1000L else retryDelayMs,
             )
             if (shortAdv) failed = ShortAdventurePace.noteFail(failed, nowMs)
             return failed
         }
 
-        val durationSec = story.durationSeconds.takeIf { it > 0 }
-            ?: PetSceneEconomics.durationSecondsOf(option.duration)
-        val expectedEnd = nowMs + (if (durationSec > 0) durationSec * 1000L else PetRunnerEnv.DEFAULT_TASK_DURATION_MS)
-        val encourageTarget = if (cfg.encourageEnabled) cfg.encourageTimes.coerceIn(0, 10) else 0
+        if (sid.isEmpty()) {
+            // 空回包/未确认（Unverified）：原地核对 2 次（间隔 6s），绝不重发（对齐 AutoRunner.verifyStart）
+            val verified = verifyStart(apis, claimed, kindKey, nowMs)
+            if (verified != null) {
+                sid = verified.storyId
+                inferred = true
+                finishedAlready = verified.finished
+                if (verified.durationSec > 0L) effDurationSec = verified.durationSec
+                if (verified.startSec > 0L) effStartSec = verified.startSec
+                actions += "开工回包未确认，核对已生效（${verified.how}）→ sid=${sid.take(24)}"
+            } else {
+                val n = state.consecutiveFailures + 1
+                val backoff = (60_000L shl (n - 1).coerceIn(0, 4)).coerceAtMost(10 * 60_000L)
+                val intent = if (scheduled != null && !scheduleAltAction) {
+                    PetUnconfirmedIntent(
+                        stepId = scheduled.step.id,
+                        kind = kindKey,
+                        durMin = ((effDurationSec + 59) / 60).toInt().coerceAtLeast(1),
+                        sentAtMs = nowMs,
+                    )
+                } else state.unconfirmedIntent
+                actions += "开始$kindKey 已发出但核对未见新任务（${startResult.describe()}），${backoff / 1000}s 后再核对"
+                var unconfirmed = claimed.copy(
+                    unconfirmedIntent = intent,
+                    consecutiveFailures = n,
+                    nextWakeAtMs = nowMs + backoff,
+                )
+                if (shortAdv) unconfirmed = ShortAdventurePace.noteFail(unconfirmed, nowMs)
+                return unconfirmed
+            }
+        }
+
+        val durationSec = effDurationSec.coerceAtLeast(20L)
+        val expectedEnd = PetTaskClock.endAt(effStartSec, durationSec, nowMs)
+        val encourageTarget = if (!inferred && kindKey != "adventure" && cfg.encourageEnabled) cfg.encourageTimes.coerceIn(0, 10) else 0
+        val weatherArmed = !finishedAlready && kindKey == "adventure" && cfg.weatherGuard
+        val weatherNextAt = if (weatherArmed) nowMs + PetWeatherCheckPlan.FIRST_AFTER_MS else 0L
+        val settleBufferMs = if (kindKey == "adventure") 3_000L else cfg.settleGraceSeconds * 1000L
+        val endWakeAt = expectedEnd + settleBufferMs
+        val initialWakeAt = when {
+            finishedAlready -> nowMs + 3_000L
+            weatherArmed -> minOf(endWakeAt, weatherNextAt)
+            else -> endWakeAt
+        }
         val pending = PetPendingStory(
-            storyId = story.storyId,
+            storyId = sid,
             kind = kindKey,
             name = option.name,
             dispatchedAtMs = nowMs,
             expectedEndAtMs = expectedEnd,
             durationSec = durationSec,
-            subEvent = option.subEventType,
+            subEvent = if (inferred) 0L else option.subEventType,
             careerType = decision.careerType,
-            hired = hiredUsed != null,
+            hired = false,
+            employerSide = hiredUsed != null && !inferred,
+            stepId = if (scheduled != null && !scheduleAltAction) scheduled.step.id else "",
             encourageTarget = encourageTarget,
+            weatherCheckNextAtMs = weatherNextAt,
         )
-        var next = claimed.markMine(story.storyId).copy(
+        var next = claimed.markMine(sid).copy(
             pending = pending,
             startClaim = null,
+            unconfirmedIntent = null,
+            startRejectCode = 0,
+            startRejectStreak = 0,
             consecutiveFailures = 0,
-            nextWakeAtMs = expectedEnd + cfg.settleGraceSeconds * 1000L,
+            nextWakeAtMs = initialWakeAt,
             lastAction = "开始${pending.kindCn}「${option.name}」",
         )
         if (hiredUsed != null) {
+            val mergedCaps = if (hiredUsed.bonusCaps.isNotEmpty() && decision.careerType > 0L) {
+                next.hireBonusCaps + hiredUsed.bonusCaps.mapKeys { (dur, _) -> "${decision.careerType}:$dur" }
+            } else next.hireBonusCaps
             next = next.bump("hire").copy(
                 hiresToday = next.hiresToday + 1,
-                activeHire = PetHireRef(hiredUsed.uin, hiredUsed.petId, hiredUsed.name),
+                activeHire = PetHireRef(hiredUsed.uin, hiredUsed.petId, hiredUsed.name, hiredUsed.bonusCaps),
+                hireBonusCaps = mergedCaps,
             )
             actions += "雇佣 ${hiredUsed.name.ifBlank { hiredUsed.uin }} 开工"
         } else if (hireCandidates.isNotEmpty()) {
             next = next.copy(activeHire = null)
         }
-        val minutes = ((durationSec + 59) / 60).toInt().takeIf { it > 0 }
-            ?: PetSceneEconomics.durationMinutes(option.duration)
-        val (countedState, counted) = next.countTaskOnce(story.storyId, kindKey, minutes)
-        next = countedState
+        val minutes = if (kindKey == "adventure") {
+            PetSchedulePlanner.stepMinutesForElapsed(durationSec)
+        } else {
+            ((durationSec + 59) / 60).toInt().takeIf { it > 0 } ?: PetSceneEconomics.durationMinutes(option.duration)
+        }
+        val wasInLedger = next.inLedger(sid)
+        next = next.upsertLedgerRow(
+            storyId = sid,
+            kind = kindKey,
+            startMs = if (effStartSec > 0L) effStartSec * 1000L else nowMs,
+            durationSec = durationSec,
+            stepId = pending.stepId,
+            stepRound = next.scheduleRound,
+        )
+        val counted = !wasInLedger
         if (counted) {
             next = next.addEvent(
                 PetTimelineEvent(
@@ -486,10 +647,10 @@ internal class PetScheduleResolver(
         if (kindKey == "study" && decision.costGold > 0) {
             next = next.noteSpend(decision.costGold.toLong())
         }
-        actions += "开始${pending.kindCn}「${option.name}」${env.formatDuration(durationSec)} storyId=${story.storyId.take(24)}"
+        actions += "开始${pending.kindCn}「${option.name}」${env.formatDuration(durationSec)} storyId=${sid.take(24)}"
 
         if (encourageTarget > 0 && kindKey != "adventure") {
-            val r = PetResult.write { apis.story.encourage(story.storyId) }
+            val r = PetResult.write { apis.story.encourage(sid) }
             if (r.ok) {
                 next = next.copy(
                     pending = next.pending?.copy(
@@ -504,9 +665,8 @@ internal class PetScheduleResolver(
             }
         }
 
-        if (cfg.useTaskItems) {
-            next = maybeUseTaskItem(cfg, apis, next, pending, actions)
-        }
+        // 对齐 AutoRunner.maybeUseTaskItem：独立检查 studyItemEnabled / workItemEnabled（兼容旧字段 useTaskItems）
+        if (!inferred) next = maybeUseTaskItem(cfg, apis, next, pending, actions)
 
         if (shortAdv) next = ShortAdventurePace.noteOk(next)
 
@@ -519,7 +679,7 @@ internal class PetScheduleResolver(
             }
         }
 
-        if (scheduled != null) {
+        if (scheduled != null && !scheduleAltAction) {
             val (advanced, done) = PetSchedulePlanner.recordStart(
                 schedule = schedule,
                 state = next,
@@ -530,6 +690,47 @@ internal class PetScheduleResolver(
             actions += "排班 第${scheduled.index + 1}/${schedule.steps.size}步 ${scheduled.step.kind} ${if (done) "已完成" else "进行中"}"
         }
         return next
+    }
+
+    private data class VerifiedStart(
+        val storyId: String,
+        val how: String,
+        val durationSec: Long = 0L,
+        val startSec: Long = 0L,
+        val finished: Boolean = false,
+    )
+
+    private fun verifyStart(
+        apis: PetApis,
+        state: PetAccountState,
+        kindKey: String,
+        sentAtMs: Long,
+    ): VerifiedStart? {
+        val prefixes = when (kindKey) {
+            "study" -> setOf("6100")
+            "work" -> setOf("6400", "6500")
+            else -> setOf("6700")
+        }
+        repeat(2) { i ->
+            if (i > 0) env.sleepQuietly(6_000L)
+            val st = PetResult.read { apis.story.status() }.getOrNull()
+            if (st != null && st.storyId.isNotEmpty() && st.remainingSeconds > 0L &&
+                st.kindPrefix in prefixes && st.storyId != state.pending?.storyId &&
+                st.storyId !in state.settledStoryIds
+            ) {
+                return VerifiedStart(st.storyId, "状态读到 busy", st.durationSeconds, st.startedAt)
+            }
+            val page = PetResult.read { apis.story.history(pageSize = 5) }.getOrNull()
+            val rec = page?.records?.firstOrNull {
+                it.storyId.take(4) in prefixes &&
+                    it.storyId !in state.settledStoryIds &&
+                    !state.isMine(it.storyId)
+            }
+            if (rec != null && rec.atMs >= sentAtMs - 60_000L) {
+                return VerifiedStart(rec.storyId, "出门记录最新一条「${rec.title}」", finished = true)
+            }
+        }
+        return null
     }
 
     private fun maybeUseTaskItem(
@@ -578,16 +779,42 @@ internal class PetScheduleResolver(
         return true
     }
 
+
+    /** 长任务进行中每 30 分钟复查一次目录降效（对齐 AutoRunner.busy PAY_RECHECK_MS）。 */
+    fun recheckPayIfDue(
+        apis: PetApis,
+        cfg: PetPolicyConfig,
+        state: PetAccountState,
+        nowMs: Long,
+    ): PetAccountState {
+        val pending = state.pending ?: return state
+        if (pending.kind == "adventure") return state
+        if (state.lastPayRecheckAtMs > 0L && nowMs - state.lastPayRecheckAtMs < 30 * 60_000L) return state
+        val res = runCatching {
+            PetCatalogReader.read(apis, cfg, state, nowMs, env.zone, readAdventures = false, log = env.log)
+        }.getOrNull() ?: return state.copy(lastPayRecheckAtMs = nowMs)
+        var next = res.state.copy(lastPayRecheckAtMs = nowMs)
+        if (res.pay.allDropped && next.count("pay-tired-notice") == 0) {
+            next = next.bump("pay-tired-notice").withAlert(
+                id = "pay_tired",
+                text = "今日学工报酬都比早上低了（宠物疲劳），会按当前报酬自动在学工与冒险之间取舍；明天自动恢复。",
+                nowMs = nowMs,
+                level = "info",
+            )
+        }
+        return next
+    }
+
     fun refreshCatalogNow(uin: String): PetCatalogSnapshot? {
         val cfg = env.store.loadConfig(uin)
         val state = env.store.loadState(uin)
         return runCatching {
             val apis = env.runtime.apis(uin)
             val nowMs = env.clock()
-            val fullCfg = cfg.copy(workEnabled = true, studyEnabled = true, adventureEnabled = true, careerProbeLimit = 50)
-            val loaded = loadCatalog(apis, fullCfg, state.rewardSamples, state.advEvLive, nowMs)
-            val snap = snapshotOf(loaded, nowMs)
-            env.store.saveState(uin, state.copy(catalog = snap))
+            val fullCfg = cfg.copy(workEnabled = true, studyEnabled = true, adventureEnabled = true)
+            val res = PetCatalogReader.read(apis, fullCfg, state, nowMs, env.zone, forceFull = true, log = env.log)
+            val snap = snapshotOf(res.catalog, nowMs)
+            env.store.saveState(uin, res.state.copy(catalog = snap))
             snap
         }.onFailure { env.log("PET_CAT", "uin=$uin 刷新目录失败 ${it.javaClass.simpleName}: ${it.message}") }.getOrNull()
     }

@@ -31,19 +31,29 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
             }
         }
 
-        if (cfg.mailEnabled && nowMs - state.lastMailCheckAtMs >= PetRunnerEnv.MAIL_CHECK_INTERVAL_MS && state.count("mail_claim") == 0) {
+        // 对齐 SideTasks.mail：每 6 小时重试一次，不因领过或 136610 锁死全天；非 136610 的 ≥100000 业务拒码挂提醒
+        if (cfg.mailEnabled && (state.lastMailCheckAtMs <= 0L || nowMs - state.lastMailCheckAtMs >= PetRunnerEnv.MAIL_CHECK_INTERVAL_MS)) {
             val r = PetResult.write { apis.mail.batchClaim() }
             state = state.copy(lastMailCheckAtMs = nowMs)
             when {
-                r is PetResult.Rejected && r.code == PetProto.CODE_MAIL_NOTHING -> {
-                    state = state.bump("mail_claim")
-                    actions += "信箱暂无可领"
-                }
                 r.ok -> {
-                    state = state.bump("mail_claim")
+                    state = state.bump("mail_claim").clearAlert("mail")
                     actions += "信箱一键领取"
                 }
-                else -> actions += "信箱领取${r.describe()}"
+                r is PetResult.Rejected && r.code == PetProto.CODE_MAIL_NOTHING -> {
+                    state = state.clearAlert("mail")
+                    actions += "信箱暂无可领（136610）"
+                }
+                r is PetResult.Rejected && r.code >= 100_000 -> {
+                    state = state.withAlert(
+                        id = "mail",
+                        text = "信箱里有奖励未能自动领取（服务器返回 ${r.code}），请到 QQ 宠物信箱手动领取。",
+                        nowMs = nowMs,
+                        level = "info",
+                    )
+                    actions += "信箱一键领取被拒（${r.code}），已挂手动领取提醒"
+                }
+                else -> actions += "信箱领取未确认：${r.describe()}"
             }
         }
 
@@ -111,30 +121,52 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
                 val friendBags = pool
                     .filter { it.uin != apis.selfUin() && it.bagId.isNotEmpty() }
                     .associateBy { it.bagId }
+                val perRoundBudget = minOf(remainingBags, cfg.sparkPerRound.coerceAtLeast(1))
                 var opened = 0
                 var ownOpened = 0
                 var friendOpened = 0
+                var goldRef: Long? = null
+                var goldGained = 0L
                 fun claim(ownerPetId: String, bagId: String): Boolean {
-                    if (opened >= remainingBags || bagId in state.claimedCoinBags) return false
+                    if (opened >= perRoundBudget || bagId in state.claimedCoinBags) return false
+                    // 对齐 FriendManager.coinBagRound：先查 0x9d71 详情，再 0x9d70 领取，按领前后余额差计 coinbag_gold
+                    PetResult.read { apis.friend.coinBagInfo(bagId) }
+                    env.sleepQuietly(env.random.nextLong(500L, 1_000L))
+                    if (goldRef == null) {
+                        goldRef = PetResult.read { apis.profile.values(withGold = true).gold.toLong() }.getOrNull()
+                    }
                     val r = PetResult.write { apis.friend.openCoinBag(ownerPetId, bagId) }
-                    if (!r.ok) return false
-                    opened++
+                    env.sleepQuietly(env.random.nextLong(600L, 1_000L))
+                    val afterGold = PetResult.read { apis.profile.values(withGold = true).gold.toLong() }.getOrNull()
+                    val beforeGold = goldRef
+                    if (beforeGold != null && afterGold != null) {
+                        goldGained += (afterGold - beforeGold).coerceAtLeast(0L)
+                        goldRef = afterGold
+                    }
                     state = state.copy(
                         claimedCoinBags = (state.claimedCoinBags + bagId).takeLast(PetAccountState.MAX_CLAIMED_BAGS),
                     )
+                    if (!r.ok) return false
+                    opened++
+                    env.sleepQuietly(env.random.nextLong(1_500L, 4_000L))
                     return true
                 }
                 for (bag in ownIds.filter { it !in friendBags }) {
-                    if (opened >= remainingBags) break
+                    if (opened >= perRoundBudget) break
                     if (claim(state.petId, bag)) ownOpened++
                 }
                 for ((bag, friend) in friendBags) {
-                    if (opened >= remainingBags) break
+                    if (opened >= perRoundBudget) break
                     if (claim(friend.petId, bag)) friendOpened++
                 }
                 if (opened > 0) {
-                    state = state.copy(counters = state.counters + ("coin_bag" to (state.count("coin_bag") + opened)))
-                    actions += "领取金币袋 $opened 个（自己 $ownOpened / 好友 $friendOpened）"
+                    state = state.copy(
+                        counters = state.counters + mapOf(
+                            "coin_bag" to (state.count("coin_bag") + opened),
+                            "coinbag_gold" to (state.count("coinbag_gold") + goldGained.toInt()),
+                        ),
+                    )
+                    actions += "领取金币袋 $opened 个（自己 $ownOpened / 好友 $friendOpened，到手 $goldGained 金币）"
                 }
             }
         }
@@ -188,7 +220,7 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
                 actions += "喂食未生效：$msg"
                 break
             }
-            if (values.hunger >= if (cfg.feedFull) 100 else cfg.careTarget) break
+            if (values.hunger >= feedUntil) break
         }
 
         guard = 0
@@ -217,7 +249,7 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
                 actions += "洗澡未生效：$msg"
                 break
             }
-            if (values.clean >= cfg.careTarget) break
+            if (values.clean >= cfg.cleanThreshold) break
         }
 
         state = state.copy(values = values, valuesAtMs = nowMs)
@@ -253,8 +285,8 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
             return StockResult(false)
         }
         val cost = cfg.foodRestock.toLong() * cfg.biscuitPrice
-        if (!PetGuards.spendAllowed(cfg, state, values.gold.roundToLong(), cost)) {
-            actions += "饼干补货超出预算/预留金（需 $cost）"
+        if (state.moduleSpendGold + cost > cfg.dailySpendCapGold) {
+            actions += "饼干补货超出当日支出上限（需 $cost）"
             return StockResult(false)
         }
         val buy = PetResult.write { apis.care.buyFood(cfg.foodRestock) }
@@ -281,8 +313,8 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
             return StockResult(false)
         }
         val cost = cfg.bathRestock.toLong() * cfg.soapPrice
-        if (!PetGuards.spendAllowed(cfg, state, values.gold.roundToLong(), cost)) {
-            actions += "香皂补货超出预算/预留金（需 $cost）"
+        if (state.moduleSpendGold + cost > cfg.dailySpendCapGold) {
+            actions += "香皂补货超出当日支出上限（需 $cost）"
             return StockResult(false)
         }
         val buy = PetResult.write { apis.care.buyBathItem(PetProto.SOAP_ITEM_ID, cfg.bathRestock) }

@@ -53,11 +53,12 @@ class PetPlannerTest {
 
     @Test
     fun attrGoalPrefersCourseInGreedyMode() {
+        // DayPlanner 按同一量纲横比 + STUDY_TIE_BREAK=1.05：课程 rate=29.3 与打工 29.3 相当时靠 tie-break 选学习
         val d = PetPlanner.choose(
             PetPolicyConfig(goal = PetGoal.ATTR, usePlanner = false),
             PetAccountState(dayStartGold = 1000),
             values,
-            PetCatalog(courses = listOf(course), jobs = listOf(job)),
+            PetCatalog(courses = listOf(course.copy(attrGain = 5)), jobs = listOf(job)),
             nowMs = 1_700_000_000_000L,
         )
         assertEquals(PetActionKind.START_STUDY, d.kind)
@@ -115,7 +116,7 @@ class PetPlannerTest {
     fun studyAttrExcludesNonTargetCourses() {
         val strCourse = course.copy(name = "举重", attr = Attr.STRENGTH, attrGain = 10, subEventType = 102)
         val greedy = PetPlanner.choose(
-            PetPolicyConfig(goal = PetGoal.ATTR, usePlanner = false, studyAttr = "智力"),
+            PetPolicyConfig(goal = PetGoal.ATTR, usePlanner = false, pkEnabled = false, studyAttr = "智力"),
             PetAccountState(dayStartGold = 1000),
             values,
             PetCatalog(courses = listOf(strCourse)),

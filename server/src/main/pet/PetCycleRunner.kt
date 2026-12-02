@@ -119,6 +119,9 @@ class PetCycleRunner(
             state = care.runDailyClaims(apis, cfg, state, startedAt, actions)
             state = care.runCare(apis, cfg, state, startedAt, actions)
             state = story.handleStory(apis, cfg, state, startedAt, actions)
+            if (state.pending == null) {
+                state = story.syncHistoryIfStale(apis, state, startedAt, actions)
+            }
             if (PetPayMonitor.overallTired(state.fatigueMinutes, cfg.payTiredMinutes)) {
                 state = state.withAlert(
                     id = "pay_tired",
@@ -128,14 +131,29 @@ class PetCycleRunner(
                 )
             }
 
-            if (state.pending == null) {
+            if (state.pending != null) {
+                // 对齐 AutoRunner.busy：长任务中途每 30 分钟重判降效 + 顺带 1/3 概率打 PK
+                state = scheduleResolver.recheckPayIfDue(apis, cfg, state, startedAt)
+                state = social.bypassPk(apis, cfg, state, startedAt, actions)
+            } else {
                 state = social.maybePk(apis, cfg, state, startedAt, actions)
             }
             if (state.pending == null) {
-                state = scheduleResolver.maybeStart(apis, cfg, state, startedAt, actions)
+                // 喂食 Ban 冷却闸（对齐 AutoRunner.kt L330-337）：冷却中且体力未达目标时不派耗体力新活
+                val feedTarget = if (cfg.feedFull) 100 else cfg.feedThreshold
+                val banLeftMs = (state.feedBanUntilMs - startedAt).coerceAtLeast(0L)
+                val hungerLow = if (cfg.feedFull) state.values.hunger < feedTarget else state.values.hunger <= cfg.feedThreshold
+                if (cfg.careEnabled && banLeftMs > 0L && hungerLow) {
+                    val waitMs = minOf(banLeftMs, 5 * 60_000L).coerceAtLeast(5_000L)
+                    actions += "喂食 Ban 冷却中（剩 ${(banLeftMs + 59_999L) / 60_000L} 分钟）且体力不足，暂停派发新任务"
+                    state = state.copy(nextWakeAtMs = startedAt + waitMs)
+                } else {
+                    state = scheduleResolver.maybeStart(apis, cfg, state, startedAt, actions)
+                }
             }
 
             state = social.maybeFriends(apis, cfg, state, startedAt, actions)
+            state = social.maybePat(apis, cfg, state, startedAt, actions)
             state = social.maybeFriendCare(apis, cfg, state, startedAt, actions)
             state = social.maybeSpark(apis, cfg, state, startedAt, actions)
             state = social.maybePollHiredNotices(apis, cfg, state, startedAt, actions)
@@ -144,6 +162,14 @@ class PetCycleRunner(
             val bagNextAt = care.coinBagNextAtMs(cfg, state)
             if (bagNextAt != null && bagNextAt < nextWake) {
                 nextWake = bagNextAt
+            }
+            if (cfg.sparkTonightOn && !state.sparkTonightChecked) {
+                val tonightAt = Instant.ofEpochMilli(startedAt).atZone(zone).toLocalDate()
+                    .atStartOfDay(zone).plusMinutes(cfg.sparkTonightAtMin.coerceIn(0, 1439).toLong())
+                    .toInstant().toEpochMilli()
+                if (tonightAt > startedAt && tonightAt < nextWake) {
+                    nextWake = tonightAt
+                }
             }
         } catch (e: PetGateway.PetServerError) {
             fatal = e

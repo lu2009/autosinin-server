@@ -32,6 +32,20 @@ internal class PetSocialRunner(
         return executePk(apis, cfg, stateIn, nowMs, actions)
     }
 
+    /** 主任务进行中顺带 PK（对齐 AutoRunner.bypassPk）：不占主任务时间、不受任务间隔阻断。 */
+    fun bypassPk(
+        apis: PetApis,
+        cfg: PetPolicyConfig,
+        stateIn: PetAccountState,
+        nowMs: Long,
+        actions: MutableList<String>,
+    ): PetAccountState {
+        if (!cfg.pkEnabled) return stateIn
+        if (cfg.pkMaxPerDay >= 0 && !PetCaps.allows(stateIn.count("pk"), cfg.pkMaxPerDay)) return stateIn
+        if (env.random.nextInt(100) >= cfg.pkChancePercent.coerceIn(0, 100)) return stateIn
+        return executePk(apis, cfg, stateIn, nowMs, actions, preservePending = true)
+    }
+
     /** 手动触发打一场 PK（对齐 Autoqqpet FriendCommands "pk"）。 */
     fun pkNow(uin: String): Pair<Boolean, String> {
         val apis = env.runtime.apis(uin)
@@ -53,36 +67,64 @@ internal class PetSocialRunner(
         stateIn: PetAccountState,
         nowMs: Long,
         actions: MutableList<String>,
+        preservePending: Boolean = false,
     ): PetAccountState {
-
-        val ownPower = (stateIn.strength + stateIn.intel + stateIn.charm).takeIf { it > 0 }
+        var state0 = stateIn
+        val ownPower = (state0.strength + state0.intel + state0.charm).takeIf { it > 0 }
+            ?: PetResult.read { apis.profile.attributes() }.getOrNull()?.also { a ->
+                state0 = state0.copy(strength = a.strength, intel = a.intel, charm = a.charm, attributesAtMs = nowMs)
+            }?.power
             ?: PetResult.read { apis.profile.pkPower() }.getOrNull()?.power
             ?: 0L
-        if (ownPower <= 0) {
-            actions += "PK 跳过：读不到我方战力"
-            return stateIn
-        }
         val pool = PetResult.read { apis.friend.pool() }.getOrNull().orEmpty()
-        val eligible = pool.filter {
-            it.uin != apis.selfUin() && it.petId.isNotEmpty() && it.power > 0 &&
-                it.uin !in stateIn.pkExcludedUins
-        }.filter { it.power * 100L <= ownPower * cfg.pkMarginPct.coerceIn(1, 200) }
-        val opponent = if (eligible.isEmpty()) null else eligible[env.random.nextInt(eligible.size)]
-        if (opponent == null) {
-            actions += "PK 跳过：好友池没有战力 ≤ 我方 ${cfg.pkMarginPct}% 的对手"
-            return stateIn
+        val probeList = pool.filter {
+            it.uin != apis.selfUin() && it.petId.isNotEmpty() &&
+                FriendLists.allows(it.uin, cfg.friendList, cfg.friendListMode) &&
+                it.uin !in state0.pkExcludedUins
+        }.take(8)
+        if (probeList.isEmpty()) {
+            actions += "PK 跳过：无符合名单的候选好友"
+            return state0
         }
+        val powerCache = state0.friendPowerCache.toMutableMap()
+        val cands = probeList.map { f ->
+            val p = when {
+                f.power > 0L -> f.power
+                powerCache[f.petId]?.let { nowMs - it.atMs < 6 * 3600_000L } == true -> powerCache.getValue(f.petId).power
+                else -> {
+                    val fetched = PetResult.read { apis.profile.attributes(f.petId)?.power ?: 0L }.getOrNull() ?: 0L
+                    powerCache[f.petId] = PetCachedPower(fetched, nowMs)
+                    fetched
+                }
+            }
+            f to p
+        }
+        state0 = state0.copy(
+            friendPowerCache = powerCache.entries.toList().takeLast(500).associate { it.key to it.value },
+        )
+        val known = cands.filter { it.second > 0L }
+        val qualified = if (ownPower <= 0L || known.isEmpty()) {
+            cands
+        } else {
+            known.filter { it.second * 100L <= ownPower * cfg.pkMarginPct.coerceIn(1, 200) }
+        }
+        val picked = if (qualified.isEmpty()) null else qualified[env.random.nextInt(qualified.size)]
+        if (picked == null) {
+            actions += "PK 跳过：看了 ${cands.size} 个好友，没人战力 ≤ 我方 $ownPower 的 ${cfg.pkMarginPct}%"
+            return state0
+        }
+        val (opponent, oppPower) = picked
 
         val started = PetResult.write { apis.story.startPk(opponent.uin, opponent.petId) }
         val storyId = started.getOrNull()?.storyId.orEmpty()
         if (!storyId.startsWith("6900_")) {
             actions += "PK 未开成（${started.describe()}）"
-            return stateIn.bump("pk-attempt-fail")
+            return state0.bump("pk-attempt-fail")
         }
-        var state = stateIn.markMine(storyId)
+        var state = state0.markMine(storyId)
         val (counted, _) = state.countTaskOnce(storyId, "pk", 0)
         state = counted.addEvent(PetTimelineEvent(nowMs, "pk", opponent.displayName, 8))
-        actions += "PK 开始：${opponent.displayName}（战力 ${opponent.power} / 我方 $ownPower）"
+        actions += "PK 开始：${opponent.displayName}（战力 $oppPower / 我方 $ownPower）"
         env.sleepQuietly(env.random.nextLong(8_500L, 10_500L))
         var r = PetResult.write { apis.story.recall(storyId) }
         if (r is PetResult.Rejected) r = PetResult.write { apis.story.settle(storyId) }
@@ -92,25 +134,29 @@ internal class PetSocialRunner(
         }
         if (outcome == null || (outcome.empty && outcome.pkWon == null)) {
             actions += "PK 结算未确认（${r.describe()}），下一轮再收"
-            return state.copy(
-                pending = PetPendingStory(
-                    storyId = storyId,
-                    kind = "pk",
-                    name = opponent.displayName,
-                    dispatchedAtMs = nowMs,
-                    expectedEndAtMs = nowMs + 15_000L,
-                    durationSec = 8,
-                ),
-                nextWakeAtMs = nowMs + 15_000L,
-            )
+            return if (preservePending) {
+                state
+            } else {
+                state.copy(
+                    pending = PetPendingStory(
+                        storyId = storyId,
+                        kind = "pk",
+                        name = opponent.displayName,
+                        dispatchedAtMs = nowMs,
+                        expectedEndAtMs = nowMs + 15_000L,
+                        durationSec = 8,
+                    ),
+                    nextWakeAtMs = nowMs + 15_000L,
+                )
+            }
         }
-        state = state.markSettled(storyId).copy(pending = null)
+        state = state.markSettled(storyId).let { if (preservePending) it else it.copy(pending = null) }
         if (!outcome.empty) state = story.recordOutcome(state, outcome)
         val record = PetPkRecord(
             uin = opponent.uin,
             name = opponent.displayName,
             won = outcome.pkWon,
-            power = opponent.power,
+            power = oppPower,
             atMs = nowMs,
             title = outcome.title,
             rewards = outcome.rewards.associate { it.name to it.amount },
@@ -131,7 +177,7 @@ internal class PetSocialRunner(
             }
             null -> actions += "PK 结果未知：${story.describeOutcome(outcome)}"
         }
-        return state.copy(nextWakeAtMs = nowMs + 5_000L)
+        return if (preservePending) state else state.copy(nextWakeAtMs = nowMs + 5_000L)
     }
 
     fun planHires(
@@ -151,41 +197,50 @@ internal class PetSocialRunner(
         val out = ArrayList<PetHireRef>()
         val active = state.activeHire
         if (active != null) {
-            val st = PetResult.read { apis.friend.status(active.uin, active.petId) }.getOrNull()
-            if (st == null || st.hireable) {
-                out += active
-                actions += "复用雇佣对象 ${active.name.ifBlank { active.uin }}"
-            } else {
+            val allowedByList = FriendLists.allows(active.uin, cfg.hireList, cfg.hireListMode) &&
+                active.uin !in state.pkExcludedUins
+            if (!allowedByList) {
                 next = next.copy(activeHire = null)
-                actions += "已建立的雇佣对象不可雇（${st.reason}），重新挑人"
-            }
-        }
-        if (out.isEmpty()) {
-            val pool = PetResult.read { apis.friend.pool() }.getOrNull().orEmpty()
-                .filter {
-                    it.uin != apis.selfUin() && it.petId.isNotEmpty() &&
-                        FriendLists.allows(it.uin, cfg.hireList, cfg.hireListMode)
-                }
-            val ranked = if (targetCareer > 0) {
-                pool.take(20).map { friend ->
-                    val cap = PetResult.read { apis.story.jobs(targetCareer, friend.petId) }.getOrNull()
-                        ?.map { PetSceneEconomics.parseJob(it, targetCareer) }
-                        ?.filter { targetDurationMin <= 0 || it.durationMin == targetDurationMin }
-                        ?.maxOfOrNull { it.hireBonusCap } ?: -1
-                    friend to cap
-                }.sortedByDescending { it.second }
+                actions += "已建立的雇佣对象已被名单排除，重新挑人"
             } else {
-                pool.map { it to -1 }
-            }
-            for ((friend, cap) in ranked.take(cfg.hireProbeLimit.coerceAtLeast(1))) {
-                val st = PetResult.read { apis.friend.status(friend.uin, friend.petId) }.getOrNull()
-                if (st?.hireable == true) {
-                    out += PetHireRef(friend.uin, friend.petId, friend.displayName)
-                    if (cap >= 0) actions += "雇佣候选 ${friend.displayName} 加成上限 $cap"
+                val st = PetResult.read { apis.friend.status(active.uin, active.petId) }.getOrNull()
+                if (st == null || st.hireable) {
+                    out += active
+                    actions += "复用雇佣对象 ${active.name.ifBlank { active.uin }}"
+                } else {
+                    next = next.copy(activeHire = null)
+                    actions += "已建立的雇佣对象不可雇（${st.reason}），重新挑人"
                 }
             }
-            if (out.isEmpty()) actions += "好友池里没有可雇对象"
         }
+        val pool = PetResult.read { apis.friend.pool() }.getOrNull().orEmpty()
+            .filter {
+                it.uin != apis.selfUin() && it.petId.isNotEmpty() &&
+                    it.uin != active?.uin &&
+                    it.uin !in state.pkExcludedUins &&
+                    FriendLists.allows(it.uin, cfg.hireList, cfg.hireListMode)
+            }
+        val capTables = HashMap<String, Map<Int, Int>>()
+        val ranked = if (targetCareer > 0) {
+            pool.map { friend ->
+                val parsed = PetResult.read { apis.story.jobs(targetCareer, friend.petId) }.getOrNull()
+                    ?.map { PetSceneEconomics.parseJob(it, targetCareer) }.orEmpty()
+                val table = parsed.filter { it.hireBonusCap >= 0 }.associate { it.durationMin to it.hireBonusCap }
+                if (table.isNotEmpty()) capTables[friend.uin] = table
+                val cap = parsed.firstOrNull { targetDurationMin <= 0 || it.durationMin == targetDurationMin }?.hireBonusCap ?: -1
+                friend to cap
+            }.sortedByDescending { it.second }
+        } else {
+            pool.take(cfg.hireProbeLimit.coerceAtLeast(5)).map { it to -1 }
+        }
+        for ((friend, cap) in ranked) {
+            val st = PetResult.read { apis.friend.status(friend.uin, friend.petId) }.getOrNull()
+            if (st?.hireable == true) {
+                out += PetHireRef(friend.uin, friend.petId, friend.displayName, capTables[friend.uin].orEmpty())
+                if (cap >= 0 && out.size <= 3) actions += "雇佣候选 ${friend.displayName} 加成上限 $cap"
+            }
+        }
+        if (out.isEmpty()) actions += "好友池里没有可雇对象"
         return next to out
     }
 
@@ -227,20 +282,7 @@ internal class PetSocialRunner(
                 }
                 env.jitter()
             }
-            if (cfg.friendPat) {
-                val r = PetResult.write { apis.friend.pat(friend.uin, friend.petId) }
-                if (r.ok) { patted++; state = state.bump("friend_pat") }
-                env.jitter()
-            }
-            if (cfg.coinBagEnabled && friend.bagId.isNotEmpty() && friend.bagId !in state.claimedCoinBags &&
-                (cfg.coinBagMaxPerDay < 0 || state.count("coin_bag") < cfg.coinBagMaxPerDay)
-            ) {
-                val r = PetResult.write { apis.friend.openCoinBag(friend.petId, friend.bagId) }
-                if (r.ok) {
-                    state = state.copy(claimedCoinBags = (state.claimedCoinBags + friend.bagId).takeLast(PetAccountState.MAX_CLAIMED_BAGS))
-                    state = state.bump("coin_bag")
-                }
-            }
+            // 摸好友已拆出为独立 maybePat()（每 5 分钟、按人每日去重）；福袋统一由 PetCareAndClaims 领取
         }
         if (cfg.likeBackEnabled) {
             val visitors = PetResult.read { apis.friend.likeVisitors() }.getOrNull().orEmpty()
@@ -300,38 +342,44 @@ internal class PetSocialRunner(
             val needFeed = values.hunger < cfg.friendCareFloor
             val needBath = values.clean < cfg.friendCareFloor
             if (!needFeed && !needBath) continue
-            if (cfg.friendOneClickEnabled) {
+            // 对齐 SideTasks.kt L107：同时开启时优先逐项代照顾，仅单独开启一键照顾时才走 oneClick
+            val useOneClick = cfg.friendOneClickEnabled && !cfg.friendCareEnabled
+            if (useOneClick) {
                 val r = PetResult.write { apis.friend.oneClickCare(friend.petId) }
-                if (r.getOrNull() == true) {
+                env.sleepQuietly(env.random.nextLong(800L, 1_500L))
+                val after = PetResult.read { apis.profile.friendValues(friend.petId) }.getOrNull()
+                val ok = r.getOrNull() == true || (after != null && (after.hunger > values.hunger || after.clean > values.clean))
+                if (ok) {
                     state = state.bump("friend_oneclick")
                     oneClick++
                 }
-                env.jitter()
                 continue
             }
             if (needFeed) {
                 val stock = PetResult.read { apis.care.biscuits() }.getOrNull() ?: 0L
                 if (stock > 0) {
-                    val r = PetResult.write { apis.care.feedFriend(friend.uin, friend.petId) }
-                    if (r.ok) {
+                    PetResult.write { apis.care.feedFriend(friend.uin, friend.petId) }
+                    env.sleepQuietly(env.random.nextLong(700L, 1_200L))
+                    val after = PetResult.read { apis.profile.friendValues(friend.petId) }.getOrNull()
+                    if (after != null && after.hunger > values.hunger) {
                         state = state.bump("friend_care")
                         cared++
                         if (cfg.feedPushEnabled) {
                             PetResult.write { apis.care.feedPush(friend.uin) }
                         }
                     }
-                    env.jitter()
                 }
             }
             if (needBath) {
                 val soap = PetResult.read { apis.care.soap() }.getOrNull() ?: 0L
                 if (soap > 0) {
-                    val r = PetResult.write { apis.care.bath(PetProto.SOAP_ITEM_ID, 1, friend.uin, friend.petId) }
-                    if (r.ok) {
+                    PetResult.write { apis.care.bath(PetProto.SOAP_ITEM_ID, 1, friend.uin, friend.petId) }
+                    env.sleepQuietly(env.random.nextLong(700L, 1_200L))
+                    val after = PetResult.read { apis.profile.friendValues(friend.petId) }.getOrNull()
+                    if (after != null && after.clean > values.clean) {
                         state = state.bump("friend_care")
                         cared++
                     }
-                    env.jitter()
                 }
             }
         }
@@ -424,6 +472,51 @@ internal class PetSocialRunner(
         return ok
     }
 
+    /** 独立摸好友（1:1 移植自 FriendManager.patRound）：每 5 分钟、按人每日去重、走火花名单。 */
+    fun maybePat(
+        apis: PetApis,
+        cfg: PetPolicyConfig,
+        stateIn: PetAccountState,
+        nowMs: Long,
+        actions: MutableList<String>,
+    ): PetAccountState {
+        if (!cfg.friendPat) return stateIn
+        if (stateIn.lastPatAtMs > 0L && nowMs - stateIn.lastPatAtMs < PetRunnerEnv.PAT_INTERVAL_MS) return stateIn
+        var state = stateIn.copy(lastPatAtMs = nowMs)
+        val self = apis.selfUin()
+        val done = state.patToday.toSet()
+        val bl = cfg.sparkBlacklist.toSet()
+        val pool = if (state.friendRoster.isNotEmpty() && nowMs - state.friendRosterAtMs < PetRunnerEnv.FRIEND_ROSTER_TTL_MS) {
+            state.friendRoster.map { it.uin to (it.petId to it.nick) }
+        } else {
+            val live = PetResult.read { apis.friend.pool() }.getOrNull().orEmpty()
+            if (live.isNotEmpty()) {
+                state = state.withFriendRoster(live.map { PetFriendRef(it.uin, it.displayName, it.petId) }, nowMs)
+            }
+            live.map { it.uin to (it.petId to it.displayName) }
+        }
+        val sparkUins = state.sparkRoster.map { it.uin }.toSet()
+        val targets = pool.filter { (uin, pair) ->
+            uin.isNotBlank() && pair.first.isNotBlank() && uin != self && uin !in done &&
+                SparkPolicy.allows(uin, bl, cfg.sparkListMode) &&
+                (!cfg.patSparkOnly || uin in sparkUins)
+        }
+        if (targets.isEmpty()) return state
+        var patted = 0
+        for ((uin, pair) in targets.take(cfg.sparkPerRound.coerceAtLeast(1))) {
+            env.sleepQuietly(env.random.nextLong(1_500L, 4_000L))
+            val r = PetResult.write { apis.friend.pat(uin, pair.first, nowMs) }
+            if (r.ok) {
+                state = state.bump("friend_pat").copy(
+                    patToday = (state.patToday + uin).distinct().takeLast(2000),
+                )
+                patted++
+            }
+        }
+        if (patted > 0) actions += "摸好友 $patted 人"
+        return state
+    }
+
     fun maybeSpark(
         apis: PetApis,
         cfg: PetPolicyConfig,
@@ -431,141 +524,189 @@ internal class PetSocialRunner(
         nowMs: Long,
         actions: MutableList<String>,
     ): PetAccountState {
-        if (!cfg.sparkEnabled) return stateIn
-        if (stateIn.lastSparkAtMs > 0 && nowMs - stateIn.lastSparkAtMs < PetRunnerEnv.SPARK_INTERVAL_MS) return stateIn
-        var state = stateIn.copy(lastSparkAtMs = nowMs)
-        val sparks = PetResult.read { apis.friend.sparks() }.getOrNull().orEmpty()
-        if (sparks.isEmpty()) {
-            actions += "火花列表为空/读取失败"
-            return state
-        }
-        state = state.copy(
-            sparkRoster = sparks.map {
-                PetSparkSnapshot(
-                    uin = it.uin,
-                    nick = it.nick,
-                    stage = it.stage.name,
-                    days = it.days,
-                    gapDays = it.gapDays,
-                    pokedToday = it.pokedToday,
-                    text = it.text,
-                    atMs = nowMs,
-                )
-            },
-            sparkRosterAtMs = nowMs,
-        )
-        state = state.withSparkFriendHistory(
-            day = state.day,
-            rows = sparks.map {
-                PetSparkFriendHistory(
-                    day = state.day,
-                    uin = it.uin,
-                    nick = it.nick,
-                    stage = it.stage.name,
-                    days = it.days,
-                    gapDays = it.gapDays,
-                    pokedToday = it.pokedToday,
-                    atRisk = it.stage == SparkStage.REKINDLE &&
-                        (it.gapDays < 0 || it.gapDays >= SparkPolicy.REMIND_GAP),
-                )
-            },
-        )
+        if (!cfg.sparkEnabled && !cfg.sparkReturnEnabled && !cfg.sparkRemindOn && !cfg.sparkTonightOn) return stateIn
+        var state = stateIn
+        val bl = cfg.sparkBlacklist.toSet()
 
-        val atRisk = SparkPolicy.atRisk(sparks, cfg.sparkBlacklist.toSet(), cfg.sparkListMode)
-        state = if (cfg.sparkRemindOn && atRisk.isNotEmpty()) {
-            state.withAlert(
-                id = "spark",
-                text = "火花快断了：${atRisk.take(3).joinToString("、") { "${it.nick.ifBlank { it.uin }}（${it.gapDays}天）" }}",
-                nowMs = nowMs,
-                level = "info",
+        // 1) 火花列表 3 小时节流刷新（对齐 SideTasks SPARK_LIST_EVERY_MS）
+        var sparksLoaded = state.sparkRoster.map {
+            io.github.luna.autosinin.protocol.pet.SparkEntry(
+                uin = it.uin,
+                nick = it.nick,
+                petId = state.friendRoster.firstOrNull { f -> f.uin == it.uin }?.petId.orEmpty(),
+                stage = runCatching { SparkStage.valueOf(it.stage) }.getOrDefault(SparkStage.UNKNOWN),
+                days = it.days,
+                gapDays = it.gapDays,
+                pokedToday = it.pokedToday,
+                text = it.text,
             )
-        } else {
-            state.clearAlert("spark")
         }
-
-        val pool = PetResult.read { apis.friend.pool() }.getOrNull().orEmpty()
-        val roster = (if (pool.isNotEmpty()) pool.map { it.uin } else sparks.map { it.uin })
-            .filter { it.isNotBlank() }
-        val pokedSet = (state.sparkPokedToday + sparks.filter { it.pokedToday }.map { it.uin }).toSet()
-        val today = runCatching { LocalDate.parse(state.day).toEpochDay().toInt() }.getOrDefault(0)
-
-        var poked = 0
-        val targets = SparkPolicy.dailyTargets(
-            roster = roster,
-            blacklist = cfg.sparkBlacklist.toSet(),
-            pokedToday = pokedSet,
-            selfUin = apis.selfUin(),
-            sparks = sparks,
-            skipToday = state.sparkSkipToday.toSet(),
-            lastPokedDay = state.sparkLastPokedDay,
-            mode = cfg.sparkListMode,
-        )
-        for (uin in targets.take(cfg.sparkPerRound.coerceAtLeast(1))) {
-            if (cfg.sparkMaxPerDay >= 0 && !PetCaps.allows(state.count("spark"), cfg.sparkMaxPerDay)) break
-            val r = PetResult.write { apis.friend.poke(uin) }
-            val ok = r.ok || (r is PetResult.Rejected && r.code == PetProto.CODE_POKE_REPEAT)
-            if (ok) {
-                state = markSparkPoked(state, uin, today)
-                poked++
-            } else {
-                state = state.copy(sparkSkipToday = (state.sparkSkipToday + uin).distinct().takeLast(1000))
-            }
-            env.jitter()
-        }
-
-        if (cfg.sparkReturnEnabled) {
-            val visitors = PetResult.read { apis.friend.likeVisitors() }.getOrNull()
-            if (visitors != null) {
-                val returns = SparkPolicy.returnTargets(
-                    enabled = true,
-                    visitors = visitors,
-                    roster = roster.toSet(),
-                    blacklist = cfg.sparkBlacklist.toSet(),
-                    pokedToday = (pokedSet + state.sparkPokedToday).toSet(),
-                    selfUin = apis.selfUin(),
-                    dailyOn = true,
-                    mode = cfg.sparkListMode,
+        if (state.lastSparkListAtMs <= 0L || nowMs - state.lastSparkListAtMs >= PetRunnerEnv.SPARK_LIST_INTERVAL_MS) {
+            state = state.copy(lastSparkListAtMs = nowMs)
+            val fresh = PetResult.read { apis.friend.sparks() }.getOrNull()
+            if (fresh != null && fresh.isNotEmpty()) {
+                sparksLoaded = fresh
+                state = state.copy(
+                    sparkRoster = fresh.map {
+                        PetSparkSnapshot(it.uin, it.nick, it.stage.name, it.days, it.gapDays, it.pokedToday, it.text, nowMs)
+                    },
+                    sparkRosterAtMs = nowMs,
                 )
-                for (uin in returns.take(cfg.sparkPerRound.coerceAtLeast(1))) {
-                    if (cfg.sparkMaxPerDay >= 0 && !PetCaps.allows(state.count("spark"), cfg.sparkMaxPerDay)) break
-                    val r = PetResult.write { apis.friend.poke(uin) }
-                    if (r.ok || (r is PetResult.Rejected && r.code == PetProto.CODE_POKE_REPEAT)) {
-                        state = markSparkPoked(state, uin, today, updateRoster = false)
+                state = state.withSparkFriendHistory(
+                    day = state.day,
+                    rows = fresh.map {
+                        PetSparkFriendHistory(
+                            day = state.day, uin = it.uin, nick = it.nick, stage = it.stage.name,
+                            days = it.days, gapDays = it.gapDays, pokedToday = it.pokedToday,
+                            atRisk = it.stage == SparkStage.REKINDLE && (it.gapDays < 0 || it.gapDays >= SparkPolicy.REMIND_GAP),
+                        )
+                    },
+                )
+                val atRisk = SparkPolicy.atRisk(fresh, bl, cfg.sparkListMode)
+                state = if (cfg.sparkRemindOn && atRisk.isNotEmpty()) {
+                    state.withAlert(
+                        id = "spark",
+                        text = "火花快清零了：${atRisk.take(3).joinToString("、") { "${it.nick.ifBlank { it.uin }}（${it.days}天）" }}",
+                        nowMs = nowMs,
+                        level = "info",
+                    )
+                } else state.clearAlert("spark")
+            }
+        }
+
+        // 2) 火花踩踩 & 回踩：5 分钟一轮 + 传输失败 5→10→20→40→60min 独立退避（对齐 FriendManager.sparkRound）
+        if ((cfg.sparkEnabled || cfg.sparkReturnEnabled) &&
+            (state.lastSparkAtMs <= 0L || nowMs - state.lastSparkAtMs >= PetRunnerEnv.SPARK_INTERVAL_MS) &&
+            state.sparkBackoffUntilMs <= nowMs
+        ) {
+            state = state.copy(lastSparkAtMs = nowMs)
+            val roster = if (state.friendRoster.isNotEmpty() && nowMs - state.friendRosterAtMs < PetRunnerEnv.FRIEND_ROSTER_TTL_MS) {
+                state.friendRoster.map { it.uin }
+            } else {
+                val live = PetResult.read { apis.friend.pool(maxPages = 150) }.getOrNull().orEmpty()
+                if (live.isNotEmpty()) {
+                    state = state.withFriendRoster(live.map { PetFriendRef(it.uin, it.displayName, it.petId) }, nowMs)
+                    live.map { it.uin }
+                } else {
+                    sparksLoaded.map { it.uin }
+                }
+            }.filter { it.isNotBlank() }
+
+            val pokedSet = (state.sparkPokedToday + sparksLoaded.filter { it.pokedToday }.map { it.uin }).toSet()
+            val today = runCatching { LocalDate.parse(state.day).toEpochDay().toInt() }.getOrDefault(0)
+            val perRound = cfg.sparkPerRound.coerceAtLeast(1)
+
+            val targets = if (cfg.sparkEnabled) {
+                SparkPolicy.dailyTargets(
+                    roster = roster, blacklist = bl, pokedToday = pokedSet, selfUin = apis.selfUin(),
+                    sparks = sparksLoaded, skipToday = state.sparkSkipToday.toSet(),
+                    lastPokedDay = state.sparkLastPokedDay, mode = cfg.sparkListMode,
+                )
+            } else emptyList()
+
+            val visitors = if (cfg.sparkReturnEnabled && targets.size < perRound) {
+                PetResult.read { apis.friend.likeVisitors() }.getOrNull().orEmpty()
+            } else emptyList()
+            val returns = SparkPolicy.returnTargets(
+                enabled = cfg.sparkReturnEnabled,
+                visitors = visitors,
+                roster = roster.toSet(),
+                blacklist = bl,
+                pokedToday = (pokedSet + targets + state.sparkSkipToday).toSet(),
+                selfUin = apis.selfUin(),
+                dailyOn = cfg.sparkEnabled,
+                mode = cfg.sparkListMode,
+            )
+            val plan = (targets.map { it to true } + returns.map { it to false }).take(perRound)
+            var poked = 0
+            for ((uin, updateRoster) in plan) {
+                if (cfg.sparkMaxPerDay >= 0 && !PetCaps.allows(state.count("spark"), cfg.sparkMaxPerDay)) break
+                env.sleepQuietly(env.random.nextLong(1_500L, 4_000L))
+                val r = PetResult.write { apis.friend.poke(uin) }
+                val repeat = r is PetResult.Rejected && r.code == PetProto.CODE_POKE_REPEAT
+                when {
+                    r.ok || repeat -> {
+                        state = markSparkPoked(state, uin, today, updateRoster = updateRoster)
                         poked++
                     }
-                    env.jitter()
+                    r is PetResult.Rejected -> {
+                        state = state.copy(sparkSkipToday = (state.sparkSkipToday + uin).distinct().takeLast(1000))
+                    }
+                    else -> {
+                        val fails = state.sparkBackoffFails + 1
+                        val waitMin = (5L shl (fails - 1).coerceIn(0, 4)).coerceAtMost(60L)
+                        state = state.copy(sparkBackoffFails = fails, sparkBackoffUntilMs = nowMs + waitMin * 60_000L)
+                        actions += "火花踩踩未确认，本轮停下并退避 $waitMin 分钟"
+                        break
+                    }
                 }
+            }
+            if (poked > 0) {
+                state = state.copy(sparkBackoffFails = 0, sparkBackoffUntilMs = 0L)
+                actions += "火花互踩 $poked 人"
             }
         }
 
-        val nowTime = Instant.ofEpochMilli(nowMs).atZone(env.zone).toLocalTime()
-        if (cfg.sparkTonightOn && sparks.isNotEmpty() && nowTime.hour * 60 + nowTime.minute >= cfg.sparkTonightAtMin.coerceIn(0, 1439)) {
-            val visitors = PetResult.read { apis.friend.likeVisitors() }.getOrNull()
-            if (visitors != null) {
-                val visited = visitors.filter { it.today }.map { it.uin }.toSet()
-                val localPoked = state.sparkPokedToday.toSet()
-                val misses = sparks.filter {
-                    it.stage == SparkStage.LIT &&
-                        !it.pokedToday && SparkPolicy.allows(it.uin, cfg.sparkBlacklist.toSet(), cfg.sparkListMode) &&
-                        !(it.uin in localPoked && it.uin in visited)
+        // 3) 今晚断火提醒（1:1 对齐 SparkTonight：每 30 分钟复查、分列双向未踩、一天只响一次后续静默更新）
+        if (!cfg.sparkTonightOn) {
+            if (state.sparkTonightKey.isNotEmpty()) {
+                state = state.clearAlert("spark_tonight").copy(sparkTonightKey = "")
+            }
+        } else {
+            val nowTime = Instant.ofEpochMilli(nowMs).atZone(env.zone).toLocalTime()
+            val dueTime = nowTime.hour * 60 + nowTime.minute >= cfg.sparkTonightAtMin.coerceIn(0, 1439)
+            if (!dueTime) {
+                if (state.sparkTonightKey.isNotEmpty()) {
+                    state = state.clearAlert("spark_tonight").copy(sparkTonightKey = "")
                 }
-                state = if (misses.isEmpty()) {
-                    state.clearAlert("spark_tonight")
+            } else if (state.lastSparkTonightAtMs <= 0L || nowMs - state.lastSparkTonightAtMs >= PetRunnerEnv.SPARK_TONIGHT_INTERVAL_MS) {
+                state = state.copy(lastSparkTonightAtMs = nowMs, sparkTonightChecked = true)
+                val freshSparks = PetResult.read { apis.friend.sparks() }.getOrNull()
+                val visitors = PetResult.read { apis.friend.likeVisitors() }.getOrNull()
+                if (freshSparks == null || visitors == null) {
+                    if (!state.sparkTonightNoDataLogged) {
+                        state = state.copy(sparkTonightNoDataLogged = true)
+                        actions += "今晚火花：数据读取失败，本次不提醒"
+                    }
                 } else {
-                    state.withAlert(
-                        id = "spark_tonight",
-                        text = "今晚 24 点前不互踩，和 ${SparkPolicy.names(misses.map { it.nick.ifBlank { it.uin } })} 的火花会熄灭",
-                        nowMs = nowMs,
-                        level = "action",
-                        incident = misses.map { it.uin }.sorted().joinToString(","),
-                    )
+                    val visitedMe = visitors.filter { it.today }.map { it.uin }.toSet()
+                    val pokedLocal = state.sparkPokedToday.toSet()
+                    val misses = freshSparks.asSequence()
+                        .filter { it.stage == SparkStage.LIT && it.uin.isNotEmpty() && it.uin != apis.selfUin() && SparkPolicy.allows(it.uin, bl, cfg.sparkListMode) && !it.pokedToday }
+                        .map { Triple(it.uin, it.nick.ifBlank { it.uin }, (it.uin in pokedLocal) to (it.uin in visitedMe)) }
+                        .filter { !(it.third.first && it.third.second) }
+                        .distinctBy { it.first }
+                        .toList()
+                    if (misses.isEmpty()) {
+                        if (state.sparkTonightKey.isNotEmpty()) {
+                            state = state.clearAlert("spark_tonight").copy(sparkTonightKey = "")
+                            actions += "今晚火花：均已互踩完成，撤掉提醒"
+                        }
+                    } else {
+                        val key = misses.map { it.first }.sorted().joinToString(",")
+                        val theyNot = misses.filter { !it.third.second }.map { it.second }
+                        val iNot = misses.filter { !it.third.first }.map { it.second }
+                        val parts = buildList {
+                            if (theyNot.isNotEmpty()) add("对方还没踩你：${SparkPolicy.names(theyNot)}")
+                            if (iNot.isNotEmpty()) add("你还没踩：${SparkPolicy.names(iNot)}")
+                        }
+                        val text = "今晚 24 点前不互踩，和 ${SparkPolicy.names(misses.map { it.second })} 的火花会熄灭（进入待重燃）。${parts.joinToString("；")}"
+                        when {
+                            !state.sparkTonightSent -> {
+                                state = state.copy(sparkTonightSent = true, sparkTonightKey = key)
+                                    .withAlert("spark_tonight", text, nowMs, level = "info", incident = key)
+                                actions += text
+                            }
+                            state.sparkTonightKey == key -> Unit
+                            state.sparkTonightKey.isNotEmpty() -> {
+                                state = state.copy(sparkTonightKey = key)
+                                    .withAlert("spark_tonight", text, nowMs, level = "info", incident = key)
+                            }
+                        }
+                    }
                 }
-            } else {
-                actions += "被踩明细读取失败，今晚断火提醒跳过"
             }
         }
-
-        if (poked > 0) actions += "火花互踩 $poked 人"
         return state
     }
 

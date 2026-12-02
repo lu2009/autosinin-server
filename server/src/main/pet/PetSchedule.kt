@@ -55,8 +55,14 @@ data class ScheduledStep(val index: Int, val step: PetScheduleStep)
 
 object PetSchedulePlanner {
 
-    fun count(state: PetAccountState, id: String): Int = state.scheduleStepCount[id] ?: 0
-    fun minutes(state: PetAccountState, id: String): Int = state.scheduleStepMinutes[id] ?: 0
+    fun count(state: PetAccountState, id: String): Int =
+        state.ledgerStepProgress(id)?.first ?: (state.scheduleStepCount[id] ?: 0)
+
+    fun minutes(state: PetAccountState, id: String): Int =
+        state.ledgerStepProgress(id)?.second ?: (state.scheduleStepMinutes[id] ?: 0)
+
+    /** 冒险步按实际用时四舍五入折算分钟（对齐 SchedulePlanner.stepMinutesForElapsed）。 */
+    fun stepMinutesForElapsed(elapsedSec: Long): Int = ((elapsedSec + 30L) / 60L).toInt().coerceAtLeast(0)
 
     fun isDone(step: PetScheduleStep, count: Int, minutes: Int): Boolean = when (step.goal) {
         "minutes" -> step.n > 0 && minutes >= step.n
@@ -99,11 +105,17 @@ object PetSchedulePlanner {
         } else if (schedule.wrap == "stop") {
             state.copy(scheduleCursor = schedule.steps.size, scheduleFinished = true)
         } else {
-            state.copy(
+            // 对齐 SchedulePlanner.decide：换轮时已完成步骤作废，未完成步骤保留进度迁移进新一轮
+            val incomplete = schedule.steps
+                .filter { it.enabled && !isDone(it, count(state, it.id), minutes(state, it.id)) }
+                .map { it.id }
+                .toSet()
+            val nextRound = state.scheduleRound + 1
+            state.retagStepRound(incomplete, nextRound).copy(
                 scheduleCursor = 0,
-                scheduleRound = state.scheduleRound + 1,
-                scheduleStepCount = emptyMap(),
-                scheduleStepMinutes = emptyMap(),
+                scheduleRound = nextRound,
+                scheduleStepCount = state.scheduleStepCount.filterKeys { it in incomplete },
+                scheduleStepMinutes = state.scheduleStepMinutes.filterKeys { it in incomplete },
             )
         }
     }

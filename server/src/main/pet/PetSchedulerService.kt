@@ -38,7 +38,7 @@ class PetSchedulerService(
     private val executor: PetCycleExecutor,
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
     private val enabled: Boolean = true,
-    private val tickMs: Long = 30_000L,
+    private val tickMs: Long = 3_000L,
     private val windowActive: (String, Long) -> Boolean = { _, _ -> true },
     private val windowEndAt: (String, Long) -> Long = { _, _ -> 0L },
     private val isOnline: (String) -> Boolean = { true },

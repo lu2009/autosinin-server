@@ -76,11 +76,76 @@ object PetGoldBaseline {
 }
 
 /**
- * 疲劳/实收监控（原 `optimizer/PayMonitor.kt` 的纯逻辑子集）。
+ * 疲劳/实收监控（1:1 移植自原项目 `optimizer/PayMonitor.kt`）：
+ *  - 目录首读对比只作展示（displayOnly）；
+ *  - 整体疲劳 = 学工满 8 小时，或所有可做学工档位都带服务器疲劳文案。
  */
 object PetPayMonitor {
     const val DROP_PCT = 5
     const val FATIGUE_CAP_MIN = 480
+
+    data class Assessment(
+        val penalized: Set<Long> = emptySet(),
+        val notes: List<String> = emptyList(),
+        val allGone: Boolean = false,
+        val droppedCount: Int = 0,
+        val allDropped: Boolean = false,
+    )
+
+    fun assess(
+        courses: List<CourseInfo>,
+        jobs: List<JobInfo>,
+        firstRates: MutableMap<String, Int>,
+    ): Assessment = displayOnly(assessRaw(courses, jobs, firstRates))
+
+    fun displayOnly(a: Assessment): Assessment =
+        Assessment(emptySet(), a.notes, false, droppedCount = a.penalized.size, allDropped = a.allGone)
+
+    fun assessRaw(
+        courses: List<CourseInfo>,
+        jobs: List<JobInfo>,
+        firstRates: MutableMap<String, Int>,
+    ): Assessment {
+        val penalized = HashSet<Long>()
+        val notes = ArrayList<String>()
+        fun scan(sub: Long, key: String, label: String, perHourX100: Int) {
+            if (perHourX100 <= 0) return
+            val prev = firstRates[key] ?: 0
+            if (prev <= 0) {
+                firstRates[key] = perHourX100
+                return
+            }
+            val drop = (prev - perHourX100) * 100 / prev
+            if (drop < DROP_PCT || prev - perHourX100 < 100) return
+            penalized += sub
+            notes += "$label 本次 ${"%.1f".format(perHourX100 / 100.0)}，今日首读 ${"%.1f".format(prev / 100.0)}（降 $drop%）"
+        }
+        val cs = courses.filter { it.canDo && it.durationMin > 0 }
+        val js = jobs.filter { it.canDo && it.durationMin > 0 }
+        cs.forEach { scan(it.subEventType, "s${it.subEventType}", "课「${it.name}」${it.durationMin}min", it.attrGain * 60 * 100 / it.durationMin) }
+        js.forEach { scan(it.subEventType, "w${it.subEventType}", "岗「${it.name}」${it.durationMin}min", it.points * 60 * 100 / it.durationMin) }
+        val anything = cs.isNotEmpty() || js.isNotEmpty()
+        val allGone = penalized.isNotEmpty() && anything &&
+            (cs.isEmpty() || cs.all { it.subEventType in penalized }) &&
+            (js.isEmpty() || js.all { it.subEventType in penalized })
+        return Assessment(penalized, notes, allGone)
+    }
+
+    fun withText(
+        a: Assessment,
+        textTired: Map<Long, String>,
+        courses: List<CourseInfo>,
+        jobs: List<JobInfo>,
+        fatigueMin: Int = 0,
+        cap: Int = FATIGUE_CAP_MIN,
+    ): Assessment {
+        val all = (courses.filter { it.canDo }.map { it.subEventType } + jobs.filter { it.canDo }.map { it.subEventType }).toSet()
+        val full = fatigueMin >= cap
+        val allText = all.isNotEmpty() && all.all { it in textTired }
+        val notes = a.notes + textTired.filterKeys { it in all }.map { (k, v) -> "档位 #$k 服务器提示「$v」（只降权这一档）" } +
+            (if (full) listOf("今日学工已满 ${fatigueMin / 60}h${fatigueMin % 60}m（8 小时疲劳线）") else emptyList())
+        return if (full || allText) a.copy(penalized = all, allGone = true, notes = notes) else a.copy(notes = notes)
+    }
 
     /** @return 人读说明；null=没降或不可比。 */
     fun settlementDrop(kind: String, expected: Int, actual: Int): String? {
@@ -186,11 +251,12 @@ object PetDayRate {
     const val FATIGUE_CAP_MIN = 480
     const val CROSS_PENALTY = 0.25
 
-    /** 跨 8 小时疲劳线折算系数（对齐原版 DayPlanner.crossFactor）。 */
-    fun crossFactor(durationMin: Int, fatigueMin: Int): Double {
+    /** 跨 8 小时疲劳线折算系数（1:1 对齐 DayPlanner.crossFactor，含服务器疲劳文案 textHit 降权）。 */
+    fun crossFactor(durationMin: Int, fatigueMin: Int, textHit: Boolean = false): Double {
         if (durationMin <= 0) return 1.0
         val remaining = (FATIGUE_CAP_MIN - fatigueMin).coerceAtLeast(0)
-        val within = remaining.coerceAtMost(durationMin)
+        var within = remaining.coerceAtMost(durationMin)
+        if (textHit && within >= durationMin) within = durationMin / 2
         if (within >= durationMin) return 1.0
         return (within + (durationMin - within) * CROSS_PENALTY) / durationMin
     }
@@ -201,4 +267,55 @@ object PetDayRate {
         val minutes = learnedTripMinutes?.takeIf { it > 0 } ?: nominal
         return if (minutes <= 0.0) 0.0 else adventureValue(a) * 60.0 / minutes - costOf(a.staminaCost, a.cleanCost)
     }
+}
+/**
+ * 天色不对检查的节奏与重试（1:1 移植自原项目 `WeatherCheckPlan.kt`）：
+ * 第一次在出发后 6.5 秒；没结论（空回包/条目为空）每 8 秒重试最多 4 次；
+ * 命中后召回写失败每 8 秒重试最多 3 次；支持接手重启/认领回来且剩余 >12s 的自家冒险。
+ */
+object PetWeatherCheckPlan {
+    const val FIRST_AFTER_MS = 6_500L
+    const val RETRY_MS = 8_000L
+    const val MAX_READ_TRIES = 4
+    const val MAX_RECALL_TRIES = 3
+    const val ADOPT_MIN_REMAINING_SEC = 12L
+
+    fun nextAfterReadFail(triesBefore: Int, nowMs: Long): Long? =
+        if (triesBefore + 1 >= MAX_READ_TRIES) null else nowMs + RETRY_MS
+
+    fun nextAfterRecallFail(triesBefore: Int, nowMs: Long): Long? =
+        if (triesBefore + 1 >= MAX_RECALL_TRIES) null else nowMs + RETRY_MS
+
+    fun inconclusive(lines: List<String>?): Boolean = lines.isNullOrEmpty()
+
+    fun shouldAdopt(pending: PetPendingStory, storyId: String, remainingSec: Long): Boolean =
+        pending.weatherCheckNextAtMs <= 0L && !pending.weatherCheckDone &&
+            pending.storyId == storyId && pending.kind == "adventure" &&
+            !pending.external && pending.dispatchedAtMs > 0L && remainingSec > ADOPT_MIN_REMAINING_SEC
+}
+
+/** 任务到期时刻计算（1:1 移植自原项目 `TaskClock`）：优先以服务器 startedAt 为准。 */
+object PetTaskClock {
+    fun endAt(startSec: Long, durationSec: Long, nowMs: Long, remainingSec: Long = -1L): Long = when {
+        startSec > 1_000_000_000L && durationSec > 0L -> startSec * 1000L + durationSec * 1000L
+        remainingSec >= 0L -> nowMs + remainingSec * 1000L
+        else -> nowMs + durationSec.coerceAtLeast(0L) * 1000L
+    }
+}
+
+/** 开工被服务器同一拒绝码连续拒绝后的退避阶梯（1:1 移植自 `startRetryDelayMs`）。 */
+object PetStartRetry {
+    fun delayMs(streak: Int): Long = when (streak.coerceAtLeast(1)) {
+        1 -> 30_000L
+        2 -> 60_000L
+        3 -> 120_000L
+        4 -> 300_000L
+        else -> 600_000L
+    }
+}
+
+/** 任务间隔的精确唤醒时刻（1:1 移植自 `TaskGapWake`）：上一件结案时刻 + 间隔秒数。 */
+object PetTaskGapWake {
+    fun atMillis(lastEndMs: Long, gapSec: Int): Long? =
+        if (lastEndMs > 0L && gapSec > 0) lastEndMs + gapSec * 1000L else null
 }

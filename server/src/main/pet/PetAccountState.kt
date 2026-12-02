@@ -63,13 +63,13 @@ data class PetPolicyConfig(
     val feedThreshold: Int = 30,
     val cleanThreshold: Int = 30,
     /** 照顾目标值（喂/洗到不低于它）。 */
-    val careTarget: Int = 70,
+    val careTarget: Int = 30,
     val foodRestock: Int = 10,
     val bathRestock: Int = 10,
     val soapPrice: Int = 2,
     val biscuitPrice: Int = 5,
     /** 单轮最多连续喂/洗次数，防风控。 */
-    val maxCareActionsPerCycle: Int = 6,
+    val maxCareActionsPerCycle: Int = 30,
 
     // —— 学工/冒险 ——
     /** auto / mix / work / only / custom（原 ADV_MODE）。 */
@@ -234,13 +234,13 @@ data class PetPolicyConfig(
     val vipGiftEnabled: Boolean = false,
     /** 日记点赞：每天给最近几天的新日记点一次。 */
     val diaryLikeEnabled: Boolean = false,
-    val diaryLikeTailDays: Int = 2,
+    val diaryLikeTailDays: Int = 3,
 
     // —— 节奏 ——
     val minActionDelayMs: Long = 1_500,
     val maxActionDelayMs: Long = 5_000,
     /** 空闲时多久巡一次（秒）。 */
-    val idleRecheckSeconds: Int = 30 * 60,
+    val idleRecheckSeconds: Int = 5 * 60,
 ) {
     fun sanitized(): PetPolicyConfig = copy(
         feedThreshold = feedThreshold.coerceIn(0, 100),
@@ -248,7 +248,7 @@ data class PetPolicyConfig(
         careTarget = careTarget.coerceIn(1, 100),
         foodRestock = foodRestock.coerceIn(1, 99),
         bathRestock = bathRestock.coerceIn(1, 99),
-        maxCareActionsPerCycle = maxCareActionsPerCycle.coerceIn(1, 20),
+        maxCareActionsPerCycle = maxCareActionsPerCycle.coerceIn(1, 30),
         careerProbeLimit = careerProbeLimit.coerceIn(1, 12),
         settleGraceSeconds = settleGraceSeconds.coerceIn(0, 300),
         recallAtProgress = recallAtProgress.coerceIn(0.0, 1.0),
@@ -298,8 +298,14 @@ data class PetPendingStory(
     val durationSec: Long = 0,
     val subEvent: Long = 0,
     val careerType: Long = 0,
-    /** true = 本趟带好友雇佣开工（工钱按雇佣账学习）。 */
+    /** true = 外部任务已确认被好友雇佣（与 [employerSide] 语义分离）。 */
     val hired: Boolean = false,
+    /** true = 本趟由我方主动雇佣好友开工（工钱按 h/hc 雇佣账学习）。 */
+    val employerSide: Boolean = false,
+    /** 开工时目录标称收益（学习属性/打工工分），供结算降效对比。 */
+    val expectedGain: Int = 0,
+    /** 关联的排班步骤 id（空 = 非排班或规则改做任务）。 */
+    val stepId: String = "",
     /** true = 不是我们发起的（推测为被好友雇佣），用于召回策略。 */
     val external: Boolean = false,
     val encouraged: Boolean = false,
@@ -307,8 +313,12 @@ data class PetPendingStory(
     val encourageTarget: Int = 0,
     val encourageDone: Int = 0,
     val lastEncourageAtMs: Long = 0,
-    /** 是否已做过天气检查。 */
+    /** 是否已做过天气检查（兼容旧字段；新重试逻辑用下方 weather* 字段）。 */
     val weatherChecked: Boolean = false,
+    val weatherCheckNextAtMs: Long = 0,
+    val weatherReadTries: Int = 0,
+    val weatherRecallTries: Int = 0,
+    val weatherCheckDone: Boolean = false,
     /** 最近读取的任务叙事与读取时刻。 */
     val narrative: String = "",
     val lastProgressAtMs: Long = 0,
@@ -483,6 +493,8 @@ data class PetHireRef(
     val uin: String,
     val petId: String,
     val name: String = "",
+    /** 挑人时从目标职业目录读出的雇佣加成上限（时长分钟 -> 加成上限），供求解器定价。 */
+    val bonusCaps: Map<Int, Int> = emptyMap(),
 )
 
 /** 开工认领：写命令已发出但还没拿到 storyId 时，记下种类/目录名/时刻，等状态读回来认领。 */
@@ -504,6 +516,67 @@ data class PetStartClaim(
         const val WINDOW_MS = 10 * 60_000L
     }
 }
+
+/** 统一台账一行（对齐 Autoqqpet DailyStore.ledger）：今日计数、疲劳、排班进度同源。 */
+@Serializable
+data class PetLedgerRow(
+    val storyId: String,
+    val kind: String,
+    val startMs: Long = 0,
+    val durationSec: Long = 0,
+    val stepId: String = "",
+    val stepRound: Int = 0,
+    val rejected: Boolean = false,
+    val reconciled: Boolean = false,
+    val rewards: Map<String, Long> = emptyMap(),
+)
+
+/** 未确认开工时的排班步意图（结算补记时按时间窗归属回原步）。 */
+@Serializable
+data class PetUnconfirmedIntent(
+    val stepId: String,
+    val kind: String,
+    val durMin: Int = 1,
+    val sentAtMs: Long = 0,
+)
+
+/** 好友战力缓存（0x9b62 三属性求和，6 小时 TTL）。 */
+@Serializable
+data class PetCachedPower(
+    val power: Long = 0,
+    val atMs: Long = 0,
+)
+
+/** 持久化目录缓存条目（按 5:00 游戏日刷新）。 */
+@Serializable
+data class PetCatalogCacheEntry(
+    val name: String,
+    val subEventType: Long,
+    val canDo: Boolean = true,
+    val cost: String = "",
+    val duration: String = "",
+    val reward: String = "",
+    val unavailableReason: String = "",
+    val extra: String = "",
+    val description: String = "",
+    val wageRange: String = "",
+)
+
+@Serializable
+data class PetCareerJobsCache(
+    val name: String = "",
+    val jobs: List<PetCatalogCacheEntry> = emptyList(),
+)
+
+@Serializable
+data class PetCatalogCache(
+    val gameDay: Long = -1L,
+    val stage: Long = -1L,
+    val careers: List<PetCareerRef> = emptyList(),
+    val jobsByCareer: Map<Long, PetCareerJobsCache> = emptyMap(),
+    val lastRejectCode: Int = 0,
+    val lastRejectAtMs: Long = 0L,
+)
 
 /**
  * 单账号当日宠物状态（替代原项目 `DailyStore` / `Store` 中协议执行所需的那部分）。
@@ -640,6 +713,38 @@ data class PetAccountState(
     val lastError: String = "",
     val consecutiveFailures: Int = 0,
 
+    // —— 1:1 还原原项目所需扩展状态（均有默认值，向后兼容旧存档） ——
+    val ledger: List<PetLedgerRow> = emptyList(),
+    val unconfirmedIntent: PetUnconfirmedIntent? = null,
+    /** 今日所选好友在某职业各时长的雇佣加成上限："careerType:durationMin" -> cap。 */
+    val hireBonusCaps: Map<String, Int> = emptyMap(),
+    /** 今日首读每小时收益×100（PayMonitor 降效展示用）。 */
+    val payFirstRateX100: Map<String, Int> = emptyMap(),
+    /** 当日命中服务器疲劳文案的档位（subEventType -> 原文）。 */
+    val fatigueTextSubs: Map<Long, String> = emptyMap(),
+    /** 开工被服务器拒绝的同码连续计数（30s→60s→120s→300s→600s 退避）。 */
+    val startRejectCode: Int = 0,
+    val startRejectStreak: Int = 0,
+    /** 好友战力缓存（petId -> 战力+时间戳，6 小时 TTL）。 */
+    val friendPowerCache: Map<String, PetCachedPower> = emptyMap(),
+    /** 火花独立失败退避（5→10→20→40→60 分钟）。 */
+    val sparkBackoffUntilMs: Long = 0,
+    val sparkBackoffFails: Int = 0,
+    val lastSparkListAtMs: Long = 0,
+    val lastSparkTonightAtMs: Long = 0,
+    val sparkTonightKey: String = "",
+    val sparkTonightSent: Boolean = false,
+    val sparkTonightChecked: Boolean = false,
+    val sparkTonightNoDataLogged: Boolean = false,
+    /** 今日已摸好友去重集与上次摸好友时刻。 */
+    val patToday: List<String> = emptyList(),
+    val lastPatAtMs: Long = 0,
+    /** 出门记录对账与长任务中途降效复查节流。 */
+    val lastHistorySyncAtMs: Long = 0,
+    val lastPayRecheckAtMs: Long = 0,
+    /** 5:00 游戏日目录结构持久化缓存。 */
+    val catalogCache: PetCatalogCache? = null,
+
     /** 最近一次目录读数快照，只给排班编辑器选条目用。 */
     val catalog: PetCatalogSnapshot = PetCatalogSnapshot(),
 ) {
@@ -716,6 +821,108 @@ data class PetAccountState(
         return next to true
     }
 
+    fun inLedger(storyId: String): Boolean = storyId.isNotEmpty() && ledger.any { it.storyId == storyId }
+
+    /** 写入统一台账（按 storyId 去重），并同步计数/分钟/疲劳，保持与现有展示接口兼容。 */
+    fun upsertLedgerRow(
+        storyId: String,
+        kind: String,
+        startMs: Long,
+        durationSec: Long,
+        stepId: String = "",
+        stepRound: Int = scheduleRound,
+        reconciled: Boolean = false,
+    ): PetAccountState {
+        if (storyId.isEmpty() || inLedger(storyId)) return this
+        val row = PetLedgerRow(
+            storyId = storyId,
+            kind = kind,
+            startMs = startMs,
+            durationSec = durationSec.coerceAtLeast(0L),
+            stepId = stepId,
+            stepRound = stepRound,
+            reconciled = reconciled,
+        )
+        val minutes = if (kind == "adventure") {
+            ((durationSec + 30L) / 60L).toInt().coerceAtLeast(0)
+        } else {
+            ((durationSec + 59L) / 60L).toInt().coerceAtLeast(0)
+        }
+        val (counted, _) = countTaskOnce(storyId, kind, minutes)
+        return counted.copy(ledger = (counted.ledger + row).takeLast(MAX_LEDGER_ROWS))
+    }
+
+    /** 结算被拒时标记台账行为 rejected，并回滚今日计数、分钟、疲劳及当前轮排班步进度。 */
+    fun markLedgerRejected(storyId: String): PetAccountState {
+        if (storyId.isEmpty()) return this
+        val idx = ledger.indexOfFirst { it.storyId == storyId && !it.rejected }
+        if (idx < 0) return this
+        val row = ledger[idx]
+        val updatedLedger = ledger.toMutableList().apply { this[idx] = row.copy(rejected = true) }
+        val minutes = if (row.kind == "adventure") {
+            ((row.durationSec + 30L) / 60L).toInt().coerceAtLeast(0)
+        } else {
+            ((row.durationSec + 59L) / 60L).toInt().coerceAtLeast(0)
+        }
+        var next = copy(
+            ledger = updatedLedger,
+            counters = counters + (row.kind to (count(row.kind) - 1).coerceAtLeast(0)),
+            minutesByKind = minutesByKind + (row.kind to ((minutesByKind[row.kind] ?: 0) - minutes).coerceAtLeast(0)),
+            fatigueMinutes = if (row.kind == "study" || row.kind == "work") {
+                (fatigueMinutes - minutes).coerceAtLeast(0)
+            } else fatigueMinutes,
+        )
+        if (row.stepId.isNotEmpty() && row.stepRound == scheduleRound) {
+            next = next.copy(
+                scheduleStepCount = next.scheduleStepCount + (row.stepId to ((next.scheduleStepCount[row.stepId] ?: 0) - 1).coerceAtLeast(0)),
+                scheduleStepMinutes = next.scheduleStepMinutes + (row.stepId to ((next.scheduleStepMinutes[row.stepId] ?: 0) - minutes).coerceAtLeast(0)),
+            )
+        }
+        return next
+    }
+
+    /** 结算补记：把未确认开工对应的台账行归属回原排班步。 */
+    fun retagLedgerStep(storyId: String, stepId: String, round: Int = scheduleRound): PetAccountState {
+        if (storyId.isEmpty() || stepId.isEmpty()) return this
+        val idx = ledger.indexOfFirst { it.storyId == storyId && it.stepId.isEmpty() }
+        if (idx < 0) return this
+        val updated = ledger.toMutableList().apply {
+            this[idx] = this[idx].copy(stepId = stepId, stepRound = round)
+        }
+        return copy(ledger = updated)
+    }
+
+    /** 排班换轮时把未完成步骤的台账行迁移到新一轮（对齐 DailyStore.retagStepRound）。 */
+    fun retagStepRound(stepIds: Set<String>, nextRound: Int): PetAccountState {
+        if (stepIds.isEmpty()) return this
+        val updated = ledger.map { row ->
+            if (!row.rejected && row.stepId in stepIds && row.stepRound == scheduleRound) {
+                row.copy(stepRound = nextRound)
+            } else row
+        }
+        return copy(ledger = updated)
+    }
+
+    fun attachLedgerRewards(storyId: String, rewards: Map<String, Long>): PetAccountState {
+        if (storyId.isEmpty() || rewards.isEmpty()) return this
+        val idx = ledger.indexOfFirst { it.storyId == storyId }
+        if (idx < 0) return this
+        val updated = ledger.toMutableList().apply { this[idx] = this[idx].copy(rewards = rewards) }
+        return copy(ledger = updated)
+    }
+
+    /** 统一台账聚合某排班步在当前轮的完成次数与分钟（无台账行时回退旧计数器）。 */
+    fun ledgerStepProgress(stepId: String, round: Int = scheduleRound): Pair<Int, Int>? {
+        val rows = ledger.filter { !it.rejected && it.stepId == stepId && it.stepRound == round }
+        if (rows.isEmpty()) return null
+        val cnt = rows.size
+        val mins = rows.sumOf { r ->
+            if (r.kind == "adventure") ((r.durationSec + 30L) / 60L).toInt().coerceAtLeast(0)
+            else ((r.durationSec + 59L) / 60L).toInt().coerceAtLeast(0)
+        }
+        return cnt to mins
+    }
+
     fun isMine(storyId: String): Boolean = storyId.isNotEmpty() && storyId in startedStoryIds
 
     fun markMine(storyId: String): PetAccountState =
@@ -734,8 +941,8 @@ data class PetAccountState(
      * @return 新状态 + 本次是否刚判到顶
      */
     fun noteAdventureResult(minutes: Int, gold: Long, points: Long, nowMs: Long = 0L): Pair<PetAccountState, Boolean> {
-        if (count("adv-capped") > 0) return this to false
-        val key = "a${minutes.coerceAtLeast(1)}"
+        val dur = minutes.coerceAtLeast(1)
+        val key = "a$dur"
         var next = this
         val total = if (gold > 0) count("adv_gold") + gold.toInt() else count("adv_gold")
         val streak = if (gold > 0) 0 else count("adv_nogold_streak") + 1
@@ -745,16 +952,20 @@ data class PetAccountState(
                 "adv_nogold_streak" to streak,
             ),
         )
-        next = next.learnReward(key, gold, points, 0, nowMs)
-        if (gold <= 0 && total > 0 && streak >= ADV_NOGOLD_STREAK) {
+        var justCapped = false
+        if (next.count("adv-capped") == 0 && total > 0 && streak >= ADV_NOGOLD_STREAK) {
             next = next.copy(
                 counters = next.counters + ("adv-capped" to 1),
                 advCapObserved = total,
             )
-            next = next.rollbackAdventureZeros(minutes, streak)
-            return next to true
+            next = next.rollbackAdventureZeros(dur, streak)
+            justCapped = true
         }
-        return next to false
+        // 未判到顶前（含 0 金币坏天气趟）照常喂样本；刚判到顶后不再喂（对齐 AutoRunner.noteAdventureGold）
+        if (next.count("adv-capped") == 0) {
+            next = next.learnReward(key, gold, points, 0, nowMs)
+        }
+        return next to justCapped
     }
 
     /** 到顶时把这批 0 金币样本从 a<时长> 均值里扣掉；只剩正收益样本时至少留 1 个。 */
@@ -816,9 +1027,9 @@ data class PetAccountState(
         }.toMap()
     }
 
-    /** 记一次实收；key 形如 w2<sub>/w2c<职业>t<时长>/h<sub>/a<时长>/adv:<名字>/s<sub>。 */
+    /** 记一次实收（允许 0 金币样本入账，供冒险真实 EV 计算与到顶回滚）；key 形如 w2<sub>/w2c<职业>t<时长>/h<sub>/a<时长>/s<sub>。 */
     fun learnReward(key: String, gold: Long, points: Long, attr: Long, nowMs: Long = 0L): PetAccountState {
-        if (key.isBlank() || (gold == 0L && points == 0L && attr == 0L)) return this
+        if (key.isBlank()) return this
         val cur = rewardSamples[key] ?: PetRewardSample()
         val updated = cur.copy(count = cur.count + 1, gold = cur.gold + gold, points = cur.points + points, attr = cur.attr + attr)
         val merged = (rewardSamples + (key to updated)).entries
@@ -843,6 +1054,21 @@ data class PetAccountState(
         val s = rewardSamples[key] ?: return null
         return if (s.count >= minSamples && s.gold > 0) s.gold / s.count else null
     }
+
+    fun learnedGoldDouble(key: String, minSamples: Int = 2): Double? {
+        val s = rewardSamples[key] ?: return null
+        return if (s.count >= minSamples) s.gold.toDouble() / s.count else null
+    }
+
+    fun learnedPointsDouble(key: String, minSamples: Int = 2): Double? {
+        val s = rewardSamples[key] ?: return null
+        return if (s.count >= minSamples) s.points.toDouble() / s.count else null
+    }
+
+    /** 冒险在求解器里的定价期望（对齐 DailyStore.adventureEvGold）：今日 a<dur> 均值为正优先，否则回退昨日活池种子。 */
+    fun adventureEvGold(durMin: Int): Double? =
+        learnedGoldDouble("a${durMin.coerceAtLeast(1)}", minSamples = 2)?.takeIf { it > 0.0 }
+            ?: advEvLive.takeIf { it > 0.0 }
 
     /** 挂一条提醒；同一 id+incident 被划掉过就不再挂。 */
     fun withAlert(id: String, text: String, nowMs: Long, level: String = "action", incident: String = ""): PetAccountState {
@@ -973,6 +1199,22 @@ data class PetAccountState(
             alerts = emptyList(),
             dismissedAlerts = emptyList(),
             sparkRoster = emptyList(),
+            sparkPokedToday = emptyList(),
+            sparkSkipToday = emptyList(),
+            patToday = emptyList(),
+            lastPatAtMs = 0,
+            ledger = emptyList(),
+            unconfirmedIntent = null,
+            hireBonusCaps = emptyMap(),
+            payFirstRateX100 = emptyMap(),
+            fatigueTextSubs = emptyMap(),
+            sparkTonightKey = "",
+            sparkTonightSent = false,
+            sparkTonightChecked = false,
+            sparkTonightNoDataLogged = false,
+            lastSparkTonightAtMs = 0,
+            lastHistorySyncAtMs = 0,
+            lastPayRecheckAtMs = 0,
             rewardHistory = emptyList(),
             shortAdvLastSentAtMs = 0,
             shortAdvFails = 0,
@@ -1014,5 +1256,6 @@ data class PetAccountState(
         const val MAX_STARTED_IDS = 100
         const val MAX_COUNTED_IDS = 100
         const val MAX_GOLD_CURVE_POINTS = 160
+        const val MAX_LEDGER_ROWS = 300
     }
 }

@@ -18,6 +18,8 @@ private class FakePetServer : ProtoTransport {
 
     var hunger = 30.0
     var clean = 30.0
+    var friendHunger = 30f
+    var friendClean = 30f
     var gold = 1000.0
 
     var feedCalls = 0
@@ -90,8 +92,8 @@ private class FakePetServer : ProtoTransport {
                     petPb {
                         msg(1) {
                             msg(1) { float(3, 50f) }
-                            msg(2) { float(3, 30f) }
-                            msg(3) { float(3, 30f) }
+                            msg(2) { float(3, friendHunger) }
+                            msg(3) { float(3, friendClean) }
                             msg(4) { float(3, 50f) }
                         }
                     }
@@ -239,6 +241,7 @@ private class FakePetServer : ProtoTransport {
                 val friendUin = PetProtoCodec.firstString(req, 1)
                 if (friendUin.isNotEmpty()) {
                     friendFeeds += (friendUin to PetProtoCodec.firstString(req, 4))
+                    friendHunger = (friendHunger + 10f).coerceAtMost(100f)
                 } else {
                     feedCalls++
                     hunger = (hunger + 10).coerceAtMost(100.0)
@@ -257,6 +260,7 @@ private class FakePetServer : ProtoTransport {
                 val friendUin = PetProtoCodec.firstString(req, 4)
                 if (friendUin.isNotEmpty()) {
                     friendBaths += (friendUin to PetProtoCodec.firstString(req, 1))
+                    friendClean = (friendClean + 10f).coerceAtMost(100f)
                 } else {
                     bathCalls++
                     clean = (clean + 10).coerceAtMost(100.0)
@@ -476,6 +480,7 @@ class PetCycleRunnerTest {
                 goal = PetGoal.ATTR,
                 usePlanner = true,
                 studyAttr = "力量",
+                attrLossBudget = 50,
             ),
         )
 
@@ -528,18 +533,21 @@ class PetCycleRunnerTest {
         val first = runner.runOnce("10011", "test")
         assertTrue(first.detail, first.ok)
         val afterFirst = store.loadState("10011")
-        assertNull(afterFirst.pending)
-        assertNotNull(afterFirst.startClaim)
+        // phase2 verifyStart 在同一轮原地核对 status() 即可认领为自家任务，无需等下一轮。
+        assertNotNull(afterFirst.pending)
+        assertNull(afterFirst.startClaim)
+        assertTrue(afterFirst.isMine(server.storyId))
+        assertEquals(false, afterFirst.pending?.external)
+        assertEquals(1, afterFirst.count("work"))
         assertEquals(1, server.startWorkCalls)
         assertEquals(0, server.settleCalls)
 
-        // 下一轮状态里看到任务：按开工认领领回自家，不重发、不结算、不召回。
+        // 下一轮仍在运行：不重发、不结算、不召回。
         server.dropStartResponse = false
         server.storyRemainingSec = 500
         val second = runner.runOnce("10011", "test")
         assertTrue(second.detail, second.ok)
         val afterSecond = store.loadState("10011")
-        assertEquals(afterFirst.startClaim?.kind, "work")
         assertNull(afterSecond.startClaim)
         assertTrue(afterSecond.isMine(server.storyId))
         assertEquals(false, afterSecond.pending?.external)
@@ -648,7 +656,9 @@ class PetCycleRunnerTest {
         assertTrue(out.detail, out.ok)
         assertEquals(1, server.mailCalls)
         assertEquals("不再读 0x9c11 附件数", 0, server.mailListCalls)
-        assertEquals(1, store.loadState("10015").count("mail_claim"))
+        val mailState = store.loadState("10015")
+        assertEquals(0, mailState.count("mail_claim"))
+        assertTrue(mailState.lastMailCheckAtMs > 0L)
     }
 
     @Test

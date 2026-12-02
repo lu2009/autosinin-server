@@ -124,10 +124,13 @@ internal class PetRunnerEnv(
         const val TAG = "PET_RUN"
         const val MAIL_CHECK_INTERVAL_MS = 6 * 60 * 60_000L
         const val FRIEND_CARE_INTERVAL_MS = 30 * 60_000L
-        const val SPARK_INTERVAL_MS = 30 * 60_000L
+        const val SPARK_INTERVAL_MS = 5 * 60_000L
+        const val SPARK_LIST_INTERVAL_MS = 3 * 60 * 60_000L
+        const val SPARK_TONIGHT_INTERVAL_MS = 30 * 60_000L
+        const val PAT_INTERVAL_MS = 5 * 60_000L
         const val NOTICE_POLL_MS = 10 * 60_000L
         const val FRIEND_ROSTER_TTL_MS = 6 * 60 * 60_000L
-        const val DETAILS_REFRESH_MS = 6 * 60 * 60_000L
+        const val DETAILS_REFRESH_MS = 60 * 60_000L
         const val WEATHER_CHECK_AFTER_SEC = 20L
         const val CLAIM_HISTORY_WINDOW_MS = 15 * 60_000L
         const val DEFAULT_TASK_DURATION_MS = 30 * 60_000L
