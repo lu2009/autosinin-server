@@ -122,10 +122,10 @@ object PetPlanner {
         if (cfg.goal == PetGoal.GOLD && !advCapped) {
             val adv = advIns.maxByOrNull { it.evGold / it.cycleMin }
             if (adv != null) {
-                if (values.hunger < adv.staminaCost) {
+                if (values.hunger < adv.staminaCost && !PetGuards.careBlocked(state, PetGuards.KEY_FEED, nowMs)) {
                     return PetDecision(PetActionKind.CARE, "最优调度[金币优先]：冒险先行，先补体力（${values.hunger.toInt()} < 需 ${adv.staminaCost}）", careKind = "feed")
                 }
-                if (values.clean < adv.cleanCost) {
+                if (values.clean < adv.cleanCost && !PetGuards.careBlocked(state, PetGuards.KEY_BATH, nowMs)) {
                     return PetDecision(PetActionKind.CARE, "最优调度[金币优先]：冒险先行，先补清洁（${values.clean.toInt()} < 需 ${adv.cleanCost}）", careKind = "bath")
                 }
                 val matched = adventures.firstOrNull { adv.sub != 0L && it.subEventType == adv.sub }
@@ -227,13 +227,17 @@ object PetPlanner {
             PetOptimalPlanner.ActKind.STUDY -> matchedCourse?.let { it.staminaCost to it.cleanCost }
             PetOptimalPlanner.ActKind.WORK -> matchedJob?.let { it.staminaCost to it.cleanCost }
             PetOptimalPlanner.ActKind.ADVENTURE -> matchedAdv?.let { it.staminaCost to it.cleanCost }
-            PetOptimalPlanner.ActKind.FEED -> return PetDecision(PetActionKind.CARE, "最优调度：先补体力", careKind = "feed")
-            PetOptimalPlanner.ActKind.BATH -> return PetDecision(PetActionKind.CARE, "最优调度：先补清洁", careKind = "bath")
+            PetOptimalPlanner.ActKind.FEED -> return if (!PetGuards.careBlocked(state, PetGuards.KEY_FEED, nowMs)) {
+                PetDecision(PetActionKind.CARE, "最优调度：先补体力", careKind = "feed")
+            } else null
+            PetOptimalPlanner.ActKind.BATH -> return if (!PetGuards.careBlocked(state, PetGuards.KEY_BATH, nowMs)) {
+                PetDecision(PetActionKind.CARE, "最优调度：先补清洁", careKind = "bath")
+            } else null
         }
-        if (costs != null && values.hunger < costs.first) {
+        if (costs != null && values.hunger < costs.first && !PetGuards.careBlocked(state, PetGuards.KEY_FEED, nowMs)) {
             return PetDecision(PetActionKind.CARE, "最优调度：先补体力（${values.hunger.toInt()} < 需 ${costs.first}）再开工", careKind = "feed")
         }
-        if (costs != null && values.clean < costs.second) {
+        if (costs != null && values.clean < costs.second && !PetGuards.careBlocked(state, PetGuards.KEY_BATH, nowMs)) {
             return PetDecision(PetActionKind.CARE, "最优调度：先补清洁（${values.clean.toInt()} < 需 ${costs.second}）再开工", careKind = "bath")
         }
 
@@ -281,10 +285,14 @@ object PetPlanner {
         val affordableCourses = freshCourses.filter {
             it.canDo && it.durationMin > 0 && (it.fee <= 0 || (values.gold - it.fee) >= cfg.reserveGold)
         }
-        val targetCourses = if (cfg.studyAttr.isBlank()) {
-            affordableCourses
-        } else {
-            affordableCourses.filter { attrCn(it.attr) == cfg.studyAttr }
+        val targetCourses = when {
+            cfg.balancedStudy -> {
+                val order = StudyRotation.orderFrom(state.studyRotationNext)
+                order.firstNotNullOfOrNull { a -> affordableCourses.filter { it.attr == a }.ifEmpty { null } }
+                    ?: affordableCourses.filter { it.attr == Attr.RANDOM }
+            }
+            cfg.studyAttr.isBlank() -> affordableCourses
+            else -> affordableCourses.filter { attrCn(it.attr) == cfg.studyAttr }
                 .ifEmpty { affordableCourses.filter { it.attr == Attr.RANDOM } }
         }
         val bestCourse = targetCourses.maxByOrNull { courseScore(it) }?.takeIf { courseScore(it) > 0.0 }

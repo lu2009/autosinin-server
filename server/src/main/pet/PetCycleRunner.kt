@@ -116,12 +116,9 @@ class PetCycleRunner(
             state = env.refreshProfileDetails(apis, cfg, state, startedAt)
             state = social.refreshFriendRosterIfDue(apis, cfg, state, startedAt, actions)
 
-            state = care.runDailyClaims(apis, cfg, state, startedAt, actions)
-            state = care.runCare(apis, cfg, state, startedAt, actions)
+            // 1) STORY / RECALL / SETTLE（对齐 AutoRunner.tickInner 阶段顺序）
             state = story.handleStory(apis, cfg, state, startedAt, actions)
-            if (state.pending == null) {
-                state = story.syncHistoryIfStale(apis, state, startedAt, actions)
-            }
+
             if (PetPayMonitor.overallTired(state.fatigueMinutes, cfg.payTiredMinutes)) {
                 state = state.withAlert(
                     id = "pay_tired",
@@ -132,23 +129,32 @@ class PetCycleRunner(
             }
 
             if (state.pending != null) {
-                // 对齐 AutoRunner.busy：长任务中途每 30 分钟重判降效 + 顺带 1/3 概率打 PK
+                // 2a) BUSY：长任务中途每 30 分钟重判降效 + 每日白捡/杂事 + 顺带 1/3 概率打 PK（不进照料与派活）
                 state = scheduleResolver.recheckPayIfDue(apis, cfg, state, startedAt)
+                state = care.runDailyClaims(apis, cfg, state, startedAt, actions)
                 state = social.bypassPk(apis, cfg, state, startedAt, actions)
             } else {
-                state = social.maybePk(apis, cfg, state, startedAt, actions)
-            }
-            if (state.pending == null) {
-                // 喂食 Ban 冷却闸（对齐 AutoRunner.kt L330-337）：冷却中且体力未达目标时不派耗体力新活
-                val feedTarget = if (cfg.feedFull) 100 else cfg.feedThreshold
-                val banLeftMs = (state.feedBanUntilMs - startedAt).coerceAtLeast(0L)
-                val hungerLow = if (cfg.feedFull) state.values.hunger < feedTarget else state.values.hunger <= cfg.feedThreshold
-                if (cfg.careEnabled && banLeftMs > 0L && hungerLow) {
-                    val waitMs = minOf(banLeftMs, 5 * 60_000L).coerceAtLeast(5_000L)
-                    actions += "喂食 Ban 冷却中（剩 ${(banLeftMs + 59_999L) / 60_000L} 分钟）且体力不足，暂停派发新任务"
-                    state = state.copy(nextWakeAtMs = startedAt + waitMs)
+                // 2b) IDLE：对账 → 照料（失败立刻中止并 30s 后重试）→ 杂事 → 喂食 Ban 冷却闸 → 决策/PK
+                state = story.syncHistoryIfStale(apis, state, startedAt, actions)
+                val (afterCare, careRetry30s) = care.runCareWithRetry(apis, cfg, state, startedAt, actions)
+                state = afterCare
+                state = care.runDailyClaims(apis, cfg, state, startedAt, actions)
+                if (careRetry30s) {
+                    state = state.copy(nextWakeAtMs = startedAt + 30_000L)
                 } else {
-                    state = scheduleResolver.maybeStart(apis, cfg, state, startedAt, actions)
+                    val feedTarget = if (cfg.feedFull) 100 else cfg.feedThreshold
+                    val banLeftMs = (state.feedBanUntilMs - startedAt).coerceAtLeast(0L)
+                    val hungerLow = if (cfg.feedFull) state.values.hunger < feedTarget else state.values.hunger <= cfg.feedThreshold
+                    if (cfg.careEnabled && banLeftMs > 0L && hungerLow) {
+                        val waitMs = minOf(banLeftMs, 5 * 60_000L).coerceAtLeast(5_000L)
+                        actions += "喂食 Ban 冷却中（剩 ${(banLeftMs + 59_999L) / 60_000L} 分钟）且体力不足，暂停派发新任务"
+                        state = state.copy(nextWakeAtMs = startedAt + waitMs)
+                    } else {
+                        state = social.maybePk(apis, cfg, state, startedAt, actions)
+                        if (state.pending == null) {
+                            state = scheduleResolver.maybeStart(apis, cfg, state, startedAt, actions)
+                        }
+                    }
                 }
             }
 

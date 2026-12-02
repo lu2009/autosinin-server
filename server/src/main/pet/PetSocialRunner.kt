@@ -213,10 +213,27 @@ internal class PetSocialRunner(
                 }
             }
         }
+        // 对齐 AutoRunner.hirePlan + startWorkWalking：复用对象可用时直接返回，不提前拉全量好友池；
+        // 仅在没有复用对象或复用开工被服务器明确拒绝时，才调用 rankFreshHires 懒加载排名队列。
+        if (out.isNotEmpty()) return next to out
+        val fresh = rankFreshHires(apis, cfg, next, actions, targetCareer, targetDurationMin)
+        return next to fresh
+    }
+
+    /** 懒加载全量雇佣排名列表（仅在无复用对象或复用被拒时调用，省包）。 */
+    fun rankFreshHires(
+        apis: PetApis,
+        cfg: PetPolicyConfig,
+        state: PetAccountState,
+        actions: MutableList<String>,
+        targetCareer: Long = 0,
+        targetDurationMin: Int = 0,
+        excludeUins: Set<String> = emptySet(),
+    ): List<PetHireRef> {
         val pool = PetResult.read { apis.friend.pool() }.getOrNull().orEmpty()
             .filter {
                 it.uin != apis.selfUin() && it.petId.isNotEmpty() &&
-                    it.uin != active?.uin &&
+                    it.uin !in excludeUins &&
                     it.uin !in state.pkExcludedUins &&
                     FriendLists.allows(it.uin, cfg.hireList, cfg.hireListMode)
             }
@@ -233,6 +250,7 @@ internal class PetSocialRunner(
         } else {
             pool.take(cfg.hireProbeLimit.coerceAtLeast(5)).map { it to -1 }
         }
+        val out = ArrayList<PetHireRef>()
         for ((friend, cap) in ranked) {
             val st = PetResult.read { apis.friend.status(friend.uin, friend.petId) }.getOrNull()
             if (st?.hireable == true) {
@@ -241,7 +259,7 @@ internal class PetSocialRunner(
             }
         }
         if (out.isEmpty()) actions += "好友池里没有可雇对象"
-        return next to out
+        return out
     }
 
     fun maybeFriends(
@@ -627,6 +645,7 @@ internal class PetSocialRunner(
                 when {
                     r.ok || repeat -> {
                         state = markSparkPoked(state, uin, today, updateRoster = updateRoster)
+                            .bump(if (updateRoster) "spark_poke" else "spark_return")
                         poked++
                     }
                     r is PetResult.Rejected -> {

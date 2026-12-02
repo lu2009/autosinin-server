@@ -21,12 +21,16 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
     ): PetAccountState {
         var state = stateIn
 
-        if (cfg.checkinEnabled && state.count("checkin") == 0) {
+        if (cfg.checkinEnabled && state.count("checkin_try") == 0 && state.count("checkin") == 0) {
             val r = PetResult.write { apis.care.claimCheckinFood() }
-            state = state.bump("checkin")
-            when (r) {
-                is PetResult.Ok -> actions += r.value?.let { "签到领食物（库存 $it）" } ?: "签到已领过"
-                is PetResult.Rejected -> actions += "签到被拒 ${r.describe()}"
+            state = state.bump("checkin_try")
+            when {
+                r is PetResult.Ok && r.value != null -> {
+                    state = state.bump("checkin")
+                    actions += "签到领食物（库存 ${r.value}）"
+                }
+                r is PetResult.Ok -> actions += "签到已领过"
+                r is PetResult.Rejected -> actions += "签到被拒 ${r.describe()}"
                 else -> actions += "签到${r.describe()}"
             }
         }
@@ -57,10 +61,13 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
             }
         }
 
-        if (cfg.dailyItemEnabled && state.count("daily_item") == 0) {
+        if (cfg.dailyItemEnabled && state.count("daily_item_try") == 0 && state.count("daily_item") == 0) {
             val r = PetResult.write { apis.item.claimDaily() }
-            state = state.bump("daily_item")
-            if (r.ok) actions += "领取每日免费学习道具"
+            state = state.bump("daily_item_try")
+            if (r.ok) {
+                state = state.bump("daily_item")
+                actions += "领取每日免费学习道具"
+            }
         }
 
         if (cfg.diaryLikeEnabled && state.count("diary_like_try") == 0) {
@@ -82,7 +89,8 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
             }
         }
 
-        if (cfg.vipGiftEnabled && state.count("vip_gift") == 0) {
+        if (cfg.vipGiftEnabled && state.count("svip_try") == 0 && state.count("vip_gift") == 0) {
+            state = state.bump("svip_try")
             val gift = PetResult.read { apis.vip.receiveInfo() }.getOrNull()
             if (gift?.claimable == true) {
                 val r = PetResult.read { apis.vip.claim(gift.subActId) }
@@ -119,7 +127,11 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
             } else if (remainingBags > 0 && ownIds != null) {
                 val pool = PetResult.read { apis.friend.pool() }.getOrNull().orEmpty()
                 val friendBags = pool
-                    .filter { it.uin != apis.selfUin() && it.bagId.isNotEmpty() }
+                    .filter {
+                        it.uin != apis.selfUin() && it.bagId.isNotEmpty() &&
+                            it.uin !in state.pkExcludedUins &&
+                            FriendLists.allows(it.uin, cfg.friendList, cfg.friendListMode)
+                    }
                     .associateBy { it.bagId }
                 val perRoundBudget = minOf(remainingBags, cfg.sparkPerRound.coerceAtLeast(1))
                 var opened = 0
@@ -187,13 +199,23 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
         stateIn: PetAccountState,
         nowMs: Long,
         actions: MutableList<String>,
-    ): PetAccountState {
-        if (!cfg.careEnabled) return stateIn
+    ): PetAccountState = runCareWithRetry(apis, cfg, stateIn, nowMs, actions).first
+
+    /** @return (新状态, 是否因喂/洗未生效需要 30 秒后重试并中止本轮派活) */
+    fun runCareWithRetry(
+        apis: PetApis,
+        cfg: PetPolicyConfig,
+        stateIn: PetAccountState,
+        nowMs: Long,
+        actions: MutableList<String>,
+    ): Pair<PetAccountState, Boolean> {
+        if (!cfg.careEnabled) return stateIn to false
         var state = stateIn
         var values = state.values
         var guard = 0
         var fed = 0
         var bathed = 0
+        var needRetry30s = false
 
         val feedUntil = if (cfg.feedFull) 100 else cfg.feedThreshold
         while (values.hunger < feedUntil && guard < cfg.maxCareActionsPerCycle) {
@@ -218,6 +240,7 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
                 val (ns, msg) = PetGuards.noteCareFailure(state, PetGuards.KEY_FEED, r.describe(), nowMs)
                 state = ns
                 actions += "喂食未生效：$msg"
+                needRetry30s = true
                 break
             }
             if (values.hunger >= feedUntil) break
@@ -247,6 +270,7 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
                 val (ns, msg) = PetGuards.noteCareFailure(state, PetGuards.KEY_BATH, r.describe(), nowMs)
                 state = ns
                 actions += "洗澡未生效：$msg"
+                needRetry30s = true
                 break
             }
             if (values.clean >= cfg.cleanThreshold) break
@@ -266,7 +290,7 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
                 ),
             )
         }
-        return state
+        return state to needRetry30s
     }
 
     private data class StockResult(val ok: Boolean, val spent: Long = 0L)

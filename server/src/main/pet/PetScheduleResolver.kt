@@ -476,23 +476,46 @@ internal class PetScheduleResolver(
         )
         var started: PetResult<StartedStory>? = null
         var hiredUsed: PetHireRef? = null
-        val attempts: List<PetHireRef?> =
-            if (kindKey == "work" && hireCandidates.isNotEmpty()) hireCandidates + null else listOf(null)
-        for (candidate in attempts) {
-            val r = when (kindKey) {
+        if (kindKey != "work" || hireCandidates.isEmpty()) {
+            started = when (kindKey) {
                 "study" -> PetResult.write { apis.story.startSchool(option) }
-                "work" -> PetResult.write {
-                    apis.story.startWork(option, candidate?.let { it.uin to it.petId })
-                }
+                "work" -> PetResult.write { apis.story.startWork(option, null) }
                 else -> PetResult.write { apis.story.startAdventure(option) }
             }
-            if (r is PetResult.Rejected && candidate != null) {
-                actions += "雇佣 ${candidate.name.ifBlank { candidate.uin }} 开工被拒（${r.describe()}），换下一位"
-                continue
+        } else {
+            // 对齐 AutoRunner.startWorkWalking：复用对象被拒后才懒加载全量排名列表逐个尝试，全败再自己开工
+            val tried = HashSet<String>()
+            var queue: List<PetHireRef> = hireCandidates
+            var idx = 0
+            var freshLoaded = state.activeHire == null || hireCandidates.firstOrNull()?.uin != state.activeHire?.uin
+            while (true) {
+                val candidate: PetHireRef? = when {
+                    idx < queue.size -> queue[idx++]
+                    !freshLoaded -> {
+                        freshLoaded = true
+                        queue = queue + social.rankFreshHires(
+                            apis = apis,
+                            cfg = cfg,
+                            state = state,
+                            actions = actions,
+                            targetCareer = decision.careerType,
+                            targetDurationMin = ((plannedDurationSec + 59) / 60).toInt(),
+                            excludeUins = tried,
+                        )
+                        continue
+                    }
+                    else -> null
+                }
+                if (candidate != null) tried += candidate.uin
+                val r = PetResult.write { apis.story.startWork(option, candidate?.let { it.uin to it.petId }) }
+                if (r is PetResult.Rejected && candidate != null) {
+                    actions += "雇佣 ${candidate.name.ifBlank { candidate.uin }} 开工被拒（${r.describe()}），换下一位"
+                    continue
+                }
+                started = r
+                hiredUsed = candidate
+                break
             }
-            started = r
-            hiredUsed = candidate
-            break
         }
         val startResult = started ?: return claimed.copy(nextWakeAtMs = nowMs + PetRunnerEnv.FAIL_BACKOFF_MS)
         val story = startResult.getOrNull()
@@ -592,6 +615,11 @@ internal class PetScheduleResolver(
             careerType = decision.careerType,
             hired = false,
             employerSide = hiredUsed != null && !inferred,
+            expectedGain = if (inferred) 0 else when (kindKey) {
+                "study" -> catalog.courses.firstOrNull { it.subEventType == option.subEventType && it.name == option.name }?.attrGain ?: 0
+                "work" -> catalog.jobs.firstOrNull { it.subEventType == option.subEventType && it.name == option.name }?.points ?: 0
+                else -> 0
+            },
             stepId = if (scheduled != null && !scheduleAltAction) scheduled.step.id else "",
             encourageTarget = encourageTarget,
             weatherCheckNextAtMs = weatherNextAt,
@@ -769,10 +797,7 @@ internal class PetScheduleResolver(
         val rules = PetResult.read { apis.story.pageRules(PetProto.PAGE_OUTDOOR) }.getOrNull() ?: return true
         val path = rules.paths.firstOrNull { it.first == PetProto.PAGE_OUTDOOR && it.second == scene }
         if (path == null) {
-            if (kindKey != "adventure" && rules.paths.isNotEmpty()) {
-                actions += "页面规则未下发事件 $scene（服务端剩余=${rules.serverCount ?: "未知"}），本轮不开新任务"
-                return false
-            }
+            // 对齐 AutoRunner.kt L958 (strict=false)：有路径就上报，不因页面规则未下发而卡死自动循环
             return true
         }
         PetResult.write { apis.story.reportEvent(path.first, path.second, path.third) }

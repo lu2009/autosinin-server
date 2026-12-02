@@ -1,6 +1,7 @@
 package io.github.luna.autosinin.server.pet
 
 import io.github.luna.autosinin.protocol.pet.OutingKind
+import io.github.luna.autosinin.protocol.pet.PetFatigueText
 import io.github.luna.autosinin.protocol.pet.PetProto
 import io.github.luna.autosinin.protocol.pet.PetResult
 import io.github.luna.autosinin.protocol.pet.StoryOutcome
@@ -230,7 +231,7 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
                 windowEndAtMs = env.windowEndAt(apis.session.uin, nowMs),
             )
             if (reason != null && kind != "pk") {
-                return recall(apis, cfg, state, pending, nowMs, reason, actions)
+                return recall(apis, cfg, state, pending, nowMs, reason, actions, elapsedSec = status.elapsedSeconds)
             }
 
             // —— 精确唤醒聚合（对齐 AutoRunner.busy：到期/5min复查、天色、鼓励20s、被雇71%点） ——
@@ -583,11 +584,31 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
                 next = next.copy(unconfirmedIntent = null)
             }
         }
+        if (outcome?.hiredSide == true) {
+            next = next.bump("hired_settled")
+        }
+        outcome?.let { o ->
+            PetFatigueText.detect(o.notice, o.title)?.let { txt ->
+                if (pending.subEvent > 0L) {
+                    next = next.copy(fatigueTextSubs = next.fatigueTextSubs + (pending.subEvent to txt))
+                }
+            }
+        }
         if (!stale && outcome != null && !outcome.empty) {
             next = learnOutcome(next, pending, outcome, recalled = false, actions = actions, nowMs = nowMs, learnRewards = cfg.learnRewardsOn)
             next = recordOutcome(next, outcome)
             val rewardMap = outcome.rewards.filter { it.amount != 0L }.associate { it.name to it.amount }
             if (rewardMap.isNotEmpty()) next = next.attachLedgerRewards(pending.storyId, rewardMap)
+            if (pending.expectedGain > 0) {
+                val actual = when (pending.kind) {
+                    "work" -> outcome.rewards.filter { it.name.contains("工分") || it.name.contains("点") }.sumOf { it.amount }.toInt()
+                    "study" -> outcome.rewards.filter { it.name.contains("力量") || it.name.contains("智力") || it.name.contains("魅力") }.sumOf { it.amount }.toInt()
+                    else -> 0
+                }
+                PetPayMonitor.settlementDrop(pending.kind, pending.expectedGain, actual)?.let { dropMsg ->
+                    actions += "档位 #${pending.subEvent} $dropMsg"
+                }
+            }
             actions += "结算 ${pending.storyId.take(24)}：${describeOutcome(outcome)}"
         } else if (stale) {
             actions += "旧任务 ${pending.storyId.take(24)} 在今日 0 点前已结束，跳过记入今日统计"
@@ -606,6 +627,7 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
         nowMs: Long,
         reason: String,
         actions: MutableList<String>,
+        elapsedSec: Long = -1L,
     ): PetAccountState {
         var state = stateIn
         if (state.isMine(pending.storyId)) {
@@ -627,6 +649,10 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
         // 无论成败均 markSettled 防止对同一 storyId 死循环，但仅确认生效时清 pending 与记 recall_gold（对齐 RecallGuard.handle）
         var next = state.markSettled(pending.storyId)
         if (confirmed) {
+            // 被雇/外部召回按实际已进行秒数补进台账（对齐 AutoRunner.kt L263）
+            if (!next.inLedger(pending.storyId) && elapsedSec > 0L) {
+                next = next.upsertLedgerRow(pending.storyId, pending.kind, pending.dispatchedAtMs, elapsedSec, stepId = pending.stepId)
+            }
             next = next.copy(pending = null).bump("recall").clearAlert("recall")
             val recallGold = outcome?.gold ?: 0L
             if (recallGold > 0L) next = next.bump("recall_gold", recallGold.toInt())
