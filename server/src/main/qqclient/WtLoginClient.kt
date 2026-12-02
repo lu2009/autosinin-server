@@ -114,29 +114,29 @@ class WtLoginClient(
         }
     }
 
-    /** 当 p_skey 缺失或超过 maxAgeMs 时，尝试用 a1 + noPicSig 换取最新 psKey / sKey。 */
+    /** 当 p_skey 缺失或超过 maxAgeMs 时，尝试用 noPicSig 走 wtlogin.exchange_emp 换取最新 psKey / sKey。 */
     suspend fun refreshPsKeyIfStale(maxAgeMs: Long = 12L * 3600_000L): Boolean {
         val sigs = store.wloginSigs
-        if (sigs.a1.isEmpty() || sigs.noPicSig.isEmpty() || sigs.tgtgtKey.isEmpty()) return false
+        if (sigs.noPicSig.isEmpty() || sigs.tgtgtKey.isEmpty()) return false
         val ageMs = System.currentTimeMillis() - store.psKeyUpdatedAt
         if (store.psKeyUpdatedAt > 0L && sigs.psKey.isNotEmpty() && ageMs < maxAgeMs) return false
         return runCatching {
-            val result = sendWtLogin(0x09) {
-                buildQrExchangeTlv(
-                    energy = fetchEnergy(0x09),
-                    debugXwid = fetchDebugXwid(0x09),
+            val result = sendWtLogin(internalCmd = 0x0f, command = "wtlogin.exchange_emp") {
+                buildExchangeEmpTlv(
+                    energy = fetchEnergy(0x0f),
+                    debugXwid = fetchDebugXwid(0x0f),
                 )
             }
             if (result.state == 0) {
                 applyLoginSuccessTlvs(result.tlvPack)
-                ServerLog.i(TAG, "uin=${store.uin} 静默刷新 p_skey 成功 domains=${store.wloginSigs.psKey.size}")
+                ServerLog.i(TAG, "uin=${store.uin} exchange_emp 刷新 p_skey 成功 domains=${store.wloginSigs.psKey.size}")
                 true
             } else {
-                ServerLog.w(TAG, "uin=${store.uin} 静默刷新 p_skey 返回 state=${result.state}，保留现有会话")
+                ServerLog.w(TAG, "uin=${store.uin} exchange_emp 返回 state=${result.state}，保留现有会话")
                 false
             }
         }.onFailure {
-            ServerLog.w(TAG, "uin=${store.uin} 静默刷新 p_skey 异常：${it.message}")
+            ServerLog.w(TAG, "uin=${store.uin} exchange_emp 刷新 p_skey 异常：${it.message}")
         }.getOrDefault(false)
     }
 
@@ -498,6 +498,32 @@ class WtLoginClient(
         return tlv.build()
     }
 
+    /** wtlogin.exchange_emp 静默取票 TLV（对照真机抓包，不带 0x106/0x191/0x516/0x521/0x525/0x548）。 */
+    private fun buildExchangeEmpTlv(energy: ByteArray, debugXwid: ByteArray): ByteArray {
+        val tlv = TlvPackBuilder()
+        tlv.tlv18()
+        tlv.tlv1()
+        tlv.tlv100()
+        tlv.tlv107()
+        tlv.tlv116()
+        tlv.tlv145()
+        tlv.tlv154()
+        tlv.tlv141()
+        tlv.tlv8()
+        tlv.tlv147()
+        tlv.tlv177()
+        tlv.tlv187()
+        tlv.tlv188()
+        tlv.writeTlv(0x545, store.qimei.toByteArray(Charsets.UTF_8))
+        tlv.tlv144Report()
+        tlv.tlv142()
+        tlv.tlv511()
+        tlv.writeTlv(0x16a, store.wloginSigs.noPicSig)
+        tlv.writeTlv(0x544, energy)
+        tlv.writeTlv(0x553, debugXwid)
+        return tlv.build()
+    }
+
     private data class LoginResp(val state: Int, val tlvPack: Map<Int, ByteArray>)
 
     private data class WtRawResp(val raw: ByteArray, val shareKey: ByteArray, val randomKey: ByteArray)
@@ -554,13 +580,17 @@ class WtLoginClient(
         return WtRawResp(raw = raw, shareKey = shareKey, randomKey = randomKey)
     }
 
-    private suspend fun sendWtLogin(internalCmd: Int, buildTlv: suspend () -> ByteArray): LoginResp {
+    private suspend fun sendWtLogin(
+        internalCmd: Int,
+        command: String = "wtlogin.login",
+        buildTlv: suspend () -> ByteArray,
+    ): LoginResp {
         val tlvBytes = buildTlv()
         val wtPayload = ByteBuffer.allocate(2 + tlvBytes.size).order(ByteOrder.BIG_ENDIAN)
             .putShort(internalCmd.toShort())
             .put(tlvBytes)
             .array()
-        val resp = sendRawWtLoginPacket(wtLoginSubCmd = 2064, wtPayload = wtPayload, command = "wtlogin.login")
+        val resp = sendRawWtLoginPacket(wtLoginSubCmd = 2064, wtPayload = wtPayload, command = command)
         val raw = resp.raw
         var dec = TeaCipher.decrypt(raw.copyOfRange(16, raw.size - 1), resp.shareKey)
         if (dec.isEmpty()) {
