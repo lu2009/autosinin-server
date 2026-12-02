@@ -1,57 +1,141 @@
 # autosinin-server
 
-纯服务端化的 QQ 等级任务自动化服务（Kotlin / JVM 17 / Ktor / OkHttp / SQLite），彻底脱离 Android 真机与 Xposed 宿主。
+基于 Kotlin、Ktor 与 SQLite 的 QQ 自动化任务服务，提供账号登录与会话管理、定时任务、QQ 宠物托管以及 Web 管理台。服务端通过独立签名服务建立 QQ 会话，不依赖 Android 真机或 Xposed 宿主。
 
-## 模块结构
+## 功能概览
 
-- `:protocol-core`：从 `autosinin` 迁入的纯 JVM 协议编解码模块（零 `android.*` / `libxposed` 依赖）
-  - `PbEdit.kt`、`FarmProto.kt`、`WelfareSignProto.kt`、`PublishReplay.kt`、`FeedRefreshReplay.kt`、`NovelReport.kt`
-- `:server`：服务端核心抽象、第二批迁移协议、任务引擎、定时调度与 Ktor HTTP/Web 管理台
-  - `server/core/ProtoTransport.kt`：`ProtoTransport` 抽象（含 `HttpGatewayProtoTransport` 与 `StubProtoTransport`）
-  - `server/core/TicketProvider.kt`：`TicketProvider` 接口与 `bkn` 计算
-  - `server/core/AccountLedger.kt` & `SqliteAccountLedger.kt`：多账号每日账本、票据与运行记录持久化
-  - `protocol/`：`MiniGameStatus`、`DramaSso`、`VipSign`、`MiniGameArena`、`VisitReport`、`FeedReadTask`、`DailySignCards`、`WelfareClaim`、`MiniGameProtocolSession`、`FarmGateway`、`TaskPageAction`
-  - `server/engine/TaskEngine.kt` & `TaskScheduler.kt`：任务编排与周期调度
-  - `server/ServerApp.kt` & `Main.kt`：Ktor Netty 服务与内置 Web 控制台
-  - `protocol/pet/` + `server/pet/`：从 Autoqqpet 迁入的 QQ 宠物协议层、多账号状态机、独立节拍调度与控制台面板
+- **账号与会话**：通过二维码或 Android 登录流程添加账号；管理登录会话、在线状态、设备资料和票据。
+- **自动化任务**：按计划运行 QQ 等级相关任务，支持任务开关、账号级任务白名单、手动触发和每日任务账本。
+- **QQ 宠物托管**：独立调度宠物巡检、照料和策略任务，可在控制台查看状态、计划及运行记录。
+- **Web 管理台**：前端位于 `web/`，Docker 镜像会构建前端并由 Ktor 服务提供。
+- **持久化与诊断**：账号、会话数据和任务记录保存在数据目录；提供健康检查、服务日志和运行记录接口。
 
-## 运行与测试
+## 项目结构
 
-```bash
-# 运行全部单元测试（:protocol-core 与 :server）
-./gradlew test
+| 路径 | 说明 |
+| --- | --- |
+| `protocol-core/` | 纯 JVM 协议编解码与数据处理模块 |
+| `server/` | Ktor 服务、QQ 会话管理、任务引擎、调度器、API 与宠物托管 |
+| `qsign-server/` | 内置签名服务 |
+| `web/` | React、TypeScript 与 Vite 管理台 |
+| `data/` | 本地运行时数据目录；Compose 将其挂载到容器中 |
+| `docs/` | 协议和项目说明文档 |
 
-# 启动服务（默认监听 0.0.0.0:8080）
-./gradlew :server:run
+## 快速开始
+
+### Docker Compose（推荐）
+
+仓库根目录提供 `docker-compose.yml`，会构建并启动主服务和内网签名服务。首次启动前准备签名服务所需的本地库文件：
+
+```text
+data/qsign/libfekit.so
+data/qsign/libQSec.so
 ```
 
-### 环境变量
+然后启动：
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+主服务默认映射到 `http://localhost:8080`。查看容器状态和日志：
+
+```bash
+docker compose ps
+docker compose logs -f autosinin-server
+```
+
+Compose 将 `./data` 挂载至容器 `/app/data`，数据库、登录会话和签名服务文件会保存在本地数据目录。签名服务仅在 Compose 网络中暴露，不映射到宿主机端口。
+
+### 本地运行
+
+要求 JDK 17 或更新版本，以及 Node.js 22（构建 Web 管理台时需要）。先准备并启动签名服务，再构建前端并运行主服务：
+
+```bash
+./gradlew :qsign-server:run
+```
+
+另开一个终端：
+
+```bash
+cd web
+npm ci
+npm run build
+cd ..
+AUTOSININ_SIGN_URL=http://localhost:8081 ./gradlew :server:run
+```
+
+服务默认监听 `0.0.0.0:8080`。若只需运行后端，Web UI 未构建时根路径会显示服务状态提示。
+
+## 配置
+
+主服务读取以下环境变量；Compose 场景可在 `.env` 中配置相关项。
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `AUTOSININ_PORT` | `8080` | HTTP 服务端口 |
-| `AUTOSININ_HOST` | `0.0.0.0` | 监听地址 |
-| `AUTOSININ_DB_PATH` | `data/autosinin.db` | SQLite 数据库路径 |
-| `AUTOSININ_GATEWAY_URL` | 空（使用 `StubProtoTransport`） | 外部无头 QQ MSF / NTQQ / Unidbg HTTP 网关地址（`POST {url}/pb/send`） |
-| `AUTOSININ_GATEWAY_TOKEN` | 空 | 网关 Bearer Token |
-| `AUTOSININ_SCHEDULE_INTERVAL_MIN` | `360` | 自动调度间隔（分钟） |
-| `AUTOSININ_SCHEDULE_ENABLED` | `true` | 是否开启定时调度 |
-| `AUTOSININ_DAILY_WINDOW_ENABLED` | `true` | 是否启用每日随机在线窗口（关闭后常在线） |
-| `AUTOSININ_PET_ENABLED` | `true` | 是否启用 QQ 宠物独立节拍器 |
+| `AUTOSININ_HOST` | `0.0.0.0` | HTTP 监听地址 |
+| `AUTOSININ_PORT` | `8080` | HTTP 监听端口 |
+| `AUTOSININ_DB_PATH` | `data/autosinin.db` | SQLite 数据库文件路径 |
+| `AUTOSININ_SESSION_DIR` | `data/sessions` | QQ 登录会话文件目录 |
+| `AUTOSININ_SIGN_URL` | 空 | 签名服务地址；登录和会话恢复需要配置 |
+| `AUTOSININ_SIGN_TOKEN` | 空 | 签名服务 Bearer Token（如服务端启用了鉴权） |
+| `AUTOSININ_HTTP_PROXY` | 空 | QQ 会话 HTTP 代理 |
+| `AUTOSININ_PROTOCOL_MODE` | `android` | 协议模式；Compose 默认 `android` |
+| `AUTOSININ_GATEWAY_URL` | 空 | 可选协议网关地址；未设置时使用内置 Stub 作为回退传输 |
+| `AUTOSININ_GATEWAY_TOKEN` | 空 | 协议网关 Bearer Token |
+| `AUTOSININ_SCHEDULE_ENABLED` | `true` | 是否开启主任务调度 |
+| `AUTOSININ_SCHEDULE_START` | `00:00` | 调度在线窗口开始时间，格式 `HH:mm` |
+| `AUTOSININ_SCHEDULE_END` | `06:00` | 调度在线窗口结束时间，格式 `HH:mm` |
+| `AUTOSININ_DAILY_WINDOW_ENABLED` | `true` | 是否使用每日随机在线窗口；关闭后自动模式不受每日窗口限制 |
+| `AUTOSININ_PET_ENABLED` | `true` | 是否开启宠物独立调度器 |
+| `AUTOSININ_TASKS` | 内置默认任务 | 全局任务白名单；具体账号白名单优先级更高 |
 
-## 管理接口
+签名服务另有 `QSIGN_PORT`、`QSIGN_FEKIT_PATH`、`QSIGN_QSEC_PATH` 配置，默认端口为 `8081`。Compose 中的签名地址默认为 `http://qsign:8081`。
 
-- `GET /`：Web 控制台
-- `GET /health`：健康检查与当前 Transport 状态
-- `GET /api/accounts` / `POST /api/accounts` / `DELETE /api/accounts/{uin}`：账号管理
-- `GET /api/accounts/{uin}/tickets` / `POST /api/accounts/{uin}/tickets`：各域 `p_skey` / `skey` 管理
-- `GET /api/accounts/{uin}/ledger?day=YYYY-MM-DD`：当日任务账本
-- `GET /api/accounts/{uin}/status`：查询 `0x9172` 全量任务状态
-- `POST /api/accounts/{uin}/run`：手动触发指定账号任务
-- `GET /api/scheduler` / `POST /api/scheduler/run`：调度器状态与全量触发
-- `GET /api/runs` / `GET /api/logs`：执行记录与服务日志
-- `GET /api/accounts/{uin}/pet`：QQ 宠物面板（四维、金币、pending、策略、调度状态）
-- `POST /api/accounts/{uin}/pet/run`：手动触发一轮宠物巡检
-- `GET|PUT /api/accounts/{uin}/pet/config`：读取/部分更新宠物托管策略
-- `GET /api/pet/scheduler`：宠物节拍器状态
+账号在线模式可在控制台按账号调整；每日在线窗口开关只影响自动模式。
 
+## HTTP 接口
+
+打开 `http://localhost:8080` 使用 Web 管理台。常用接口如下：
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| `GET` | `/health` | 健康状态、账号数量及传输类型 |
+| `GET` | `/api/tasks` | 查询可用任务目录 |
+| `GET` / `POST` | `/api/accounts` | 查询或添加账号 |
+| `DELETE` | `/api/accounts/{uin}` | 删除账号 |
+| `GET` / `POST` | `/api/accounts/{uin}/tickets` | 查询或更新账号票据 |
+| `GET` | `/api/accounts/{uin}/ledger?day=YYYY-MM-DD` | 查看指定日期的任务账本 |
+| `GET` | `/api/accounts/{uin}/status` | 查询 QQ 任务状态 |
+| `POST` | `/api/accounts/{uin}/run` | 手动运行账号任务 |
+| `GET` | `/api/scheduler` | 查看调度器状态 |
+| `POST` | `/api/scheduler/config` | 更新调度在线窗口 |
+| `POST` | `/api/scheduler/run` | 手动触发全账号调度 |
+| `GET` | `/api/runs` | 查询近期任务执行记录，可用 `uin`、`limit` 筛选 |
+| `GET` | `/api/logs` | 查询近期服务日志 |
+| `GET` | `/api/accounts/{uin}/pet` | 查看账号宠物状态 |
+| `GET` / `PUT` | `/api/accounts/{uin}/pet/config` | 查询或更新宠物托管配置 |
+| `POST` | `/api/accounts/{uin}/pet/run` | 手动触发一轮宠物巡检 |
+| `GET` | `/api/pet/scheduler` | 查看宠物调度器状态 |
+
+账号登录、任务开关、在线模式和宠物操作还有其他接口；完整路由可查看 `server/src/main/routes/`。
+
+## 开发
+
+```bash
+# 运行 Kotlin 单元测试
+./gradlew test
+
+# 构建管理台
+cd web && npm ci && npm run build
+
+# 生成主服务发行包
+./gradlew :server:installDist
+```
+
+## 数据与安全
+
+- `data/` 包含 SQLite 数据库、登录会话及签名服务文件，请按敏感数据保护和备份。
+- 管理 API 当前未配置独立身份认证。部署到公网时，请在可信内网运行，或通过反向代理配置访问控制与 HTTPS。
+- `AUTOSININ_GATEWAY_URL` 是可选回退传输配置；未接入实际网关时，协议任务可能无法完成真实请求。
