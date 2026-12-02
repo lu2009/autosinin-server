@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { Switch } from '../ui/Switch';
 
 export interface ChoiceOption {
@@ -278,5 +279,31 @@ export function SettingTextRow({
         className="aev-input"
       />
     </div>
+  );
+}
+
+export function SettingNavRow({
+  label,
+  summary,
+  onClick,
+}: {
+  label: string;
+  summary: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--bg-sunken)]"
+    >
+      <div className="min-w-0 flex-1">
+        <div className="text-[14px] font-medium text-[var(--label-primary)]">{label}</div>
+        <div className="mt-0.5 text-[12px] leading-snug text-[var(--label-secondary)]">
+          {summary}
+        </div>
+      </div>
+      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--label-tertiary)]" />
+    </button>
   );
 }

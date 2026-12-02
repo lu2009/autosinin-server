@@ -230,13 +230,21 @@ internal class PetSocialRunner(
         targetDurationMin: Int = 0,
         excludeUins: Set<String> = emptySet(),
     ): List<PetHireRef> {
-        val pool = PetResult.read { apis.friend.pool() }.getOrNull().orEmpty()
+        val rawPool = PetResult.read { apis.friend.pool() }.getOrNull().orEmpty()
             .filter {
                 it.uin != apis.selfUin() && it.petId.isNotEmpty() &&
                     it.uin !in excludeUins &&
-                    it.uin !in state.pkExcludedUins &&
-                    FriendLists.allows(it.uin, cfg.hireList, cfg.hireListMode)
+                    it.uin !in state.pkExcludedUins
             }
+        val pool = rawPool.filter { FriendLists.allows(it.uin, cfg.hireList, cfg.hireListMode) }
+        if (cfg.hireList.isNotEmpty() && rawPool.isNotEmpty() && pool.isEmpty()) {
+            actions += if (cfg.hireListMode == "bl") {
+                "可雇好友均在雇佣黑名单内，本轮不雇"
+            } else {
+                "雇佣白名单有 ${cfg.hireList.size} 人，但当前都不在可雇好友池里，本轮不雇"
+            }
+            return emptyList()
+        }
         val capTables = HashMap<String, Map<Int, Int>>()
         val ranked = if (targetCareer > 0) {
             pool.map { friend ->

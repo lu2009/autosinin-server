@@ -1258,6 +1258,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
           <SettingsSheet
             pet={pet}
             onClose={() => setDrawer(null)}
+            onOpenSpark={() => setDrawer('spark')}
             saving={applyMutation.isPending}
             onSave={(next) => {
               applyMutation.mutate(next);
@@ -1309,7 +1310,10 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
             onClose={() => setDrawer(null)}
             onUnblock={unblockPk}
             onDismissAlert={dismissAlert}
-            onUpdateConfig={apply}
+            onOpenPkSettings={() => {
+              setSettingsGroup('PK');
+              setDrawer('settings');
+            }}
             onPkNow={async () => {
               await pkMutation.mutateAsync();
             }}

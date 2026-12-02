@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { api, PetConfigDto, PetOverviewDto } from '../../api';
 import { SegmentedControl } from '../ui/SegmentedControl';
+import { FriendListSheet } from './FriendListSheet';
 import { C, clock } from './petUtils';
 import { PetSheet } from './PetPrimitives';
 import { SettingNumberRow, SettingSwitchRow, SettingTimeRow } from './SettingsControls';
@@ -52,7 +53,6 @@ export function SparkSheet({
   onSetBlacklist,
   onChangeListMode,
   onUpdateConfig,
-  onOpenFriendCache,
   onPokeMany,
   onRefreshSparks,
 }: {
@@ -63,7 +63,7 @@ export function SparkSheet({
   onSetBlacklist: (list: string[]) => void;
   onChangeListMode: (mode: 'bl' | 'wl') => void;
   onUpdateConfig: (patch: Partial<PetConfigDto>) => void;
-  onOpenFriendCache: () => void;
+  onOpenFriendCache?: () => void;
   onPokeMany: (uins: string[]) => void;
   onRefreshSparks?: () => Promise<void>;
 }) {
@@ -75,8 +75,6 @@ export function SparkSheet({
   const listMode: 'bl' | 'wl' = pet.config.sparkListMode === 'wl' ? 'wl' : 'bl';
   const listSet = useMemo(() => new Set(pet.config.sparkBlacklist ?? []), [pet.config.sparkBlacklist]);
 
-  const [blacklistText, setBlacklistText] = useState((pet.config.sparkBlacklist ?? []).join('\n'));
-  const [blacklistMsg, setBlacklistMsg] = useState('');
   const [historyQuery, setHistoryQuery] = useState('');
   const [historyOnlyRisk, setHistoryOnlyRisk] = useState(false);
 
@@ -84,9 +82,7 @@ export function SparkSheet({
   const [allQuery, setAllQuery] = useState('');
   const [allChip, setAllChip] = useState<'lit' | 'rekindle' | 'unlit' | 'blocked' | null>(null);
   const [allSort, setAllSort] = useState<'days' | 'stage'>('days');
-  const [listPanel, setListPanel] = useState<'closed' | 'list' | 'add' | 'text'>('closed');
-  const [listQuery, setListQuery] = useState('');
-  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [listModal, setListModal] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshingSparks, setRefreshingSparks] = useState(false);
@@ -94,10 +90,6 @@ export function SparkSheet({
   const sparkReturnCount = pet.counters?.spark_return ?? 0;
   const patTodayCount = (pet.patToday ?? []).length;
   const sparkBackoffActive = (pet.sparkBackoffUntilMs ?? 0) > Date.now();
-
-  useEffect(() => {
-    setBlacklistText((pet.config.sparkBlacklist ?? []).join('\n'));
-  }, [pet.config.sparkBlacklist?.join(',')]);
 
   const friendsQuery = useQuery({
     queryKey: ['pet-friends', pet.uin],
@@ -115,13 +107,6 @@ export function SparkSheet({
       setRefreshing(false);
     }
   };
-
-  const nicknamePool = useMemo(() => {
-    const map = new Map<string, { uin: string; nick: string }>();
-    for (const f of friendsQuery.data ?? []) map.set(f.uin, { uin: f.uin, nick: f.nick });
-    for (const s of roster) map.set(s.uin, { uin: s.uin, nick: s.nick });
-    return [...map.values()];
-  }, [friendsQuery.data, roster]);
 
   const rows = useMemo<SparkRowModel[]>(() => {
     const byUin = new Map(roster.map((s) => [s.uin, s]));
@@ -265,6 +250,7 @@ export function SparkSheet({
   };
 
   return (
+    <>
     <PetSheet
       title="火花"
       subtitle="和好友连续互踩的天数。名单可切换黑/白模式。"
@@ -396,7 +382,7 @@ export function SparkSheet({
           )}
         </div>
 
-        {/* 火花名单模式 + 多选/批量管理 */}
+        {/* 火花名单模式 + 弹窗批量管理（共用 FriendListSheet） */}
         <div className="mt-3 rounded-[20px] px-4 py-3" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -411,13 +397,9 @@ export function SparkSheet({
               type="button"
               className="shrink-0 rounded-full px-2.5 py-1 text-[12px]"
               style={{ background: C.sunken, color: C.accent }}
-              onClick={() => {
-                setChosen(new Set());
-                setListQuery('');
-                setListPanel((p) => (p === 'closed' ? (listSet.size === 0 ? 'add' : 'list') : 'closed'));
-              }}
+              onClick={() => setListModal(true)}
             >
-              {listPanel === 'closed' ? '管理名单' : '收起'}
+              管理名单
             </button>
           </div>
           <div className="mt-2.5">
@@ -431,191 +413,6 @@ export function SparkSheet({
               ]}
             />
           </div>
-
-          {listPanel !== 'closed' && (
-            <div className="mt-3 border-t pt-3" style={{ borderColor: C.line }}>
-              <SegmentedControl
-                fullWidth
-                value={listPanel}
-                onChange={(next) => {
-                  setChosen(new Set());
-                  setListPanel(next as 'list' | 'add' | 'text');
-                }}
-                options={[
-                  { value: 'list', label: `名单内 ${listSet.size}` },
-                  { value: 'add', label: '从好友添加' },
-                  { value: 'text', label: '文本批量' },
-                ]}
-              />
-
-              {listPanel === 'text' ? (
-                <div className="mt-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      className="rounded-full px-2.5 py-1 text-[12px]"
-                      style={{ background: C.sunken, color: C.ink }}
-                      onClick={onOpenFriendCache}
-                    >
-                      好友备注/分组
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded-full px-2.5 py-1 text-[12px]"
-                      style={{ background: C.sunken, color: C.ink }}
-                      onClick={refreshFriends}
-                    >
-                      {refreshing ? '刷新中…' : '刷新好友池'}
-                    </button>
-                  </div>
-                  <textarea
-                    className="aev-input mt-2 min-h-[72px] w-full resize-y"
-                    placeholder="每行一个 QQ 号或昵称，也可用空格/逗号分隔"
-                    value={blacklistText}
-                    onChange={(e) => setBlacklistText(e.target.value)}
-                  />
-                  <div
-                    className="mt-1 text-[12px]"
-                    style={{ color: blacklistMsg.startsWith('已匹配') && !blacklistMsg.includes('未找到') ? C.success : C.muted }}
-                  >
-                    {blacklistMsg || `昵称按好友池（${nicknamePool.length} 人）匹配；缓存于 ${pet.friendRosterAtMs > 0 ? clock(pet.friendRosterAtMs) : '尚未缓存'}。`}
-                  </div>
-                  <div className="mt-2 flex items-center gap-2">
-                    <button
-                      type="button"
-                      className="aev-btn aev-btn-secondary"
-                      onClick={() => {
-                        const tokens = blacklistText
-                          .split(/[\s,，;]+/)
-                          .map((x) => x.trim())
-                          .filter(Boolean);
-                        const resolved: string[] = [];
-                        const missing: string[] = [];
-                        for (const token of tokens) {
-                          if (/^\d+$/.test(token)) {
-                            resolved.push(token);
-                            continue;
-                          }
-                          const hits = nicknamePool.filter((s) => s.nick === token || s.nick.includes(token));
-                          if (hits.length === 0) missing.push(token);
-                          else hits.forEach((s) => resolved.push(s.uin));
-                        }
-                        const merged = [...new Set(resolved)];
-                        onSetBlacklist(merged);
-                        setBlacklistText(merged.join('\n'));
-                        setBlacklistMsg(
-                          `已匹配 ${merged.length} 人` + (missing.length > 0 ? `；未找到昵称：${missing.slice(0, 5).join('、')}` : ''),
-                        );
-                      }}
-                    >
-                      {listMode === 'wl' ? '保存白名单' : '保存黑名单'}
-                    </button>
-                    <button
-                      type="button"
-                      className="text-[12px]"
-                      style={{ color: C.muted }}
-                      onClick={() => {
-                        setBlacklistText('');
-                        onSetBlacklist([]);
-                      }}
-                    >
-                      清空名单
-                    </button>
-                  </div>
-                </div>
-              ) : (() => {
-                const rowByUin = new Map(rows.map((r) => [r.uin, r]));
-                const basePool =
-                  listPanel === 'list'
-                    ? [...listSet].map((uin) => rowByUin.get(uin) ?? {
-                        uin,
-                        nick: nicknamePool.find((x) => x.uin === uin)?.nick || uin,
-                        stage: 'UNLIT',
-                        days: 0,
-                        gapDays: -1,
-                        daysLeft: -1,
-                        pokedToday: false,
-                        blocked: listMode === 'bl',
-                        inList: true,
-                      })
-                    : rows.filter((r) => !r.inList);
-                const q = listQuery.trim().toLowerCase();
-                const pool = q ? basePool.filter((r) => r.nick.toLowerCase().includes(q) || r.uin.includes(q)) : basePool;
-                return (
-                  <div className="mt-3">
-                    <input
-                      className="aev-input !py-1.5 text-[12px]"
-                      placeholder="搜昵称或 QQ 号"
-                      value={listQuery}
-                      onChange={(e) => setListQuery(e.target.value)}
-                    />
-                    <div className="mt-1.5 flex items-center justify-between px-1 text-[12px]" style={{ color: C.muted }}>
-                      <span>已选 {chosen.size} / {pool.length}</span>
-                      {pool.length > 0 && (
-                        <button
-                          type="button"
-                          style={{ color: C.accent }}
-                          onClick={() => {
-                            if (chosen.size === pool.length) setChosen(new Set());
-                            else setChosen(new Set(pool.map((r) => r.uin)));
-                          }}
-                        >
-                          {chosen.size === pool.length ? '全不选' : '全选'}
-                        </button>
-                      )}
-                    </div>
-                    <div className="mt-1.5 max-h-[260px] overflow-y-auto rounded-[12px]" style={{ border: `1px solid ${C.line}` }}>
-                      {pool.length === 0 ? (
-                        <div className="px-3 py-4 text-center text-[12px]" style={{ color: C.muted }}>
-                          {listPanel === 'list' ? '名单还是空的' : '没有可添加的好友'}
-                        </div>
-                      ) : (
-                        pool.map((r) => {
-                          const checked = chosen.has(r.uin);
-                          return (
-                            <label
-                              key={r.uin}
-                              className="flex cursor-pointer items-center gap-2.5 border-b px-3 py-2 text-[12px] last:border-b-0"
-                              style={{ borderColor: C.line }}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) => {
-                                  const next = new Set(chosen);
-                                  if (e.target.checked) next.add(r.uin);
-                                  else next.delete(r.uin);
-                                  setChosen(next);
-                                }}
-                              />
-                              <span className="min-w-0 flex-1 truncate font-medium">{r.nick}</span>
-                              <span className="aev-tnum shrink-0" style={{ color: C.muted }}>{r.uin}</span>
-                            </label>
-                          );
-                        })
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      disabled={chosen.size === 0}
-                      className="aev-btn aev-btn-secondary mt-2.5 w-full"
-                      onClick={() => {
-                        if (chosen.size === 0) return;
-                        if (listPanel === 'list') {
-                          onSetBlacklist([...listSet].filter((u) => !chosen.has(u)));
-                        } else {
-                          onSetBlacklist([...new Set([...listSet, ...chosen])]);
-                        }
-                        setChosen(new Set());
-                      }}
-                    >
-                      {listPanel === 'list' ? `移出所选（${chosen.size}）` : `加入所选（${chosen.size}）`}
-                    </button>
-                  </div>
-                );
-              })()}
-            </div>
-          )}
         </div>
 
         {/* 需要关注（待重燃 + 今日未互踩的在燃好友） */}
@@ -850,5 +647,16 @@ export function SparkSheet({
         </div>
       </div>
     </PetSheet>
+    {listModal && (
+      <FriendListSheet
+        pet={pet}
+        which="spark"
+        initialMode={listMode}
+        initialList={pet.config.sparkBlacklist ?? []}
+        onClose={() => setListModal(false)}
+        onSave={(list, mode) => onUpdateConfig({ sparkBlacklist: list, sparkListMode: mode })}
+      />
+    )}
+    </>
   );
 }

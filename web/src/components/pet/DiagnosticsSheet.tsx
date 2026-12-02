@@ -1,17 +1,16 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, Copy, HelpCircle, X, XCircle } from 'lucide-react';
-import { api, PetConfigDto, PetDryRunDto, PetOverviewDto } from '../../api';
+import { api, PetDryRunDto, PetOverviewDto } from '../../api';
 import { C, attrTotal, clock, durationMinutes, durationSeconds, friendlyError, kindLabel, normalizeRewards, rewardTotal } from './petUtils';
 import { PetSheet, ReportCard, Ring } from './PetPrimitives';
-import { SettingNumberRow, SettingSwitchRow } from './SettingsControls';
 
 export function DiagnosticsSheet({
   pet,
   onClose,
   onUnblock,
   onDismissAlert,
-  onUpdateConfig,
+  onOpenPkSettings,
   onPkNow,
   pkPending,
   notifyGranted,
@@ -21,13 +20,12 @@ export function DiagnosticsSheet({
   onClose: () => void;
   onUnblock: (target?: string) => void;
   onDismissAlert: (id: string) => void;
-  onUpdateConfig: (patch: Partial<PetConfigDto>) => void;
+  onOpenPkSettings?: () => void;
   onPkNow: () => Promise<void>;
   pkPending?: boolean;
   notifyGranted: boolean;
   onEnableNotify: () => void;
 }) {
-  const [showPkSettings, setShowPkSettings] = useState(false);
   const [pkError, setPkError] = useState('');
   const [snapshotExpanded, setSnapshotExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -604,14 +602,16 @@ export function DiagnosticsSheet({
               >
                 {pkPending ? 'PK 中…' : '打一场 PK'}
               </button>
-              <button
-                type="button"
-                onClick={() => setShowPkSettings((v) => !v)}
-                className="text-[12px] font-medium"
-                style={{ color: C.accent }}
-              >
-                {showPkSettings ? '收起设置' : 'PK 设置'}
-              </button>
+              {onOpenPkSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenPkSettings}
+                  className="text-[12px] font-medium"
+                  style={{ color: C.accent }}
+                >
+                  去设置 · PK
+                </button>
+              )}
             </div>
           </div>
           {pkError && (
@@ -642,57 +642,6 @@ export function DiagnosticsSheet({
                 </div>
               );
             })()}
-
-            {showPkSettings && (
-              <div className="mt-3 space-y-1 border-t pt-2" style={{ borderColor: C.line }}>
-                <SettingSwitchRow
-                  label="空闲自动 PK"
-                  onHint="空闲时按设定概率挑选战力低于门槛的好友对战。"
-                  offHint="关闭自动 PK。"
-                  checked={pet.config.pkEnabled}
-                  onChange={(v) => onUpdateConfig({ pkEnabled: v })}
-                />
-                {pet.config.pkEnabled && (
-                  <>
-                    <SettingSwitchRow
-                      label="输给对手自动拉黑"
-                      onHint="PK 落败后将该好友加入 PK 排除名单。"
-                      offHint="落败不拉黑对手。"
-                      checked={pet.config.pkBlacklistOnLoss}
-                      onChange={(v) => onUpdateConfig({ pkBlacklistOnLoss: v })}
-                    />
-                    <SettingNumberRow
-                      label="每日 PK 上限"
-                      value={pet.config.pkMaxPerDay}
-                      min={1}
-                      max={50}
-                      unit="场"
-                      presets={[3, 5, 10]}
-                      onChange={(v) => onUpdateConfig({ pkMaxPerDay: v })}
-                    />
-                    <SettingNumberRow
-                      label="空闲触发概率"
-                      value={pet.config.pkChancePercent}
-                      min={1}
-                      max={100}
-                      unit="%"
-                      presets={[15, 30, 50, 100]}
-                      onChange={(v) => onUpdateConfig({ pkChancePercent: v })}
-                    />
-                    <SettingNumberRow
-                      label="对手战力上限比例"
-                      hint="只挑战战力 ≤ 我方该百分比的好友"
-                      value={pet.config.pkMarginPct}
-                      min={10}
-                      max={200}
-                      unit="%"
-                      presets={[70, 85, 95]}
-                      onChange={(v) => onUpdateConfig({ pkMarginPct: v })}
-                    />
-                  </>
-                )}
-              </div>
-            )}
 
             {(pet.pkHistory ?? []).slice(-10).reverse().map((r) => {
               const rewardText = Object.entries(r.rewards ?? {})

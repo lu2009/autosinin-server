@@ -3,10 +3,12 @@ import { Power, Search, X } from 'lucide-react';
 import { PetConfigDto, PetOverviewDto } from '../../api';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { FriendListSheet, type FriendListKind } from './FriendListSheet';
 import { PetSheet } from './PetPrimitives';
 import { buildCareerOptions } from './petUtils';
 import {
   SettingChoiceRow,
+  SettingNavRow,
   SettingNumberRow,
   SettingSwitchRow,
   SettingTextRow,
@@ -46,6 +48,7 @@ export function SettingsSheet({
   saveError,
   initialGroup,
   onInitialGroupConsumed,
+  onOpenSpark,
 }: {
   pet: PetOverviewDto;
   onClose: () => void;
@@ -57,6 +60,7 @@ export function SettingsSheet({
   saveError?: string;
   initialGroup?: string | null;
   onInitialGroupConsumed?: () => void;
+  onOpenSpark?: () => void;
 }) {
   const [draft, setDraft] = useState<PetConfigDto>({ ...pet.config });
   const [searchTerm, setSearchTerm] = useState('');
@@ -67,6 +71,7 @@ export function SettingsSheet({
     description: string;
     onConfirm: () => void;
   } | null>(null);
+  const [friendListModal, setFriendListModal] = useState<FriendListKind | null>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
 
@@ -117,6 +122,33 @@ export function SettingsSheet({
     () => buildCareerOptions(pet.catalog),
     [pet.catalog],
   );
+
+  const renderFriendListRow = (which: Exclude<FriendListKind, 'spark'>, d: PetConfigDto) => {
+    const isHire = which === 'hire';
+    const list = (isHire ? d.hireList : d.friendList) ?? [];
+    const mode: 'wl' | 'bl' = isHire
+      ? d.hireListMode === 'bl'
+        ? 'bl'
+        : 'wl'
+      : d.friendListMode === 'wl'
+        ? 'wl'
+        : 'bl';
+    const summary =
+      list.length === 0
+        ? isHire
+          ? '不限 · 开工时自动挑最合适的'
+          : '不限 · 正常与所有好友互动'
+        : mode === 'wl'
+          ? `白名单 · 只${isHire ? '雇' : '和'}勾选的 ${list.length} 位好友`
+          : `黑名单 · 排除勾选的 ${list.length} 位好友`;
+    return (
+      <SettingNavRow
+        label={isHire ? '雇佣名单' : '互动名单'}
+        summary={summary}
+        onClick={() => setFriendListModal(which)}
+      />
+    );
+  };
 
   const items = useMemo<SettingItemDef[]>(
     () => [
@@ -682,44 +714,11 @@ export function SettingsSheet({
         ),
       },
       {
-        id: 'hireListMode',
-        group: '金币与雇佣',
-        searchText: '雇佣名单 模式 白名单 黑名单 gy md',
-        visible: (d) => d.autoHireFriend,
-        render: (d) => (
-          <SettingChoiceRow
-            label="雇佣名单模式"
-            value={d.hireListMode}
-            options={[
-              { value: 'wl', label: '白名单', detail: '只从名单内好友挑人雇佣（空名单=不限）。' },
-              { value: 'bl', label: '黑名单', detail: '排除名单内好友，其余均可雇佣。' },
-            ]}
-            onChange={(v) => set('hireListMode', v)}
-          />
-        ),
-      },
-      {
         id: 'hireList',
         group: '金币与雇佣',
-        searchText: '雇佣名单 QQ号 gy md',
+        searchText: '雇佣名单 雇佣黑名单 雇佣白名单 模式 白名单 黑名单 QQ号 gy md hmd',
         visible: (d) => d.autoHireFriend,
-        render: (d) => (
-          <SettingTextRow
-            label="雇佣名单 QQ 号"
-            hint="多个 QQ 号用英文逗号分隔，留空表示不限"
-            value={(d.hireList ?? []).join(',')}
-            placeholder="例如 123456,789012"
-            onChange={(v) =>
-              set(
-                'hireList',
-                v
-                  .split(/[,\s]+/)
-                  .map((x) => x.trim())
-                  .filter(Boolean),
-              )
-            }
-          />
-        ),
+        render: (d) => renderFriendListRow('hire', d),
       },
 
       // 5. 被好友雇走
@@ -1146,113 +1145,30 @@ export function SettingsSheet({
         ),
       },
 
-      // 8. 火花
+      // 8. 火花（开关、上限、提醒与名单均在火花页集中管理，与原版 Autoqqpet 一致不重复放）
       {
-        id: 'sparkEnabled',
+        id: 'spark',
         group: '火花',
-        searchText: '火花自动互踩 hh hc',
-        render: (d) => (
-          <SettingSwitchRow
-            label="每天自动踩好友"
-            onHint="每天踩所有 QQ 宠物好友各一次，火花名单里排除的人除外（白名单模式只踩名单里的人）。"
-            offHint="不自动踩好友。"
-            checked={d.sparkEnabled}
-            onChange={(v) => set('sparkEnabled', v)}
-          />
-        ),
-      },
-      {
-        id: 'sparkReturnEnabled',
-        group: '火花',
-        searchText: '火花回踩非好友访客 hh hc fk',
-        visible: (d) => d.sparkEnabled,
-        render: (d) => (
-          <SettingSwitchRow
-            label="回踩访客"
-            onHint="非好友访客踩了你，就自动回踩一次，每人每天一次，火花名单排除的人不算。"
-            offHint="不回踩非好友访客。"
-            checked={d.sparkReturnEnabled}
-            onChange={(v) => set('sparkReturnEnabled', v)}
-          />
-        ),
-      },
-      {
-        id: 'sparkPerRound',
-        group: '火花',
-        searchText: '火花每轮人数 hh ml',
-        visible: (d) => d.sparkEnabled,
-        render: (d) => (
-          <SettingNumberRow
-            label="每轮最多踩几人"
-            value={d.sparkPerRound}
-            min={1}
-            max={50}
-            unit="人"
-            presets={[3, 5, 10]}
-            onChange={(v) => set('sparkPerRound', v)}
-          />
-        ),
-      },
-      {
-        id: 'sparkMaxPerDay',
-        group: '火花',
-        searchText: '火花每日上限 hh sx',
-        visible: (d) => d.sparkEnabled,
-        render: (d) => (
-          <SettingNumberRow
-            label="每天最多踩"
-            value={d.sparkMaxPerDay}
-            min={0}
-            max={500}
-            unit="人"
-            unlimitedValue={0}
-            presets={[20, 50, 100]}
-            onChange={(v) => set('sparkMaxPerDay', v)}
-          />
-        ),
-      },
-      {
-        id: 'sparkRemindOn',
-        group: '火花',
-        searchText: '断火提醒 今晚提醒 hh dh tx',
-        visible: (d) => d.sparkEnabled,
-        render: (d) => (
-          <SettingSwitchRow
-            label="火花快清零提醒"
-            onHint="火花在“待重燃”里断了 5 天时提醒，连续 7 天不互踩就清零。与“今晚熄灭”分开提醒。"
-            offHint="不提醒。"
-            checked={d.sparkRemindOn}
-            onChange={(v) => set('sparkRemindOn', v)}
-          />
-        ),
-      },
-      {
-        id: 'sparkTonightOn',
-        group: '火花',
-        searchText: '今晚断火提醒 时间 hh jw tx',
-        visible: (d) => d.sparkEnabled,
-        render: (d) => (
-          <SettingSwitchRow
-            label="今晚熄灭提醒"
-            onHint="到提醒时间还有在燃的好友今天没互踩完，就提醒一次：过了 24 点火花会熄灭、进入待重燃。互踩完自动撤。"
-            offHint="不提醒。"
-            checked={d.sparkTonightOn}
-            onChange={(v) => set('sparkTonightOn', v)}
-          />
-        ),
-      },
-      {
-        id: 'sparkTonightAtMin',
-        group: '火花',
-        searchText: '晚间提醒时间 hh sj',
-        visible: (d) => d.sparkEnabled && d.sparkTonightOn,
-        render: (d) => (
-          <SettingTimeRow
-            label="晚间提醒时间"
-            minutes={d.sparkTonightAtMin ?? 1260}
-            onChange={(v) => set('sparkTonightAtMin', v)}
-          />
-        ),
+        searchText: '火花 自动互踩 回踩访客 每天最多踩 每轮最多 断火提醒 今晚熄灭提醒 晚间提醒时间 火花名单 hh hc',
+        render: (d) => {
+          const tags = [
+            d.sparkEnabled ? '每天自动踩' : null,
+            d.sparkEnabled && d.sparkReturnEnabled ? '回踩' : null,
+            d.sparkEnabled && d.sparkTonightOn ? '熄灭提醒' : null,
+            d.sparkEnabled && d.sparkRemindOn ? '快清零提醒' : null,
+          ].filter(Boolean);
+          const summary =
+            tags.length > 0
+              ? `${tags.join(' · ')}（点此去火花页设置与管理名单）`
+              : '未开启 · 点此去火花页设置与管理名单';
+          return (
+            <SettingNavRow
+              label="火花"
+              summary={summary}
+              onClick={() => onOpenSpark?.()}
+            />
+          );
+        },
       },
 
       // 9. PK
@@ -1450,44 +1366,11 @@ export function SettingsSheet({
         ),
       },
       {
-        id: 'friendListMode',
-        group: '好友名单',
-        searchText: '互动名单 模式 白名单 黑名单 hy md',
-        visible: (d) => d.friendEnabled,
-        render: (d) => (
-          <SettingChoiceRow
-            label="互动名单模式"
-            value={d.friendListMode}
-            options={[
-              { value: 'bl', label: '黑名单', detail: '排除名单内好友，其余均正常互动。' },
-              { value: 'wl', label: '白名单', detail: '只与名单内好友互动（空名单=不限）。' },
-            ]}
-            onChange={(v) => set('friendListMode', v)}
-          />
-        ),
-      },
-      {
         id: 'friendList',
         group: '好友名单',
-        searchText: '互动名单 QQ号 hy md',
+        searchText: '互动名单 互动黑名单 互动白名单 模式 白名单 黑名单 QQ号 hy md',
         visible: (d) => d.friendEnabled,
-        render: (d) => (
-          <SettingTextRow
-            label="互动名单 QQ 号"
-            hint="多个 QQ 号用英文逗号分隔"
-            value={(d.friendList ?? []).join(',')}
-            placeholder="例如 123456,789012"
-            onChange={(v) =>
-              set(
-                'friendList',
-                v
-                  .split(/[,\s]+/)
-                  .map((x) => x.trim())
-                  .filter(Boolean),
-              )
-            }
-          />
-        ),
+        render: (d) => renderFriendListRow('friend', d),
       },
       {
         id: 'friendMaxPerCycle',
@@ -1824,6 +1707,33 @@ export function SettingsSheet({
         onCancel={() => setRiskConfirm(null)}
         onConfirm={() => riskConfirm?.onConfirm()}
       />
+
+      {friendListModal !== null && (
+        <FriendListSheet
+          pet={pet}
+          which={friendListModal}
+          initialMode={
+            friendListModal === 'hire'
+              ? draft.hireListMode === 'bl'
+                ? 'bl'
+                : 'wl'
+              : draft.friendListMode === 'wl'
+                ? 'wl'
+                : 'bl'
+          }
+          initialList={
+            (friendListModal === 'hire' ? draft.hireList : draft.friendList) ?? []
+          }
+          onClose={() => setFriendListModal(null)}
+          onSave={(list, mode) => {
+            if (friendListModal === 'hire') {
+              commit((d) => ({ ...d, hireList: list, hireListMode: mode }));
+            } else {
+              commit((d) => ({ ...d, friendList: list, friendListMode: mode }));
+            }
+          }}
+        />
+      )}
     </>
   );
 }

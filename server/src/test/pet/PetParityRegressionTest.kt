@@ -242,4 +242,24 @@ class PetParityRegressionTest {
         assertEquals(PetActionKind.START_ADVENTURE, dLegacy.kind)
         assertEquals("诗和远方", dLegacy.option?.name)
     }
+
+    @Test
+    fun hireBlacklistAndWhitelistSanitizeAndFilter() {
+        val cfgBl = PetPolicyConfig(
+            hireListMode = "bl",
+            hireList = listOf(" 20001 ", "20001", "", "20002"),
+        ).sanitized()
+        assertEquals("bl", cfgBl.hireListMode)
+        assertEquals(listOf("20001", "20002"), cfgBl.hireList)
+        assertFalse(FriendLists.allows("20001", cfgBl.hireList, cfgBl.hireListMode))
+        assertTrue(FriendLists.allows("20003", cfgBl.hireList, cfgBl.hireListMode))
+
+        val cfgWl = PetPolicyConfig(
+            hireListMode = "invalid",
+            hireList = listOf("20001"),
+        ).sanitized()
+        assertEquals("wl", cfgWl.hireListMode)
+        assertTrue(FriendLists.allows("20001", cfgWl.hireList, cfgWl.hireListMode))
+        assertFalse(FriendLists.allows("20003", cfgWl.hireList, cfgWl.hireListMode))
+    }
 }
