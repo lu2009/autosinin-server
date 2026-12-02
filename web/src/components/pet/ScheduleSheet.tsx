@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Save } from 'lucide-react';
+import { RotateCcw, Save } from 'lucide-react';
 import { PetOverviewDto, PetScheduleDto } from '../../api';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -14,19 +14,22 @@ export function ScheduleSheet({
   startEditing,
   onSaveSchedule,
   onRefreshCatalog,
+  onResetSchedule,
 }: {
   pet: PetOverviewDto;
   onClose: () => void;
   startEditing: boolean;
   onSaveSchedule: (next: PetScheduleDto) => Promise<void>;
   onRefreshCatalog: () => Promise<void>;
+  onResetSchedule?: () => Promise<void>;
 }) {
   const initial = pet.config.schedule ?? { enabled: false, wrap: 'loop', steps: [], rules: [] };
   const [editing, setEditing] = useState(startEditing);
   const [draft, setDraft] = useState<PetScheduleDto>(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [confirmAction, setConfirmAction] = useState<'close' | 'cancel' | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'close' | 'cancel' | 'reset' | null>(null);
+  const [resetting, setResetting] = useState(false);
   const dirty = editing && JSON.stringify(draft) !== JSON.stringify(pet.config.schedule);
 
   useEffect(() => {
@@ -82,7 +85,8 @@ export function ScheduleSheet({
   const steps = schedule.steps ?? [];
   const rules = schedule.rules ?? [];
   const nonScheduleModeLabel =
-    !pet.config.workEnabled && !pet.config.studyEnabled && pet.config.adventureEnabled
+    pet.config.advMode === 'only' ||
+    (!pet.config.workEnabled && !pet.config.studyEnabled && pet.config.adventureEnabled)
       ? '只冒险'
       : '最优调度';
 
@@ -180,9 +184,23 @@ export function ScheduleSheet({
                   </div>
                 )}
               </div>
-              <button type="button" className="pb-0.5 text-[13px] font-medium" style={{ color: C.accent }} onClick={beginEdit}>
-                编辑排班
-              </button>
+              <div className="flex items-center gap-3 pb-0.5">
+                {onResetSchedule && steps.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={resetting}
+                    className="inline-flex items-center gap-1 text-[12.5px] font-medium disabled:opacity-50"
+                    style={{ color: C.muted }}
+                    onClick={() => setConfirmAction('reset')}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    {resetting ? '重置中…' : '重置游标'}
+                  </button>
+                )}
+                <button type="button" className="text-[13px] font-medium" style={{ color: C.accent }} onClick={beginEdit}>
+                  编辑排班
+                </button>
+              </div>
             </div>
 
             {error && (
@@ -297,16 +315,30 @@ export function ScheduleSheet({
 
       <ConfirmDialog
         open={confirmAction !== null}
-        title="放弃未保存的排班修改？"
-        description="关闭或退出编辑后，未保存的步骤与规则修改将会丢失。"
-        confirmText="放弃修改"
+        title={confirmAction === 'reset' ? '重置排班游标？' : '放弃未保存的排班修改？'}
+        description={
+          confirmAction === 'reset'
+            ? '将清空本轮步骤进度，从第 1 步第 1 轮重新开始执行排班。'
+            : '关闭或退出编辑后，未保存的步骤与规则修改将会丢失。'
+        }
+        confirmText={confirmAction === 'reset' ? '确认重置' : '放弃修改'}
         danger
         onCancel={() => setConfirmAction(null)}
         onConfirm={() => {
           const action = confirmAction;
           setConfirmAction(null);
-          if (action === 'close') onClose();
-          else setEditing(false);
+          if (action === 'reset') {
+            if (!onResetSchedule) return;
+            setResetting(true);
+            setError('');
+            void onResetSchedule()
+              .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+              .finally(() => setResetting(false));
+          } else if (action === 'close') {
+            onClose();
+          } else {
+            setEditing(false);
+          }
         }}
       />
     </>

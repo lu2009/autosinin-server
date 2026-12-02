@@ -27,12 +27,15 @@ import {
   employedSubtitle,
   friendlyError,
   greeting,
+  groupTimeline,
   isNarrative,
   kindDoing,
   kindLabel,
   metric,
   normalizeRewards,
+  resolveAlertActions,
   rewardTotal,
+  type AlertActionBtn,
 } from './pet/petUtils';
 import {
   AlertStrip,
@@ -100,6 +103,24 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     new Set<string>(JSON.parse(localStorage.getItem('petNotified') ?? '[]')),
   );
   const [alertDismissed, setAlertDismissed] = useState(false);
+  const [settingsGroup, setSettingsGroup] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ id: number; text: string; tone: 'info' | 'success' | 'danger' } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = (text: string, tone: 'info' | 'success' | 'danger' = 'info') => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    const id = Date.now();
+    setToast({ id, text, tone });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((cur) => (cur?.id === id ? null : cur));
+    }, 3000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // 1 秒倒计时已隔离至 LiveCountdown 叶子组件，主面板仅 15 秒同步一次状态基准时间
   const drawerOpen = drawer !== null || friendCacheOpen;
@@ -119,6 +140,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     setFriendCacheOpen(false);
     setTimelineExpanded(false);
     setAlertDismissed(false);
+    setSettingsGroup(null);
     onDirtyChange?.(false);
   }, [uin, onDirtyChange]);
 
@@ -152,7 +174,8 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
 
   const runMutation = useMutation({
     mutationFn: () => api.petRun(uin),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      showToast(res.message || '已触发巡检', 'success');
       const key = ['pet', uin];
       const before = queryClient.getQueryData<PetOverviewDto>(key)?.lastCycleAtMs ?? 0;
       void queryClient.invalidateQueries({ queryKey: key });
@@ -167,6 +190,9 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
       retry(1500);
       retry(4000);
     },
+    onError: (err) => {
+      showToast(`巡检失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
+    },
   });
 
   const recallMutation = useMutation({
@@ -174,6 +200,10 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     onSuccess: (updated) => {
       queryClient.setQueryData(['pet', uin], updated);
       void queryClient.invalidateQueries({ queryKey: ['pet', uin] });
+      showToast('已发送召回指令', 'success');
+    },
+    onError: (err) => {
+      showToast(`召回失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
     },
   });
 
@@ -182,6 +212,10 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     onSuccess: (updated) => {
       queryClient.setQueryData(['pet', uin], updated);
       void queryClient.invalidateQueries({ queryKey: ['pet', uin] });
+      showToast('已触发 PK', 'success');
+    },
+    onError: (err) => {
+      showToast(`PK 失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
     },
   });
 
@@ -345,7 +379,8 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
   const pending = pet.pending;
   const customSchedule = scheduleCfg.enabled && scheduleCfg.steps.some((s) => s.enabled);
   const onlyAdventure =
-    !customSchedule && !cfg.workEnabled && !cfg.studyEnabled && cfg.adventureEnabled;
+    !customSchedule &&
+    (cfg.advMode === 'only' || (!cfg.workEnabled && !cfg.studyEnabled && cfg.adventureEnabled));
   const mode: 'auto' | 'only' | 'custom' = customSchedule
     ? 'custom'
     : onlyAdventure
@@ -378,21 +413,65 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
   };
   const dismissAlert = async (id: string) => {
-    await api.petDismissAlert(pet.uin, id);
+    try {
+      const updated = await api.petDismissAlert(pet.uin, id);
+      queryClient.setQueryData(['pet', pet.uin], updated);
+      await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
+    } catch (err) {
+      showToast(`关闭提醒失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
+    }
+  };
+  const claimMailFromAlert = async (alertId: string) => {
+    try {
+      const res = await api.petClaimMail(pet.uin);
+      showToast(res.message || '已触发领邮件', res.ok ? 'success' : 'info');
+      await dismissAlert(alertId);
+    } catch (err) {
+      showToast(`领邮件失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
+    }
+  };
+  const resetSchedule = async () => {
+    const updated = await api.petResetSchedule(pet.uin);
+    queryClient.setQueryData(['pet', pet.uin], updated);
     await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
+    showToast('已重置排班游标', 'success');
+  };
+  const refreshSparks = async () => {
+    try {
+      const list = await api.petRefreshSparks(pet.uin);
+      await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
+      showToast(`已刷新火花名单（${list.length} 人）`, 'success');
+    } catch (err) {
+      showToast(`刷新火花失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
+    }
   };
   const pokeSpark = async (target: string) => {
-    await api.petPokeSpark(pet.uin, target);
-    await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
+    try {
+      await api.petPokeSpark(pet.uin, target);
+      await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
+      showToast('已补踩火花', 'success');
+    } catch (err) {
+      showToast(`补踩失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
+    }
   };
   const pausePet = async (minutes: number) => {
-    await api.petPause(pet.uin, minutes, minutes === 0 ? '' : '手动暂停');
-    await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
+    try {
+      await api.petPause(pet.uin, minutes, minutes === 0 ? '' : '手动暂停');
+      await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
+      showToast(minutes === 0 ? '已恢复托管' : `已暂停 ${minutes} 分钟`, 'success');
+    } catch (err) {
+      showToast(`操作失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
+    }
   };
   const pokeSparkMany = async (uins: string[]) => {
     if (uins.length === 0) return;
-    await api.petPokeSparkBatch(pet.uin, uins);
-    await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
+    try {
+      const res = await api.petPokeSparkBatch(pet.uin, uins);
+      await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
+      showToast(`已批量补踩 ${res.count} 位好友`, 'success');
+    } catch (err) {
+      showToast(`批量补踩失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
+    }
   };
   const toggleSparkBlacklist = (targetUin: string, blocked: boolean) => {
     const list = pet.config.sparkBlacklist ?? [];
@@ -414,12 +493,40 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
   const alertCount = (pet.alerts ?? []).length;
   const opsCount = sparkUnpoked + alertCount;
 
+  const runAlertAct = (btn: AlertActionBtn, alertId: string) => {
+    switch (btn.act) {
+      case 'recall':
+        recallMutation.mutate();
+        void dismissAlert(alertId);
+        break;
+      case 'settings':
+        setSettingsGroup(btn.group ?? null);
+        setDrawer('settings');
+        break;
+      case 'spark':
+        setDrawer('spark');
+        break;
+      case 'diag':
+        setDrawer('diag');
+        break;
+      case 'claim_mail':
+        void claimMailFromAlert(alertId);
+        break;
+      case 'dismiss':
+        void dismissAlert(alertId);
+        break;
+    }
+  };
+
   let alert: {
     tint: string;
     title: string;
     body: string;
     actionLabel?: string;
     onAction?: () => void;
+    secondaryActionLabel?: string;
+    onSecondaryAction?: () => void;
+    onDismiss?: () => void;
   } | null = null;
 
   if (pet.pausedUntilMs > now) {
@@ -430,22 +537,27 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
       actionLabel: '立即恢复',
       onAction: () => void pausePet(0),
     };
+  } else if (alertCount > 0) {
+    const first = pet.alerts[0];
+    const ui = resolveAlertActions(first);
+    alert = {
+      tint: first.level === 'action' ? C.warning : C.accent,
+      title: ui.title,
+      body: first.text,
+      actionLabel: ui.primary.label,
+      onAction: () => runAlertAct(ui.primary, first.id),
+      secondaryActionLabel: ui.secondary?.label,
+      onSecondaryAction: ui.secondary ? () => runAlertAct(ui.secondary!, first.id) : undefined,
+      onDismiss: ui.showDismissX ? () => void dismissAlert(first.id) : undefined,
+    };
   } else if (pending?.external === true && !alertDismissed) {
     alert = {
       tint: C.care,
-      title: '疑似被好友雇佣',
+      title: pending.hired ? '被好友雇去打工了' : '宠物外出中',
       body: `${pending.kindCn}「${pending.name || pending.storyId.slice(0, 12)}」进行中，结束后自动接手。`,
-      actionLabel: '知道了',
-      onAction: () => setAlertDismissed(true),
-    };
-  } else if (alertCount > 0 && !alertDismissed) {
-    const first = pet.alerts[0];
-    alert = {
-      tint: first.level === 'action' ? C.warning : C.accent,
-      title: '宠物提醒',
-      body: first.text,
-      actionLabel: '查看',
-      onAction: () => setDrawer('diag'),
+      actionLabel: pending.hired && pet.online ? '立即召回' : '知道了',
+      onAction: pending.hired && pet.online ? () => recallMutation.mutate() : () => setAlertDismissed(true),
+      onDismiss: pending.hired && pet.online ? () => setAlertDismissed(true) : undefined,
     };
   } else if (pet.lastError && !alertDismissed) {
     alert = {
@@ -511,8 +623,8 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
         ? '今天以攒工分为主，但最终金币不能比早上少；按当时折扣算净亏钱的工不排。'
         : '今天以练属性为主，但最终金币不能比早上少。';
 
-  const allTimeline = [...pet.timeline].reverse().slice(0, 30);
-  const visibleTimeline = timelineExpanded ? allTimeline : allTimeline.slice(0, 8);
+  const groupedTimeline = groupTimeline([...pet.timeline].reverse()).slice(0, 30);
+  const visibleTimeline = timelineExpanded ? groupedTimeline : groupedTimeline.slice(0, 8);
 
   // Unified multi-tab navigation bars injected into the 2 consolidated Inspector drawers
   const isConfigDrawer = drawer === 'settings' || drawer === 'schedule';
@@ -560,6 +672,9 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
           body={alert.body}
           actionLabel={alert.actionLabel}
           onAction={alert.onAction}
+          secondaryActionLabel={alert.secondaryActionLabel}
+          onSecondaryAction={alert.onSecondaryAction}
+          onDismiss={alert.onDismiss}
         />
       )}
 
@@ -703,12 +818,14 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
                   v === 'only'
                     ? {
                         schedule: { ...scheduleCfg, enabled: false },
-                        workEnabled: false,
-                        studyEnabled: false,
+                        advMode: 'only',
+                        workEnabled: true,
+                        studyEnabled: true,
                         adventureEnabled: true,
                       }
                     : {
                         schedule: { ...scheduleCfg, enabled: false },
+                        advMode: 'auto',
                         workEnabled: true,
                         studyEnabled: true,
                         adventureEnabled: true,
@@ -1082,18 +1199,24 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
         </section>
       </div>
 
-      {/* Tier 3: Collapsible Clean Timeline */}
+      {/* Tier 3: Collapsible Clean Timeline (with adjacent same-task grouping) */}
       <GroupedList
         title="今日动态"
-        subtitle={allTimeline.length > 0 ? `共 ${allTimeline.length} 条记录` : undefined}
+        subtitle={
+          pet.timeline.length > 0
+            ? groupedTimeline.length < pet.timeline.length
+              ? `共 ${pet.timeline.length} 条（已合并为 ${groupedTimeline.length} 组）`
+              : `共 ${pet.timeline.length} 条记录`
+            : undefined
+        }
         trailing={
-          allTimeline.length > 8 ? (
+          groupedTimeline.length > 8 ? (
             <button
               type="button"
               onClick={() => setTimelineExpanded((v) => !v)}
               className="text-[12px] font-medium text-[var(--tint-blue)] hover:underline"
             >
-              {timelineExpanded ? '收起' : `展开全部 (${allTimeline.length})`}
+              {timelineExpanded ? '收起' : `展开全部 (${groupedTimeline.length})`}
             </button>
           ) : undefined
         }
@@ -1104,7 +1227,8 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
           </div>
         ) : (
           <div className="py-1.5">
-            {visibleTimeline.map((e, i) => {
+            {visibleTimeline.map((g, i) => {
+              const e = g.head;
               const live =
                 i === 0 &&
                 pending != null &&
@@ -1115,6 +1239,9 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
                 <TimelineRow
                   key={`${e.atMs}-${i}`}
                   event={e}
+                  count={g.count}
+                  totalSeconds={g.totalSeconds}
+                  tailAtMs={g.tail.atMs}
                   live={live}
                   last={i === visibleTimeline.length - 1}
                 />
@@ -1138,6 +1265,8 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
             onRun={() => runMutation.mutate()}
             running={runMutation.isPending}
             onPause={pausePet}
+            initialGroup={settingsGroup}
+            onInitialGroupConsumed={() => setSettingsGroup(null)}
             saveError={
               applyMutation.error instanceof Error
                 ? applyMutation.error.message
@@ -1155,6 +1284,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
             startEditing={scheduleEditing}
             onSaveSchedule={saveSchedule}
             onRefreshCatalog={refreshCatalog}
+            onResetSchedule={resetSchedule}
           />
         )}
 
@@ -1169,6 +1299,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
             onUpdateConfig={apply}
             onOpenFriendCache={() => setFriendCacheOpen(true)}
             onPokeMany={pokeSparkMany}
+            onRefreshSparks={refreshSparks}
           />
         )}
 
@@ -1198,6 +1329,37 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
           onSaved={() => queryClient.invalidateQueries({ queryKey: ['pet-friends', pet.uin] })}
         />
         </Suspense>
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed bottom-6 left-1/2 z-[70] -translate-x-1/2"
+        >
+          <div
+            className="flex items-center gap-2 rounded-full border px-4 py-2 text-[13px] font-medium shadow-lg backdrop-blur-md"
+            style={
+              toast.tone === 'danger'
+                ? { background: 'var(--tint-red)', borderColor: 'transparent', color: '#fff' }
+                : {
+                    background: 'var(--bg-elevated)',
+                    borderColor: 'var(--line-strong)',
+                    color: 'var(--label-primary)',
+                  }
+            }
+          >
+            {toast.tone !== 'danger' && (
+              <span
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{
+                  background: toast.tone === 'success' ? 'var(--tint-green)' : 'var(--tint-blue)',
+                }}
+              />
+            )}
+            <span>{toast.text}</span>
+          </div>
+        </div>
       )}
     </div>
   );

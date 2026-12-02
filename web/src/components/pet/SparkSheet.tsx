@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { RefreshCw } from 'lucide-react';
 import { api, PetConfigDto, PetOverviewDto } from '../../api';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { C, clock } from './petUtils';
@@ -53,6 +54,7 @@ export function SparkSheet({
   onUpdateConfig,
   onOpenFriendCache,
   onPokeMany,
+  onRefreshSparks,
 }: {
   pet: PetOverviewDto;
   onClose: () => void;
@@ -63,6 +65,7 @@ export function SparkSheet({
   onUpdateConfig: (patch: Partial<PetConfigDto>) => void;
   onOpenFriendCache: () => void;
   onPokeMany: (uins: string[]) => void;
+  onRefreshSparks?: () => Promise<void>;
 }) {
   const roster = pet.sparkRoster ?? [];
   const pokedSet = useMemo(
@@ -86,6 +89,11 @@ export function SparkSheet({
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [showSettings, setShowSettings] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshingSparks, setRefreshingSparks] = useState(false);
+  const sparkPokeCount = pet.counters?.spark_poke ?? 0;
+  const sparkReturnCount = pet.counters?.spark_return ?? 0;
+  const patTodayCount = (pet.patToday ?? []).length;
+  const sparkBackoffActive = (pet.sparkBackoffUntilMs ?? 0) > Date.now();
 
   useEffect(() => {
     setBlacklistText((pet.config.sparkBlacklist ?? []).join('\n'));
@@ -246,8 +254,46 @@ export function SparkSheet({
     );
   };
 
+  const handleRefreshSparks = async () => {
+    if (!onRefreshSparks || refreshingSparks) return;
+    setRefreshingSparks(true);
+    try {
+      await onRefreshSparks();
+    } finally {
+      setRefreshingSparks(false);
+    }
+  };
+
   return (
-    <PetSheet title="火花" subtitle="和好友连续互踩的天数。名单可切换黑/白模式。" onClose={onClose}>
+    <PetSheet
+      title="火花"
+      subtitle="和好友连续互踩的天数。名单可切换黑/白模式。"
+      onClose={onClose}
+      headerActions={
+        onRefreshSparks ? (
+          <button
+            type="button"
+            disabled={refreshingSparks}
+            onClick={() => void handleRefreshSparks()}
+            className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-sunken)] px-2.5 py-1 text-[12px] font-medium text-[var(--label-primary)] transition-colors hover:text-[var(--tint-blue)] disabled:opacity-50"
+            title="立即向服务器拉取最新火花名单"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshingSparks ? 'animate-spin' : ''}`} />
+            {refreshingSparks ? '刷新中' : '刷新火花'}
+          </button>
+        ) : undefined
+      }
+    >
+      {(sparkPokeCount > 0 || sparkReturnCount > 0 || patTodayCount > 0 || sparkBackoffActive) && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-2xl px-3.5 py-2 text-[12px]" style={{ background: C.sunken, color: C.muted }}>
+          <span>今日踩好友 <b className="aev-tnum" style={{ color: C.ink }}>{sparkPokeCount}</b></span>
+          <span>· 回踩 <b className="aev-tnum" style={{ color: C.ink }}>{sparkReturnCount}</b></span>
+          <span>· 摸好友 <b className="aev-tnum" style={{ color: C.ink }}>{patTodayCount}</b></span>
+          {sparkBackoffActive && (
+            <span style={{ color: C.warning }}>· 退避至 {clock(pet.sparkBackoffUntilMs!)}</span>
+          )}
+        </div>
+      )}
       <div className="aev-scroll flex-1 overflow-y-auto px-5 pb-10">
         {/* 顶部三格摘要（对齐 Autoqqpet SparkScreen） */}
         <div className="mt-3 grid grid-cols-3 gap-2 rounded-[16px] px-4 py-3 text-center" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
@@ -289,23 +335,23 @@ export function SparkSheet({
           {showSettings && (
             <div className="mt-3 space-y-1 border-t pt-2" style={{ borderColor: C.line }}>
               <SettingSwitchRow
-                label="自动踩火花"
-                onHint="优先照顾即将断火的好友，按轮次限流自动互踩。"
-                offHint="不自动踩火花，仅手动补踩。"
+                label="每天自动踩好友"
+                onHint="每天踩所有 QQ 宠物好友各一次，火花名单里排除的人除外（白名单模式只踩名单里的人）。"
+                offHint="不自动踩好友。"
                 checked={pet.config.sparkEnabled}
                 onChange={(v) => onUpdateConfig({ sparkEnabled: v })}
               />
               {pet.config.sparkEnabled && (
                 <>
                   <SettingSwitchRow
-                    label="回踩非好友访客"
-                    onHint="今天踩过你的非好友访客也会顺手回踩。"
-                    offHint="只踩好友列表中的宠物好友。"
+                    label="回踩访客"
+                    onHint="非好友访客踩了你，就自动回踩一次，每人每天一次，火花名单排除的人不算。"
+                    offHint="不回踩非好友访客。"
                     checked={pet.config.sparkReturnEnabled}
                     onChange={(v) => onUpdateConfig({ sparkReturnEnabled: v })}
                   />
                   <SettingNumberRow
-                    label="每轮最多踩人数"
+                    label="每轮最多踩几人"
                     value={pet.config.sparkPerRound}
                     min={1}
                     max={50}
@@ -314,7 +360,7 @@ export function SparkSheet({
                     onChange={(v) => onUpdateConfig({ sparkPerRound: v })}
                   />
                   <SettingNumberRow
-                    label="每日最多踩人数"
+                    label="每天最多踩"
                     value={pet.config.sparkMaxPerDay}
                     min={0}
                     max={500}

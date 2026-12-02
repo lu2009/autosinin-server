@@ -67,7 +67,8 @@ object PetPlanner {
         }
         val jobs = pinnedJobs.filter { it.canDo && withinWindow(it.durationMin, remainingWindowMin) }
         val courses = catalog.courses.filter { it.canDo && withinWindow(it.durationMin, remainingWindowMin) }
-        val pinnedAdventures = if (cfg.advMode != "only" || cfg.preferAdventureName.isBlank()) {
+        val isOnlyAdv = cfg.advMode == "only" || (!cfg.workEnabled && !cfg.studyEnabled && cfg.adventureEnabled)
+        val pinnedAdventures = if (!isOnlyAdv || cfg.preferAdventureName.isBlank()) {
             catalog.adventures
         } else {
             catalog.adventures.filter { it.name == cfg.preferAdventureName }.ifEmpty { catalog.adventures }
@@ -78,7 +79,7 @@ object PetPlanner {
         }
 
         if (cfg.usePlanner) {
-            val solved = solve(cfg, state, values, courses, jobs, adventures, nowMs, zone)
+            val solved = solve(cfg, state, values, courses, jobs, adventures, nowMs, remainingWindowMin, zone)
             if (solved != null) return solved
         }
         return greedy(cfg, state, values, courses, jobs, adventures, state.advTripMinutesByName(), penalizedSubs)
@@ -92,11 +93,13 @@ object PetPlanner {
         jobs: List<JobInfo>,
         adventures: List<AdventureInfo>,
         nowMs: Long,
+        remainingWindowMin: Int,
         zone: ZoneId,
     ): PetDecision? {
         val local = Instant.ofEpochMilli(nowMs).atZone(zone)
         val nowMin = local.hour * 60 + local.minute
-        val dayStart = state.dayStartGold.toInt().takeIf { it > 0 } ?: values.gold.toInt()
+        val endMin = if (remainingWindowMin == Int.MAX_VALUE) 1440 else (nowMin + remainingWindowMin).coerceAtMost(1440)
+        val dayStart = state.dayStartGold.toInt().takeIf { it >= 0 } ?: values.gold.toInt()
         val advCapped = state.count("adv-capped") > 0
 
         // 冒险期望来源（对齐 AutoRunner.solverInput）：今日学习均值(minSamples=2) → 昨日活池种子 → 目录值 → 配置提示；全无则不进求解器
@@ -205,8 +208,9 @@ object PetPlanner {
             ),
             biscuitPrice = cfg.biscuitPrice,
             soapPrice = cfg.soapPrice,
+            endMin = endMin,
         )
-        val plan = runCatching { PetOptimalPlanner.solve(input, timeBudgetMs = 250) }.getOrNull() ?: return null
+        val plan = runCatching { PetOptimalPlanner.solve(input, timeBudgetMs = 3000) }.getOrNull() ?: return null
         val act = plan.first ?: return PetDecision(PetActionKind.IDLE, "最优调度：今天没有划算的可行安排")
 
         val matchedCourse = if (act.kind == PetOptimalPlanner.ActKind.STUDY) {

@@ -1,5 +1,5 @@
 import { BookOpen, Briefcase, Compass, Heart, Sparkles } from 'lucide-react';
-import { PetCatalogSnapshotDto, PetConfigDto, PetScheduleRuleDto, PetScheduleStepDto } from '../../api';
+import { PetAlertDto, PetCatalogSnapshotDto, PetConfigDto, PetScheduleRuleDto, PetScheduleStepDto, PetTimelineEventDto } from '../../api';
 
 export type Mood = 'AWAKE' | 'BUSY' | 'SLEEP' | 'WORRIED';
 
@@ -349,4 +349,106 @@ export function employedSubtitle(cfg?: PetConfigDto): string {
     return '会按设置立即召回，之后接着干自己的';
   }
   return '进度到 71% 按设置召回（分成最高），之后接着干自己的';
+}
+
+export interface TimelineGroup {
+  head: PetTimelineEventDto;
+  tail: PetTimelineEventDto;
+  count: number;
+  totalSeconds: number;
+  merged: boolean;
+}
+
+/** 折叠相邻同类（且同名）时间线项（对齐 Autoqqpet Snapshot.groupTimeline）。 */
+export function groupTimeline(events: PetTimelineEventDto[]): TimelineGroup[] {
+  const out: TimelineGroup[] = [];
+  for (const e of events) {
+    const last = out[out.length - 1];
+    if (last && last.head.kind === e.kind && (last.head.name || '') === (e.name || '')) {
+      last.tail = e;
+      last.count += 1;
+      last.totalSeconds += e.seconds;
+      last.merged = true;
+    } else {
+      out.push({
+        head: e,
+        tail: e,
+        count: 1,
+        totalSeconds: e.seconds,
+        merged: false,
+      });
+    }
+  }
+  return out;
+}
+
+export type AlertActType = 'recall' | 'settings' | 'spark' | 'diag' | 'claim_mail' | 'dismiss';
+
+export interface AlertActionBtn {
+  label: string;
+  act: AlertActType;
+  group?: string;
+}
+
+export interface ResolvedAlertUi {
+  title: string;
+  primary: AlertActionBtn;
+  secondary?: AlertActionBtn;
+  showDismissX: boolean;
+}
+
+/** 按 alert.id 映射主页提醒条的标题与目标路由（对齐 Autoqqpet AlertActions.forId）。 */
+export function resolveAlertActions(alert: PetAlertDto): ResolvedAlertUi {
+  switch (alert.id) {
+    case 'recall':
+      return {
+        title: '被好友雇佣提醒',
+        primary: { label: '立即召回', act: 'recall' },
+        showDismissX: true,
+      };
+    case 'care_blocked':
+      return {
+        title: '照顾受阻',
+        primary: { label: '去设置 · 照顾与补给', act: 'settings', group: '照顾与补给' },
+        showDismissX: true,
+      };
+    case 'idle':
+      return {
+        title: '长时间空闲',
+        primary: { label: '去设置 · 照顾与补给', act: 'settings', group: '照顾与补给' },
+        showDismissX: true,
+      };
+    case 'fee':
+      return {
+        title: '学费预算不足',
+        primary: { label: '去设置 · 金币与雇佣', act: 'settings', group: '金币与雇佣' },
+        showDismissX: true,
+      };
+    case 'spark':
+    case 'spark_tonight':
+      return {
+        title: alert.id === 'spark_tonight' ? '今晚保火提醒' : '火花提醒',
+        primary: { label: '去火花页', act: 'spark' },
+        showDismissX: true,
+      };
+    case 'mail':
+      return {
+        title: '有未领邮件',
+        primary: { label: '一键领邮件', act: 'claim_mail' },
+        secondary: { label: '知道了', act: 'dismiss' },
+        showDismissX: false,
+      };
+    case 'pay_tired':
+      return {
+        title: '学工已疲劳',
+        primary: { label: '知道了', act: 'dismiss' },
+        showDismissX: false,
+      };
+    default:
+      return {
+        title: '宠物提醒',
+        primary: { label: '去诊断', act: 'diag' },
+        showDismissX: true,
+      };
+  }
 }

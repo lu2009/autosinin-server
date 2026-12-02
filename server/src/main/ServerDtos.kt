@@ -6,6 +6,8 @@ import io.github.luna.autosinin.server.pet.PetCatalogSnapshot
 import io.github.luna.autosinin.server.pet.PetDayReport
 import io.github.luna.autosinin.server.pet.PetGoldPoint
 import io.github.luna.autosinin.server.pet.PetOverview
+import io.github.luna.autosinin.server.pet.PetDryRunResult
+import io.github.luna.autosinin.server.pet.PetLedgerRow
 import io.github.luna.autosinin.server.pet.PetPendingStory
 import io.github.luna.autosinin.server.pet.PetPkRecord
 import io.github.luna.autosinin.server.pet.PetPolicyConfig
@@ -112,6 +114,10 @@ data class PetPendingDto(
     /** 本趟是否带好友雇佣（工钱按雇佣账学习）。 */
     val hired: Boolean,
     val encouraged: Boolean,
+    val employerSide: Boolean = false,
+    val expectedGain: Int = 0,
+    val stepId: String = "",
+    val weatherCheckDone: Boolean = false,
 )
 
 @Serializable
@@ -199,7 +205,30 @@ data class PetOverviewDto(
     val config: PetPolicyConfig,
     val catalog: PetCatalogSnapshot,
     val scheduler: PetSchedulerDto,
+    val ledger: List<PetLedgerRow> = emptyList(),
+    val hireBonusCaps: Map<String, Int> = emptyMap(),
+    val fatigueTextSubs: Map<Long, String> = emptyMap(),
+    val sparkBackoffUntilMs: Long = 0,
+    val patToday: List<String> = emptyList(),
+    val feedBanUntilMs: Long = 0,
+    val bathBanUntilMs: Long = 0,
+    val catalogCacheDay: Long = -1L,
+    val netStaleAtMs: Long = 0L,
 )
+
+@Serializable
+data class PetDryRunDto(
+    val kind: String,
+    val reason: String,
+    val optionName: String = "",
+    val careerType: Long = 0,
+    val costGold: Int = 0,
+    val fatigueMinutes: Int = 0,
+    val penalizedCount: Int = 0,
+)
+
+@Serializable
+data class PetActionResponse(val ok: Boolean, val message: String)
 
 @Serializable
 data class LedgerEntryDto(
@@ -308,6 +337,10 @@ internal fun PetPendingStory.toDto(): PetPendingDto = PetPendingDto(
     narrative = narrative,
     hired = hired,
     encouraged = encouraged,
+    employerSide = employerSide,
+    expectedGain = expectedGain,
+    stepId = stepId,
+    weatherCheckDone = weatherCheckDone,
 )
 
 internal fun PetOverview.toDto(): PetOverviewDto = PetOverviewDto(
@@ -377,4 +410,23 @@ internal fun PetOverview.toDto(): PetOverviewDto = PetOverviewDto(
     config = config,
     catalog = state.catalog,
     scheduler = scheduler.toDto(),
+    ledger = state.ledger,
+    hireBonusCaps = state.hireBonusCaps,
+    fatigueTextSubs = state.fatigueTextSubs,
+    sparkBackoffUntilMs = state.sparkBackoffUntilMs,
+    patToday = state.patToday,
+    feedBanUntilMs = state.feedBanUntilMs,
+    bathBanUntilMs = state.bathBanUntilMs,
+    catalogCacheDay = state.catalogCache?.gameDay ?: -1L,
+    netStaleAtMs = netStaleAtMs,
+)
+
+internal fun PetDryRunResult.toDto(): PetDryRunDto = PetDryRunDto(
+    kind = kind,
+    reason = reason,
+    optionName = optionName,
+    careerType = careerType,
+    costGold = costGold,
+    fatigueMinutes = fatigueMinutes,
+    penalizedCount = penalizedCount,
 )

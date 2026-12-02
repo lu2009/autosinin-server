@@ -55,6 +55,9 @@ class PetCycleRunner(
 
     /** 同一 uin 的巡检串行化：调度器与手动触发并发时也只允许一轮在跑（写命令绝不允许交叠）。 */
     private val uinLocks = ConcurrentHashMap<String, ReentrantLock>()
+    private val netHealth = PetNetHealth(threshold = 2)
+
+    fun netStaleAt(uin: String): Long = netHealth.staleAt(uin)
 
     override fun runOnce(uin: String, trigger: String): PetCycleOutcome =
         uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock { runOnceLocked(uin, trigger) }
@@ -73,6 +76,136 @@ class PetCycleRunner(
 
     fun pkNow(uin: String): Pair<Boolean, String> =
         uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock { social.pkNow(uin) }
+
+    fun dryRunPlan(uin: String): PetDryRunResult? = scheduleResolver.dryRunPlan(uin)
+
+    fun careNow(uin: String): Pair<Boolean, String> =
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock {
+            val apis = runtime.apis(uin)
+            val cfg = store.loadConfig(uin)
+            val nowMs = clock()
+            var state = store.loadState(uin)
+            val values = PetResult.read { apis.profile.values(withGold = true) }.getOrNull()
+                ?: return@withLock false to "读取宠物面板失败"
+            state = env.observeValues(state, values, nowMs)
+            val actions = ArrayList<String>()
+            val next = care.runCare(apis, cfg.copy(careEnabled = true), state, nowMs, actions)
+            store.saveState(uin, next)
+            true to (actions.joinToString("；").ifBlank { "体力/清洁已达标，无需照料" })
+        }
+
+    fun resetCareBlock(uin: String): Boolean =
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock {
+            val state = store.loadState(uin)
+            val next = state.copy(
+                feedFailCount = 0,
+                bathFailCount = 0,
+                feedBanUntilMs = 0L,
+                bathBanUntilMs = 0L,
+                counters = state.counters - listOf("feed-fail", "bath-fail"),
+            ).clearAlert("care_blocked")
+            store.saveState(uin, next)
+            true
+        }
+
+    fun resetSchedule(uin: String): Boolean =
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock {
+            val state = store.loadState(uin)
+            store.saveState(
+                uin,
+                state.copy(
+                    scheduleCursor = 0,
+                    scheduleRound = 0,
+                    scheduleFinished = false,
+                    scheduleStepCount = emptyMap(),
+                    scheduleStepMinutes = emptyMap(),
+                ),
+            )
+            true
+        }
+
+    fun cancelHireNow(uin: String, friendPetId: String = ""): Pair<Boolean, String> =
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock {
+            val apis = runtime.apis(uin)
+            val state = store.loadState(uin)
+            val targetPetId = friendPetId.ifBlank { state.activeHire?.petId.orEmpty() }
+            if (targetPetId.isBlank()) return@withLock false to "当前没有已建立的雇佣对象"
+            val r = PetResult.write { apis.friend.cancelHire(targetPetId) }
+            if (r.ok) {
+                store.saveState(uin, state.copy(activeHire = null))
+                true to "已取消雇佣"
+            } else {
+                false to "取消雇佣失败：${r.describe()}"
+            }
+        }
+
+    fun refreshSparksNow(uin: String): List<PetSparkSnapshot>? =
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock {
+            val apis = runtime.apis(uin)
+            val nowMs = clock()
+            val list = PetResult.read { apis.friend.sparks() }.getOrNull() ?: return@withLock null
+            val state = store.loadState(uin)
+            val snaps = list.map {
+                PetSparkSnapshot(it.uin, it.nick, it.stage.name, it.days, it.gapDays, it.pokedToday, it.text, nowMs)
+            }
+            store.saveState(uin, state.copy(sparkRoster = snaps, sparkRosterAtMs = nowMs, lastSparkListAtMs = nowMs))
+            snaps
+        }
+
+    fun claimCoinBagsNow(uin: String): Pair<Boolean, String> =
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock {
+            val apis = runtime.apis(uin)
+            val cfg = store.loadConfig(uin).copy(coinBagEnabled = true)
+            val nowMs = clock()
+            val state = store.loadState(uin).copy(lastCoinBagScanAtMs = 0L)
+            val actions = ArrayList<String>()
+            val next = care.runDailyClaims(
+                apis,
+                cfg.copy(checkinEnabled = false, mailEnabled = false, dailyItemEnabled = false, diaryLikeEnabled = false, vipGiftEnabled = false),
+                state,
+                nowMs,
+                actions,
+            )
+            store.saveState(uin, next)
+            true to (actions.joinToString("；").ifBlank { "当前没有可领取的福袋" })
+        }
+
+    fun claimMailNow(uin: String): Pair<Boolean, String> =
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock {
+            val apis = runtime.apis(uin)
+            val cfg = store.loadConfig(uin).copy(mailEnabled = true)
+            val nowMs = clock()
+            val state = store.loadState(uin).copy(lastMailCheckAtMs = 0L)
+            val actions = ArrayList<String>()
+            val next = care.runDailyClaims(
+                apis,
+                cfg.copy(checkinEnabled = false, dailyItemEnabled = false, diaryLikeEnabled = false, vipGiftEnabled = false, coinBagEnabled = false),
+                state,
+                nowMs,
+                actions,
+            )
+            store.saveState(uin, next)
+            true to (actions.joinToString("；").ifBlank { "信箱领取完成" })
+        }
+
+    fun settleNow(uin: String, force: Boolean = false): Pair<Boolean, String> =
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock {
+            val apis = runtime.apis(uin)
+            val state = store.loadState(uin)
+            val st = PetResult.read { apis.story.status() }.getOrNull()
+            val sid = st?.storyId?.ifBlank { state.pending?.storyId.orEmpty() } ?: state.pending?.storyId.orEmpty()
+            if (sid.isBlank()) return@withLock false to "当前没有可结算的任务"
+            if (!force && st != null && st.remainingSeconds > 0L) {
+                return@withLock false to "任务尚未到期（剩 ${st.remainingSeconds} 秒），可传 force=true 或改用召回"
+            }
+            val r = PetResult.write { apis.story.settle(sid) }
+            if (r.ok) {
+                store.saveState(uin, state.markSettled(sid).copy(pending = null, lastTaskEndAtMs = clock()))
+                true to "结算成功：${r.describe()}"
+            } else {
+                false to "结算未成功：${r.describe()}"
+            }
+        }
 
     private fun runOnceLocked(uin: String, trigger: String): PetCycleOutcome {
         val startedAt = clock()
@@ -195,6 +328,7 @@ class PetCycleRunner(
         }
 
         val finishedAt = clock()
+        netHealth.recordRound(uin, bad = fatal is PetGateway.PetNotReady, nowMs = finishedAt)
         val meaningful = actions.filterNot { it.startsWith("决策：") }
         state = state.copy(
             lastCycleAtMs = finishedAt,

@@ -26,6 +26,7 @@ data class PetOverview(
     val dailyWindow: String,
     val windowEndAtMs: Long,
     val scheduler: PetSchedulerStatus,
+    val netStaleAtMs: Long = 0L,
 )
 
 data class PetRunAccepted(val accepted: Boolean, val message: String)
@@ -71,6 +72,7 @@ class PetService(
             dailyWindow = window,
             windowEndAtMs = windowEndAt(uin),
             scheduler = scheduler.status(),
+            netStaleAtMs = runner.netStaleAt(uin),
         )
     }
 
@@ -169,6 +171,65 @@ class PetService(
         if (ledger.getAccount(uin) == null) return false to "账号不存在"
         if (!isOnline(uin)) return false to "账号离线"
         return runner.pkNow(uin)
+    }
+
+    /** 只读决策预演（dry-run，不发写包）。 */
+    fun dryRunPlan(uin: String): PetDryRunResult? {
+        if (ledger.getAccount(uin) == null || !isOnline(uin)) return null
+        return runner.dryRunPlan(uin)
+    }
+
+    /** 手动照料一次。 */
+    fun careNow(uin: String): Pair<Boolean, String> {
+        if (ledger.getAccount(uin) == null) return false to "账号不存在"
+        if (!isOnline(uin)) return false to "账号离线"
+        return runner.careNow(uin)
+    }
+
+    /** 清除照料连拒计数与 Ban 冷却。 */
+    fun resetCareBlock(uin: String): Boolean {
+        if (ledger.getAccount(uin) == null) return false
+        return runner.resetCareBlock(uin)
+    }
+
+    /** 重置排班游标与轮次归零。 */
+    fun resetSchedule(uin: String): Boolean {
+        if (ledger.getAccount(uin) == null) return false
+        return runner.resetSchedule(uin)
+    }
+
+    /** 取消当前雇佣好友。 */
+    fun cancelHireNow(uin: String, friendPetId: String = ""): Pair<Boolean, String> {
+        if (ledger.getAccount(uin) == null) return false to "账号不存在"
+        if (!isOnline(uin)) return false to "账号离线"
+        return runner.cancelHireNow(uin, friendPetId)
+    }
+
+    /** 手动结算当前任务。 */
+    fun settleNow(uin: String, force: Boolean = false): Pair<Boolean, String> {
+        if (ledger.getAccount(uin) == null) return false to "账号不存在"
+        if (!isOnline(uin)) return false to "账号离线"
+        return runner.settleNow(uin, force)
+    }
+
+    /** 立即刷新火花列表。 */
+    fun refreshSparksNow(uin: String): List<PetSparkSnapshot>? {
+        if (ledger.getAccount(uin) == null || !isOnline(uin)) return null
+        return runner.refreshSparksNow(uin)
+    }
+
+    /** 手动领取一轮福袋。 */
+    fun claimCoinBagsNow(uin: String): Pair<Boolean, String> {
+        if (ledger.getAccount(uin) == null) return false to "账号不存在"
+        if (!isOnline(uin)) return false to "账号离线"
+        return runner.claimCoinBagsNow(uin)
+    }
+
+    /** 手动触发信箱一键领取。 */
+    fun claimMailNow(uin: String): Pair<Boolean, String> {
+        if (ledger.getAccount(uin) == null) return false to "账号不存在"
+        if (!isOnline(uin)) return false to "账号离线"
+        return runner.claimMailNow(uin)
     }
 
     /** 划掉一条提醒（同一 incident 不再挂）。 */

@@ -212,12 +212,18 @@ export function AlertStrip({
   body,
   actionLabel,
   onAction,
+  secondaryActionLabel,
+  onSecondaryAction,
+  onDismiss,
 }: {
   tint: string;
   title: string;
   body: string;
   actionLabel?: string;
   onAction?: () => void;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
+  onDismiss?: () => void;
 }) {
   return (
     <div
@@ -240,12 +246,33 @@ export function AlertStrip({
         <div className="mt-0.5 text-[12.5px]" style={{ color: C.muted }}>
           {body}
         </div>
-        {actionLabel && onAction && (
-          <button type="button" onClick={onAction} className="mt-1 cursor-pointer text-[12.5px] font-semibold" style={{ color: tint }}>
-            {actionLabel} ›
-          </button>
+        {((actionLabel && onAction) || (secondaryActionLabel && onSecondaryAction)) && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-3">
+            {actionLabel && onAction && (
+              <button type="button" onClick={onAction} className="cursor-pointer text-[12.5px] font-semibold" style={{ color: tint }}>
+                {actionLabel} ›
+              </button>
+            )}
+            {secondaryActionLabel && onSecondaryAction && (
+              <button type="button" onClick={onSecondaryAction} className="cursor-pointer text-[12.5px] font-medium" style={{ color: C.muted }}>
+                {secondaryActionLabel}
+              </button>
+            )}
+          </div>
         )}
       </div>
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="grid h-6 w-6 shrink-0 place-items-center rounded-full transition-colors hover:bg-black/5"
+          style={{ color: C.muted }}
+          aria-label="关闭提醒"
+          title="不再提醒"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      )}
     </div>
   );
 }
@@ -261,9 +288,28 @@ export function Group({ title, children }: { title: string; children: React.Reac
   );
 }
 
-export function TimelineRow({ event, live, last }: { event: PetTimelineEventDto; live: boolean; last: boolean }) {
+export function TimelineRow({
+  event,
+  live,
+  last,
+  count = 1,
+  totalSeconds,
+  tailAtMs,
+}: {
+  event: PetTimelineEventDto;
+  live: boolean;
+  last: boolean;
+  count?: number;
+  totalSeconds?: number;
+  tailAtMs?: number;
+}) {
   const tint = kindTint(event.kind);
   const Icon = kindIcon(event.kind);
+  const merged = count > 1;
+  const durSec = merged ? (totalSeconds ?? event.seconds) : event.seconds;
+  const headClock = clock(event.atMs);
+  const tailClock = merged && tailAtMs ? clock(tailAtMs) : headClock;
+  const timeLabel = merged && tailClock !== headClock ? `${tailClock}–${headClock}` : headClock;
   return (
     <div className="flex gap-3 px-4 py-3">
       <div className="flex w-5 flex-col items-center">
@@ -281,17 +327,35 @@ export function TimelineRow({ event, live, last }: { event: PetTimelineEventDto;
       </div>
       <div className="min-w-0 flex-1 pb-0.5">
         <div className="flex items-baseline justify-between gap-2">
-          <span className="truncate text-[14px] font-semibold" style={{ color: C.ink }}>
-            {event.name || kindLabel(event.kind)}
-          </span>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-[14px] font-semibold" style={{ color: C.ink }}>
+              {event.name || kindLabel(event.kind)}
+            </span>
+            {merged && (
+              <span
+                className="aev-tnum shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none"
+                style={{ background: `color-mix(in srgb, ${tint} 14%, transparent)`, color: tint }}
+              >
+                ×{count}
+              </span>
+            )}
+          </div>
           <span className="aev-tnum shrink-0 text-[12px]" style={{ color: C.muted }}>
-            {clock(event.atMs)}
+            {timeLabel}
           </span>
         </div>
-        {(event.note || event.seconds > 0) && (
+        {(merged || event.note || durSec > 0) && (
           <div className="mt-0.5 flex items-center gap-2 text-[12px]" style={{ color: C.muted }}>
-            {event.note && <span className="truncate">{event.note}</span>}
-            {event.seconds > 0 && <span className="aev-tnum shrink-0">{durationSeconds(event.seconds)}</span>}
+            {merged ? (
+              <span className="truncate">
+                连续 {count} 次{durSec > 0 ? ` · 合计 ${durationSeconds(durSec)}` : ''}
+              </span>
+            ) : (
+              <>
+                {event.note && <span className="truncate">{event.note}</span>}
+                {durSec > 0 && <span className="aev-tnum shrink-0">{durationSeconds(durSec)}</span>}
+              </>
+            )}
           </div>
         )}
       </div>

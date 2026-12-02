@@ -958,7 +958,7 @@ data class PetAccountState(
                 counters = next.counters + ("adv-capped" to 1),
                 advCapObserved = total,
             )
-            next = next.rollbackAdventureZeros(dur, streak)
+            next = next.rollbackAdventureZeros(dur, streak - 1)
             justCapped = true
         }
         // 未判到顶前（含 0 金币坏天气趟）照常喂样本；刚判到顶后不再喂（对齐 AutoRunner.noteAdventureGold）

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, Copy, HelpCircle, X, XCircle } from 'lucide-react';
-import { api, PetConfigDto, PetOverviewDto } from '../../api';
+import { api, PetConfigDto, PetDryRunDto, PetOverviewDto } from '../../api';
 import { C, attrTotal, clock, durationMinutes, durationSeconds, friendlyError, kindLabel, normalizeRewards, rewardTotal } from './petUtils';
 import { PetSheet, ReportCard, Ring } from './PetPrimitives';
 import { SettingNumberRow, SettingSwitchRow } from './SettingsControls';
@@ -31,6 +31,22 @@ export function DiagnosticsSheet({
   const [pkError, setPkError] = useState('');
   const [snapshotExpanded, setSnapshotExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [opsBusy, setOpsBusy] = useState(false);
+  const [opsMsg, setOpsMsg] = useState('');
+  const [dryRun, setDryRun] = useState<PetDryRunDto | null>(null);
+
+  const runOp = async (label: string, fn: () => Promise<string>) => {
+    setOpsBusy(true);
+    setOpsMsg(`${label}中…`);
+    try {
+      const msg = await fn();
+      setOpsMsg(`${label}：${msg}`);
+    } catch (e) {
+      setOpsMsg(`${label}失败：${friendlyError(e instanceof Error ? e.message : String(e))}`);
+    } finally {
+      setOpsBusy(false);
+    }
+  };
 
   const nowMs = Date.now();
   const checks: { title: string; detail: string; verdict: 'ok' | 'warn' | 'fail' | 'unknown' }[] = [
@@ -73,6 +89,29 @@ export function DiagnosticsSheet({
         : '常驻运行（未限制每日窗口）。',
       verdict: pet.windowStage && pet.windowStage.includes('休息') ? 'warn' : 'ok',
     },
+    ...(pet.netStaleAtMs && pet.netStaleAtMs > 0
+      ? [
+          {
+            title: '网络会话健康',
+            detail: `连续读请求失败（自 ${clock(pet.netStaleAtMs)} 起），请检查 QQ 会话连接。`,
+            verdict: 'fail' as const,
+          },
+        ]
+      : []),
+    ...((pet.feedBanUntilMs ?? 0) > nowMs || (pet.bathBanUntilMs ?? 0) > nowMs
+      ? [
+          {
+            title: '照料写冷却（Ban）',
+            detail: [
+              (pet.feedBanUntilMs ?? 0) > nowMs ? `喂食冷却至 ${clock(pet.feedBanUntilMs!)}` : '',
+              (pet.bathBanUntilMs ?? 0) > nowMs ? `洗澡冷却至 ${clock(pet.bathBanUntilMs!)}` : '',
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            verdict: 'warn' as const,
+          },
+        ]
+      : []),
   ];
   const passedCount = checks.filter((c) => c.verdict === 'ok').length;
   const problemCount = checks.filter((c) => c.verdict === 'fail' || c.verdict === 'warn').length;
@@ -91,7 +130,9 @@ export function DiagnosticsSheet({
     `调度器: running=${pet.scheduler.running}, inFlight=${pet.scheduler.accountsInFlight}, last=${pet.scheduler.lastCycleDetail || '-'}`,
     `状态: 体力=${pet.hunger} 清洁=${pet.clean} 心情=${pet.feel} 金币=${pet.gold} (起步=${pet.goldStart}, 变化=${pet.goldDelta ?? Math.round(pet.gold - pet.goldStart)})`,
     `属性: 力量=${pet.strength} 智力=${pet.intel} 魅力=${pet.charm} · 经验=${pet.expToday}/${pet.expCap} · 疲劳=${pet.fatigueMinutes}m`,
-    `进行中: ${pet.pending ? `${pet.pending.kind}(${pet.pending.name || pet.pending.storyId}) external=${pet.pending.external} hired=${pet.pending.hired}` : '无'}`,
+    `进行中: ${pet.pending ? `${pet.pending.kind}(${pet.pending.name || pet.pending.storyId}) external=${pet.pending.external} hired=${pet.pending.hired} employerSide=${!!pet.pending.employerSide}` : '无'}`,
+    `统一台账: 共 ${(pet.ledger ?? []).length} 条（被拒 ${(pet.ledger ?? []).filter((r) => r.rejected).length} / 对账 ${(pet.ledger ?? []).filter((r) => r.reconciled).length}） · 目录缓存日=${pet.catalogCacheDay ?? -1} · 疲劳文案档=${Object.keys(pet.fatigueTextSubs ?? {}).length}`,
+    `火花/摸好友: 今日摸=${(pet.patToday ?? []).length} · 火花退避=${(pet.sparkBackoffUntilMs ?? 0) > nowMs ? clock(pet.sparkBackoffUntilMs!) : '无'} · 雇佣加成表=${Object.keys(pet.hireBonusCaps ?? {}).length}项`,
     `今日日报: ${pet.report?.summary || '无'}`,
     `昨日日报: ${pet.yesterday?.summary || '无'}`,
     `PK: 今日=${pet.report?.pk ?? 0}/${pet.config.pkMaxPerDay} 胜率=${pet.report?.pkWinRate ?? 0}% 拉黑=${(pet.pkExcludedUins ?? []).length}`,
@@ -371,6 +412,120 @@ export function DiagnosticsSheet({
             <div style={{ color: pet.lastError ? C.danger : C.muted }}>
               最近错误：{pet.lastError ? friendlyError(pet.lastError) : '—'}
             </div>
+            <div>
+              台账：{(pet.ledger ?? []).length} 条 · 目录缓存日：{pet.catalogCacheDay ?? -1} · 疲劳文案档：{Object.keys(pet.fatigueTextSubs ?? {}).length} · 今日摸好友：{(pet.patToday ?? []).length}
+            </div>
+          </div>
+        </section>
+
+        <section className="pt-5">
+          <div className="aev-section-label px-1 pb-2">快捷运维与决策预演</div>
+          <div className="rounded-[22px] px-4 py-3 text-[13px]" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={opsBusy || !pet.online}
+                className="aev-pill cursor-pointer disabled:opacity-45"
+                style={{ background: C.sunken, color: C.accent }}
+                onClick={() =>
+                  runOp('决策预演', async () => {
+                    const res = await api.petPlan(pet.uin);
+                    setDryRun(res);
+                    return `${res.kind}${res.optionName ? `「${res.optionName}」` : ''} — ${res.reason}`;
+                  })
+                }
+              >
+                决策预演 (Dry-Run)
+              </button>
+              <button
+                type="button"
+                disabled={opsBusy || !pet.online}
+                className="aev-pill cursor-pointer disabled:opacity-45"
+                style={{ background: C.sunken, color: C.ink }}
+                onClick={() => runOp('手动照料', async () => (await api.petCare(pet.uin)).message)}
+              >
+                手动照料
+              </button>
+              <button
+                type="button"
+                disabled={opsBusy}
+                className="aev-pill cursor-pointer disabled:opacity-45"
+                style={{ background: C.sunken, color: C.ink }}
+                onClick={() =>
+                  runOp('重置照料冷却', async () => {
+                    await api.petResetCare(pet.uin);
+                    return '已清除连拒与 Ban 冷却';
+                  })
+                }
+              >
+                清照料冷却
+              </button>
+              <button
+                type="button"
+                disabled={opsBusy}
+                className="aev-pill cursor-pointer disabled:opacity-45"
+                style={{ background: C.sunken, color: C.ink }}
+                onClick={() =>
+                  runOp('重置排班游标', async () => {
+                    await api.petResetSchedule(pet.uin);
+                    return '游标与轮次已归零';
+                  })
+                }
+              >
+                重置排班
+              </button>
+              <button
+                type="button"
+                disabled={opsBusy || !pet.online}
+                className="aev-pill cursor-pointer disabled:opacity-45"
+                style={{ background: C.sunken, color: C.ink }}
+                onClick={() => runOp('取消雇佣', async () => (await api.petCancelHire(pet.uin)).message)}
+              >
+                取消雇佣
+              </button>
+              <button
+                type="button"
+                disabled={opsBusy || !pet.online}
+                className="aev-pill cursor-pointer disabled:opacity-45"
+                style={{ background: C.sunken, color: C.ink }}
+                onClick={() => runOp('领福袋', async () => (await api.petClaimCoinBags(pet.uin)).message)}
+              >
+                立刻领福袋
+              </button>
+              <button
+                type="button"
+                disabled={opsBusy || !pet.online}
+                className="aev-pill cursor-pointer disabled:opacity-45"
+                style={{ background: C.sunken, color: C.ink }}
+                onClick={() => runOp('领信箱', async () => (await api.petClaimMail(pet.uin)).message)}
+              >
+                立刻领信箱
+              </button>
+              <button
+                type="button"
+                disabled={opsBusy || !pet.online}
+                className="aev-pill cursor-pointer disabled:opacity-45"
+                style={{ background: C.sunken, color: C.ink }}
+                onClick={() =>
+                  runOp('刷新火花', async () => {
+                    const rows = await api.petRefreshSparks(pet.uin);
+                    return `已拉取 ${rows.length} 条火花`;
+                  })
+                }
+              >
+                刷新火花
+              </button>
+            </div>
+            {dryRun && (
+              <div className="mt-2.5 rounded-xl px-3 py-2 text-[12px]" style={{ background: C.sunken, color: C.ink }}>
+                预演结果：<b>{dryRun.kind}</b> {dryRun.optionName ? `「${dryRun.optionName}」` : ''}（疲劳 {dryRun.fatigueMinutes}m · 降效 {dryRun.penalizedCount} 档）— {dryRun.reason}
+              </div>
+            )}
+            {opsMsg && (
+              <div className="mt-2 text-[12px]" style={{ color: C.muted }}>
+                {opsMsg}
+              </div>
+            )}
           </div>
         </section>
 
@@ -389,6 +544,11 @@ export function DiagnosticsSheet({
               hire: '雇佣',
               recall: '召回',
               spark: '火花踩踩',
+              spark_poke: '火花踩好友',
+              spark_return: '火花回踩',
+              hired_settled: '被雇结算',
+              coinbag_gold: '福袋金币',
+              recall_gold: '召回金币',
               friend_care: '好友代照顾',
               friend_oneclick: '一键照顾',
               coin_bag: '福袋',

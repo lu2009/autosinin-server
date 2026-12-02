@@ -1,6 +1,7 @@
 package io.github.luna.autosinin.server.routes
 
 import io.github.luna.autosinin.server.ErrorResponse
+import io.github.luna.autosinin.server.PetActionResponse
 import io.github.luna.autosinin.server.RunAcceptedResponse
 import io.github.luna.autosinin.server.core.AccountLedger
 import io.github.luna.autosinin.server.pet.PetFriendRef
@@ -208,6 +209,83 @@ internal fun Route.registerPetRoutes(
             return@put call.respond(HttpStatusCode.BadRequest, ErrorResponse("invalid body: ${it.message}"))
         }
         call.respond(updated)
+    }
+
+    get("/api/accounts/{uin}/pet/plan") {
+        val svc = call.requirePetService(petService) ?: return@get
+        val uin = call.parameters["uin"].orEmpty()
+        if (ledger.getAccount(uin) == null) {
+            return@get call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+        }
+        val plan = svc.dryRunPlan(uin)
+            ?: return@get call.respond(HttpStatusCode.Conflict, ErrorResponse("账号离线或目录读取失败，无法预演"))
+        call.respond(plan.toDto())
+    }
+
+    post("/api/accounts/{uin}/pet/care") {
+        val svc = call.requirePetService(petService) ?: return@post
+        val uin = call.parameters["uin"].orEmpty()
+        val (ok, msg) = svc.careNow(uin)
+        if (!ok) return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(msg))
+        call.respond(PetActionResponse(true, msg))
+    }
+
+    post("/api/accounts/{uin}/pet/care/reset") {
+        val svc = call.requirePetService(petService) ?: return@post
+        val uin = call.parameters["uin"].orEmpty()
+        if (!svc.resetCareBlock(uin)) return@post call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+        call.respond(svc.overview(uin)!!.toDto())
+    }
+
+    post("/api/accounts/{uin}/pet/schedule/reset") {
+        val svc = call.requirePetService(petService) ?: return@post
+        val uin = call.parameters["uin"].orEmpty()
+        if (!svc.resetSchedule(uin)) return@post call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+        call.respond(svc.overview(uin)!!.toDto())
+    }
+
+    post("/api/accounts/{uin}/pet/hire/cancel") {
+        val svc = call.requirePetService(petService) ?: return@post
+        val uin = call.parameters["uin"].orEmpty()
+        val body = runCatching { Json.parseToJsonElement(call.receiveText()).jsonObject }.getOrNull()
+        val petId = body?.get("petId")?.jsonPrimitive?.contentOrNull.orEmpty()
+        val (ok, msg) = svc.cancelHireNow(uin, petId)
+        if (!ok) return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(msg))
+        call.respond(PetActionResponse(true, msg))
+    }
+
+    post("/api/accounts/{uin}/pet/settle") {
+        val svc = call.requirePetService(petService) ?: return@post
+        val uin = call.parameters["uin"].orEmpty()
+        val body = runCatching { Json.parseToJsonElement(call.receiveText()).jsonObject }.getOrNull()
+        val force = body?.get("force")?.jsonPrimitive?.contentOrNull == "true"
+        val (ok, msg) = svc.settleNow(uin, force)
+        if (!ok) return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(msg))
+        call.respond(PetActionResponse(true, msg))
+    }
+
+    post("/api/accounts/{uin}/pet/spark/refresh") {
+        val svc = call.requirePetService(petService) ?: return@post
+        val uin = call.parameters["uin"].orEmpty()
+        val snaps = svc.refreshSparksNow(uin)
+            ?: return@post call.respond(HttpStatusCode.Conflict, ErrorResponse("账号离线或火花列表读取失败"))
+        call.respond(snaps)
+    }
+
+    post("/api/accounts/{uin}/pet/coinbag/claim") {
+        val svc = call.requirePetService(petService) ?: return@post
+        val uin = call.parameters["uin"].orEmpty()
+        val (ok, msg) = svc.claimCoinBagsNow(uin)
+        if (!ok) return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(msg))
+        call.respond(PetActionResponse(true, msg))
+    }
+
+    post("/api/accounts/{uin}/pet/mail/claim") {
+        val svc = call.requirePetService(petService) ?: return@post
+        val uin = call.parameters["uin"].orEmpty()
+        val (ok, msg) = svc.claimMailNow(uin)
+        if (!ok) return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(msg))
+        call.respond(PetActionResponse(true, msg))
     }
 
     get("/api/pet/scheduler") {

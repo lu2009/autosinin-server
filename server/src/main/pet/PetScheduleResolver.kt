@@ -9,6 +9,17 @@ import io.github.luna.autosinin.protocol.pet.SceneOption
 import io.github.luna.autosinin.protocol.pet.StartedStory
 import io.github.luna.autosinin.protocol.pet.api.PetApis
 
+/** 只读决策预演结果（对齐 AutoRunner.dryRun）。 */
+data class PetDryRunResult(
+    val kind: String,
+    val reason: String,
+    val optionName: String = "",
+    val careerType: Long = 0,
+    val costGold: Int = 0,
+    val fatigueMinutes: Int = 0,
+    val penalizedCount: Int = 0,
+)
+
 /** 目录加载、排班/智能决策与开新任务执行。 */
 internal class PetScheduleResolver(
     private val env: PetRunnerEnv,
@@ -328,73 +339,8 @@ internal class PetScheduleResolver(
             scheduleAltAction = resolution.altAction
             decision = resolution.decision
         } else {
-            val mode = cfg.advMode
-            val rotatedStudyAttr = if (cfg.balancedStudy && (mode == "auto" || mode == "mix")) {
-                val available = catalog.courses.filter { it.canDo }.map { it.attr }.toSet()
-                attrName(StudyRotation.resolve(state.studyRotationNext, available))
-            } else {
-                cfg.studyAttr
-            }
             val windowEnd = env.windowEndAt(apis.session.uin, nowMs)
-            decision = when (mode) {
-                "only" -> {
-                    val advOnly = if (!capped(cfg, state, "adventure")) {
-                        val scope = if (cfg.preferAdventureName.isBlank()) catalog.adventures
-                        else catalog.adventures.filter { it.name == cfg.preferAdventureName }.ifEmpty { catalog.adventures }
-                        val best = scope.filter { it.canDo }.maxByOrNull {
-                            PetDayRate.adventureRate(it, state.advTripMinutes(it.name))
-                        }
-                        best?.let {
-                            PetDecision(
-                                PetActionKind.START_ADVENTURE,
-                                "只冒险模式：「${it.name}」",
-                                SceneOption(it.name, it.subEventType, it.canDo, duration = if (it.durationSec in 1..299) "${it.durationSec}秒" else "${it.durationMin}分钟", reward = ""),
-                            )
-                        }
-                    } else null
-                    // 对齐 AutoRunner.decideAdventureOnly：冒险见底/上限/无可用时回退常规 DayPlanner
-                    advOnly ?: PetPlanner.choose(
-                        cfg = cfg.copy(usePlanner = false, studyAttr = rotatedStudyAttr),
-                        state = state,
-                        values = state.values,
-                        catalog = catalog,
-                        nowMs = nowMs,
-                        windowEndAtMs = windowEnd,
-                        zone = env.zone,
-                        penalizedSubs = pay.penalized,
-                    )
-                }
-                "mix" -> PetPlanner.choose(
-                    cfg = cfg.copy(goal = PetGoal.ATTR, usePlanner = false, studyAttr = rotatedStudyAttr),
-                    state = state,
-                    values = state.values,
-                    catalog = catalog,
-                    nowMs = nowMs,
-                    windowEndAtMs = windowEnd,
-                    zone = env.zone,
-                    penalizedSubs = pay.penalized,
-                )
-                "work" -> PetPlanner.choose(
-                    cfg = cfg.copy(goal = PetGoal.GOLD, usePlanner = false, studyAttr = rotatedStudyAttr),
-                    state = state,
-                    values = state.values,
-                    catalog = catalog,
-                    nowMs = nowMs,
-                    windowEndAtMs = windowEnd,
-                    zone = env.zone,
-                    penalizedSubs = pay.penalized,
-                )
-                else -> PetPlanner.choose(
-                    cfg = if (rotatedStudyAttr != cfg.studyAttr) cfg.copy(studyAttr = rotatedStudyAttr) else cfg,
-                    state = state,
-                    values = state.values,
-                    catalog = catalog,
-                    nowMs = nowMs,
-                    windowEndAtMs = windowEnd,
-                    zone = env.zone,
-                    penalizedSubs = pay.penalized,
-                )
-            }
+            decision = decideNonSchedule(cfg, state, state.values, catalog, pay.penalized, nowMs, windowEnd)
         }
         actions += if (scheduled != null) {
             "排班 第${scheduled.index + 1}/${schedule.steps.size}步：${decision.reason}"
@@ -828,6 +774,122 @@ internal class PetScheduleResolver(
             )
         }
         return next
+    }
+
+    private fun decideNonSchedule(
+        cfg: PetPolicyConfig,
+        state: PetAccountState,
+        values: PetValuesSnapshot,
+        catalog: PetCatalog,
+        penalizedSubs: Set<Long>,
+        nowMs: Long,
+        windowEnd: Long,
+    ): PetDecision {
+        val mode = cfg.advMode
+        val rotatedStudyAttr = if (cfg.balancedStudy && (mode == "auto" || mode == "mix" || mode == "only")) {
+            val available = catalog.courses.filter { it.canDo }.map { it.attr }.toSet()
+            attrName(StudyRotation.resolve(state.studyRotationNext, available))
+        } else {
+            cfg.studyAttr
+        }
+        return when (mode) {
+            "only" -> {
+                val advOnly = if (!capped(cfg, state, "adventure")) {
+                    val scope = if (cfg.preferAdventureName.isBlank()) catalog.adventures
+                    else catalog.adventures.filter { it.name == cfg.preferAdventureName }.ifEmpty { catalog.adventures }
+                    val remainingMin = if (windowEnd > nowMs) ((windowEnd - nowMs) / 60_000L).toInt() else Int.MAX_VALUE
+                    val best = scope.filter { it.canDo && (remainingMin == Int.MAX_VALUE || it.durationMin <= remainingMin) }
+                        .maxByOrNull { PetDayRate.adventureRate(it, state.advTripMinutes(it.name)) }
+                    best?.let {
+                        PetDecision(
+                            PetActionKind.START_ADVENTURE,
+                            "只冒险模式：「${it.name}」",
+                            SceneOption(it.name, it.subEventType, it.canDo, duration = if (it.durationSec in 1..299) "${it.durationSec}秒" else "${it.durationMin}分钟", reward = ""),
+                        )
+                    }
+                } else null
+                // 对齐 AutoRunner.decideAdventureOnly：冒险见底/上限/无可用时回退常规 DayPlanner
+                advOnly ?: PetPlanner.choose(
+                    cfg = cfg.copy(usePlanner = false, studyAttr = rotatedStudyAttr),
+                    state = state,
+                    values = values,
+                    catalog = catalog,
+                    nowMs = nowMs,
+                    windowEndAtMs = windowEnd,
+                    zone = env.zone,
+                    penalizedSubs = penalizedSubs,
+                )
+            }
+            "mix" -> PetPlanner.choose(
+                cfg = cfg.copy(goal = PetGoal.ATTR, usePlanner = false, studyAttr = rotatedStudyAttr),
+                state = state,
+                values = values,
+                catalog = catalog,
+                nowMs = nowMs,
+                windowEndAtMs = windowEnd,
+                zone = env.zone,
+                penalizedSubs = penalizedSubs,
+            )
+            "work" -> PetPlanner.choose(
+                cfg = cfg.copy(goal = PetGoal.GOLD, usePlanner = false, studyAttr = rotatedStudyAttr),
+                state = state,
+                values = values,
+                catalog = catalog,
+                nowMs = nowMs,
+                windowEndAtMs = windowEnd,
+                zone = env.zone,
+                penalizedSubs = penalizedSubs,
+            )
+            else -> PetPlanner.choose(
+                cfg = if (rotatedStudyAttr != cfg.studyAttr) cfg.copy(studyAttr = rotatedStudyAttr) else cfg,
+                state = state,
+                values = values,
+                catalog = catalog,
+                nowMs = nowMs,
+                windowEndAtMs = windowEnd,
+                zone = env.zone,
+                penalizedSubs = penalizedSubs,
+            )
+        }
+    }
+
+    /** 只读决策预演（不发任何写包、不落盘，对齐 AutoRunner.dryRun）。 */
+    fun dryRunPlan(uin: String): PetDryRunResult? {
+        val cfg = env.store.loadConfig(uin)
+        val state = env.store.loadState(uin)
+        val nowMs = env.clock()
+        return runCatching {
+            val apis = env.runtime.apis(uin)
+            val values = PetResult.read { apis.profile.values(withGold = true) }.getOrNull()?.let {
+                PetValuesSnapshot(it.feel, it.hunger, it.clean, it.total, it.gold)
+            } ?: state.values
+            val schedule = cfg.schedule
+            val scheduled = if (schedule.usable) PetSchedulePlanner.current(schedule, state) else null
+            val rosterCareers = if (scheduled != null) {
+                schedule.steps.filter { it.kind == "work" && it.career > 0L }.map { it.career }.toSet()
+            } else emptySet()
+            val catalogCfg = if (scheduled != null) cfg.copy(workEnabled = true, studyEnabled = true, adventureEnabled = true) else cfg
+            val readRes = PetCatalogReader.read(apis, catalogCfg, state, nowMs, env.zone, extraFocusCareers = rosterCareers, log = env.log)
+            val catalog = readRes.catalog
+            val pay = readRes.pay
+            val actions = ArrayList<String>()
+            val decision = if (scheduled != null) {
+                val res = resolveSchedule(apis, cfg, readRes.state.copy(values = values), catalog, nowMs, actions)
+                res.decision ?: PetDecision(PetActionKind.IDLE, res.stopReason ?: "排班暂停")
+            } else {
+                val windowEnd = env.windowEndAt(uin, nowMs)
+                decideNonSchedule(cfg, readRes.state, values, catalog, pay.penalized, nowMs, windowEnd)
+            }
+            PetDryRunResult(
+                kind = decision.kind.name,
+                reason = decision.reason,
+                optionName = decision.option?.name.orEmpty(),
+                careerType = decision.careerType,
+                costGold = decision.costGold,
+                fatigueMinutes = state.fatigueMinutes,
+                penalizedCount = pay.penalized.size,
+            )
+        }.getOrNull()
     }
 
     fun refreshCatalogNow(uin: String): PetCatalogSnapshot? {

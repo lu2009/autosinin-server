@@ -379,6 +379,37 @@ export interface PetPendingDto {
   narrative: string;
   hired: boolean;
   encouraged: boolean;
+  employerSide?: boolean;
+  expectedGain?: number;
+  stepId?: string;
+  weatherCheckDone?: boolean;
+}
+
+export interface PetLedgerRowDto {
+  storyId: string;
+  kind: string;
+  startMs: number;
+  durationSec: number;
+  stepId: string;
+  stepRound: number;
+  rejected: boolean;
+  reconciled: boolean;
+  rewards: Record<string, number>;
+}
+
+export interface PetDryRunDto {
+  kind: string;
+  reason: string;
+  optionName: string;
+  careerType: number;
+  costGold: number;
+  fatigueMinutes: number;
+  penalizedCount: number;
+}
+
+export interface PetActionResponseDto {
+  ok: boolean;
+  message: string;
 }
 
 export interface PetSchedulerDto {
@@ -488,6 +519,15 @@ export interface PetOverviewDto {
   config: PetConfigDto;
   catalog?: PetCatalogSnapshotDto;
   scheduler: PetSchedulerDto;
+  ledger?: PetLedgerRowDto[];
+  hireBonusCaps?: Record<string, number>;
+  fatigueTextSubs?: Record<string, string>;
+  sparkBackoffUntilMs?: number;
+  patToday?: string[];
+  feedBanUntilMs?: number;
+  bathBanUntilMs?: number;
+  catalogCacheDay?: number;
+  netStaleAtMs?: number;
 }
 
 export interface RunAcceptedDto {
@@ -624,6 +664,31 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(target ? { uin: target } : {}),
     }),
+  petPlan: (uin: string) => request<PetDryRunDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/plan`),
+  petCare: (uin: string) =>
+    request<PetActionResponseDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/care`, { method: 'POST' }),
+  petResetCare: (uin: string) =>
+    request<PetOverviewDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/care/reset`, { method: 'POST' }),
+  petResetSchedule: (uin: string) =>
+    request<PetOverviewDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/schedule/reset`, { method: 'POST' }),
+  petCancelHire: (uin: string, petId = '') =>
+    request<PetActionResponseDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/hire/cancel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(petId ? { petId } : {}),
+    }),
+  petSettle: (uin: string, force = false) =>
+    request<PetActionResponseDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/settle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force }),
+    }),
+  petRefreshSparks: (uin: string) =>
+    request<PetSparkSnapshotDto[]>(`/api/accounts/${encodeURIComponent(uin)}/pet/spark/refresh`, { method: 'POST' }),
+  petClaimCoinBags: (uin: string) =>
+    request<PetActionResponseDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/coinbag/claim`, { method: 'POST' }),
+  petClaimMail: (uin: string) =>
+    request<PetActionResponseDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/mail/claim`, { method: 'POST' }),
   petConfig: (uin: string) => request<PetConfigDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/config`),
   setPetConfig: (uin: string, config: PetConfigDto) =>
     request<PetConfigDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/config`, {
