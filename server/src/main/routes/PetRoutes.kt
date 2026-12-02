@@ -54,6 +54,31 @@ internal fun Route.registerPetRoutes(
         )
     }
 
+    post("/api/accounts/{uin}/pet/recall") {
+        val svc = call.requirePetService(petService) ?: return@post
+        val uin = call.parameters["uin"].orEmpty()
+        if (ledger.getAccount(uin) == null) {
+            return@post call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+        }
+        if (!svc.recallNow(uin)) {
+            return@post call.respond(HttpStatusCode.Conflict, ErrorResponse("账号离线、当前无进行中任务或召回未确认生效"))
+        }
+        call.respond(svc.overview(uin)!!.toDto())
+    }
+
+    post("/api/accounts/{uin}/pet/pk") {
+        val svc = call.requirePetService(petService) ?: return@post
+        val uin = call.parameters["uin"].orEmpty()
+        if (ledger.getAccount(uin) == null) {
+            return@post call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+        }
+        val (ok, detail) = svc.pkNow(uin)
+        if (!ok) {
+            return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(detail))
+        }
+        call.respond(svc.overview(uin)!!.toDto())
+    }
+
     post("/api/accounts/{uin}/pet/catalog/refresh") {
         val svc = call.requirePetService(petService) ?: return@post
         val uin = call.parameters["uin"].orEmpty()

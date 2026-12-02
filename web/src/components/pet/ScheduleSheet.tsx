@@ -4,7 +4,7 @@ import { PetOverviewDto, PetScheduleDto } from '../../api';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { SegmentedControl } from '../ui/SegmentedControl';
-import { C, SCHEDULE_TEMPLATES, kindLabel, ruleSentenceText, scheduleGoalText, scheduleGroupText, scheduleItemText } from './petUtils';
+import { C, SCHEDULE_TEMPLATES, kindLabel, kindTint, ruleSentenceText, scheduleGoalText, scheduleGroupText, scheduleItemText } from './petUtils';
 import { PetSheet } from './PetPrimitives';
 import { ScheduleEditor } from './ScheduleEditor';
 
@@ -81,6 +81,10 @@ export function ScheduleSheet({
   const schedule = pet.config.schedule ?? { enabled: false, wrap: 'loop', steps: [], rules: [] };
   const steps = schedule.steps ?? [];
   const rules = schedule.rules ?? [];
+  const nonScheduleModeLabel =
+    !pet.config.workEnabled && !pet.config.studyEnabled && pet.config.adventureEnabled
+      ? '只冒险'
+      : '最优调度';
 
   const savePatch = async (patch: Partial<PetScheduleDto>) => {
     setSaving(true);
@@ -139,7 +143,7 @@ export function ScheduleSheet({
             <div className="mt-3 rounded-[14px] px-4 py-4" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
               <div className="text-[15px] font-semibold">{schedule.enabled ? '正在按排班干活' : '排班未启用'}</div>
               <div className="mt-1 text-[12px]" style={{ color: C.muted }}>
-                {schedule.enabled ? '主页「怎么干活」选的是排班。' : `现在按「${pet.config.usePlanner ? '最优调度' : '只冒险'}」干活。`}
+                {schedule.enabled ? '主页「托管方式」选的是排班。' : `现在按「${nonScheduleModeLabel}」干活。`}
               </div>
               {!schedule.enabled && steps.length > 0 && (
                 <Button
@@ -169,8 +173,8 @@ export function ScheduleSheet({
 
             <div className="flex items-end justify-between pb-2 pt-5">
               <div>
-                <div className="aev-section-label px-1">步骤 · {steps.length}</div>
-                {!pet.scheduleFinished && steps.length > 0 && (
+                <div className="aev-section-label px-1">{steps.length === 0 ? '步骤' : `步骤 · ${steps.length}`}</div>
+                {schedule.enabled && !pet.scheduleFinished && steps.length > 0 && (
                   <div className="mt-0.5 px-1 text-[12px]" style={{ color: C.accent }}>
                     第 {Math.min(pet.scheduleCursor + 1, steps.length)} 步进行中
                   </div>
@@ -220,13 +224,14 @@ export function ScheduleSheet({
             {steps.map((step, i) => {
               const count = (pet.scheduleStepCount ?? {})[step.id] ?? 0;
               const mins = (pet.scheduleStepMinutes ?? {})[step.id] ?? 0;
-              const active = i === pet.scheduleCursor && !pet.scheduleFinished;
+              const active = schedule.enabled && i === pet.scheduleCursor && !pet.scheduleFinished;
               const done = step.goal === 'minutes' ? mins : count;
+              const tint = kindTint(step.kind);
               return (
                 <div
                   key={step.id}
                   className="mt-2 rounded-[20px] px-4 py-3"
-                  style={{ background: C.surface, border: `1px solid ${active ? C.accent : C.line}`, opacity: step.enabled ? 1 : 0.5 }}
+                  style={{ background: C.surface, border: `1px solid ${active ? tint : C.line}`, opacity: step.enabled ? 1 : 0.5 }}
                 >
                   <div className="flex items-start gap-2">
                     <span className="aev-tnum mt-0.5 text-[12px]" style={{ color: C.muted }}>
@@ -241,7 +246,7 @@ export function ScheduleSheet({
                       </div>
                     </div>
                     {active ? (
-                      <span className="aev-pill shrink-0" style={{ background: `color-mix(in srgb, ${C.accent} 14%, transparent)`, color: C.accent }}>
+                      <span className="aev-pill shrink-0" style={{ background: `color-mix(in srgb, ${tint} 14%, transparent)`, color: tint }}>
                         进行中
                       </span>
                     ) : !step.enabled ? (
@@ -261,7 +266,7 @@ export function ScheduleSheet({
                     <div className="mt-2 h-1 w-full overflow-hidden rounded-full" style={{ background: C.sunken }}>
                       <div
                         className="h-full rounded-full"
-                        style={{ width: `${Math.max(0, Math.min(100, (done / step.n) * 100))}%`, background: active ? C.accent : C.muted }}
+                        style={{ width: `${Math.max(0, Math.min(100, (done / step.n) * 100))}%`, background: active ? tint : C.muted }}
                       />
                     </div>
                   )}
@@ -269,16 +274,23 @@ export function ScheduleSheet({
               );
             })}
 
-            {rules.length > 0 && (
-              <>
-                <div className="aev-section-label px-1 pb-2 pt-5">例外规则</div>
-                {rules.map((r) => (
+            <div className="aev-section-label px-1 pb-2 pt-5">做不了的时候</div>
+            <div className="rounded-[14px] px-4 py-2" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
+              {rules.length === 0 ? (
+                <div className="py-2 text-[12px]" style={{ color: C.muted }}>
+                  没有规则时：当前这步做不了，就跳到下一步。
+                </div>
+              ) : (
+                rules.map((r) => (
                   <div key={r.id} className="flex items-center gap-2 border-b py-2 text-[12px] last:border-b-0" style={{ borderColor: C.line }}>
                     <span>{ruleSentenceText(r)}</span>
                   </div>
-                ))}
-              </>
-            )}
+                ))
+              )}
+            </div>
+            <div className="mt-2 px-1 text-[12px]" style={{ color: C.muted }}>
+              规则从上往下匹配，第一条命中的生效。喂食洗澡永远优先，不用写进排班。
+            </div>
           </div>
         </PetSheet>
       )}

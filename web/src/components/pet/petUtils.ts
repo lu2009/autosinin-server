@@ -1,5 +1,5 @@
 import { BookOpen, Briefcase, Compass, Heart, Sparkles } from 'lucide-react';
-import { PetScheduleRuleDto, PetScheduleStepDto } from '../../api';
+import { PetCatalogSnapshotDto, PetConfigDto, PetScheduleRuleDto, PetScheduleStepDto } from '../../api';
 
 export type Mood = 'AWAKE' | 'BUSY' | 'SLEEP' | 'WORRIED';
 
@@ -235,4 +235,118 @@ export function parseCsvLine(line: string): string[] {
   }
   out.push(cur);
   return out.map((x) => x.trim());
+}
+
+/** 暂时状态值（心情/体力/清洁不是收益，明细展示时滤掉；对齐 Autoqqpet DailyReport）。 */
+export const STATUS_REWARD_NAMES = new Set(['心情值', '体力值', '清洁值', '心情', '体力', '清洁']);
+
+const REWARD_BASES = new Set(['金币', '工分', '力量', '智力', '魅力', '学分', '心情值', '体力值', '清洁值']);
+const REWARD_VARIANT_PREFIXES = ['基础', '奖励', '额外'];
+const REWARD_TEXT_RE = /^([^\d+-×xX*]{1,8})\s*[+＋]\s*(\d+)/;
+
+export function foldRewardVariant(name: string): string {
+  for (const p of REWARD_VARIANT_PREFIXES) {
+    if (name.startsWith(p)) {
+      const base = name.slice(p.length);
+      if (REWARD_BASES.has(base)) return base;
+    }
+  }
+  return name;
+}
+
+export function rewardNameOk(name: string): boolean {
+  const n = name.trim();
+  if (!n || n.length > 8) return false;
+  if (/[，、+＋xX×*]/.test(n)) return false;
+  if (['收益', '疲惫', '雇佣', '上限'].some((bad) => n.includes(bad))) return false;
+  return true;
+}
+
+export function cleanRewardName(raw: string): string | null {
+  const t = raw.trim();
+  if (!t) return null;
+  const m = REWARD_TEXT_RE.exec(t);
+  const name = (m ? m[1] : t).trim().replace(/[+＋xX×*\s]+$/g, '').trim();
+  const folded = foldRewardVariant(name);
+  return rewardNameOk(folded) ? folded : null;
+}
+
+export function normalizeRewards(rewards: Record<string, number>): [string, number][] {
+  const folded = new Map<string, number>();
+  for (const [k, v] of Object.entries(rewards)) {
+    if (!v) continue;
+    const clean = cleanRewardName(k);
+    if (!clean) continue;
+    folded.set(clean, (folded.get(clean) ?? 0) + v);
+  }
+  return [...folded.entries()];
+}
+
+export function rewardTotal(rewards: [string, number][], name: string): number {
+  const target = foldRewardVariant(name);
+  return rewards.reduce((sum, [n, v]) => (cleanRewardName(n) === target ? sum + v : sum), 0);
+}
+
+export function attrTotal(rewards: [string, number][], targetAttr: string): number {
+  if (!targetAttr || targetAttr === '均衡' || targetAttr === '任意') {
+    return rewardTotal(rewards, '力量') + rewardTotal(rewards, '智力') + rewardTotal(rewards, '魅力');
+  }
+  return rewardTotal(rewards, targetAttr);
+}
+
+export interface CareerOption {
+  value: string;
+  label: string;
+  detail: string;
+}
+
+export function buildCareerOptions(catalog?: PetCatalogSnapshotDto): CareerOption[] {
+  const allJobs = catalog?.jobs ?? [];
+  const map = new Map<number, string>();
+  for (const c of catalog?.careers ?? []) {
+    if (c.career > 0 && !map.has(c.career)) {
+      map.set(c.career, c.name?.trim() || `职业 ${c.career}`);
+    }
+  }
+  for (const j of allJobs) {
+    if (j.career <= 0 || map.has(j.career)) continue;
+    const sample = allJobs
+      .filter((x) => x.career === j.career)
+      .map((x) => x.name)
+      .slice(0, 2)
+      .join(' / ');
+    map.set(
+      j.career,
+      j.careerName?.trim() || (sample ? `职业 ${j.career}（${sample}）` : `职业 ${j.career}`),
+    );
+  }
+  return [
+    { value: '0', label: '自动选最划算', detail: '不固定职业，由调度器在全部已探测职业中择优。' },
+    ...Array.from(map.entries()).map(([id, label]) => ({
+      value: String(id),
+      label,
+      detail: `探测职业目录时优先置顶「${label}」。`,
+    })),
+  ];
+}
+
+/** 叙事校验（对齐 Autoqqpet RichText.isNarrative：至少含 2 个汉字才视为有效叙事）。 */
+export function isNarrative(text?: string | null): boolean {
+  if (!text) return false;
+  const matches = text.match(/[\u4e00-\u9fff]/g);
+  return (matches?.length ?? 0) >= 2;
+}
+
+/** 被好友雇佣时的状态副标题（对齐 Autoqqpet FullSnapshot.employedSubtitle）。 */
+export function employedSubtitle(cfg?: PetConfigDto): string {
+  if (cfg && !cfg.recallEnabled && cfg.hireAlertOn) {
+    return '进度到 71% 会提醒你去召回，之后接着干自己的';
+  }
+  if (cfg && !cfg.recallEnabled) {
+    return '自动召回已关，之后接着干自己的';
+  }
+  if (cfg?.recallMode === 'immediate') {
+    return '会按设置立即召回，之后接着干自己的';
+  }
+  return '进度到 71% 按设置召回（分成最高），之后接着干自己的';
 }

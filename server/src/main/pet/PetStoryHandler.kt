@@ -35,7 +35,7 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
                 return state.copy(nextWakeAtMs = nowMs + 60_000L)
             }
             val storyId = status.storyId
-            val kind = kindOfStory(storyId)
+            val kind = kindOfStory(status)
             var mine = state.isMine(storyId) ||
                 (state.pending?.storyId == storyId && state.pending.external == false)
 
@@ -50,6 +50,9 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
 
             var pending = state.pending?.takeIf { it.storyId == storyId }
             if (pending == null) {
+                state.pending?.let { prev ->
+                    state = spendNoticesOfPrevious(apis, state, prev, nowMs)
+                }
                 pending = if (mine) {
                     val claim = state.startClaim
                     pendingFromStatus(
@@ -61,12 +64,22 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
                         nowMs = nowMs,
                     )
                 } else {
-                    adoptExternal(status, nowMs)
+                    adoptExternal(apis, status, nowMs)
                 }
                 state = state.copy(pending = pending)
             } else if (mine && pending.external) {
                 pending = pending.copy(external = false)
                 state = state.copy(pending = pending)
+            } else if (!mine && pending.external && (pending.kind == "unknown" || pending.name.isEmpty())) {
+                val detail = PetResult.read { apis.story.detail(storyId) }.getOrNull()
+                if (detail != null) {
+                    val resolvedKind = detail.kind.tag.takeIf { it.isNotEmpty() } ?: pending.kind
+                    val resolvedName = detail.title.ifEmpty { pending.name }
+                    if (resolvedKind != pending.kind || resolvedName != pending.name) {
+                        pending = pending.copy(kind = resolvedKind, name = resolvedName)
+                        state = state.copy(pending = pending)
+                    }
+                }
             }
             if (mine) state = state.markMine(storyId)
 
@@ -154,7 +167,7 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
             }
 
             if (status.remainingSeconds <= cfg.settleGraceSeconds) {
-                return settle(apis, cfg, state, pending, nowMs, actions)
+                return settle(apis, cfg, state, pending, nowMs, actions, activeOnServer = true)
             }
 
             val expectedEnd = nowMs + status.remainingSeconds * 1000L
@@ -176,7 +189,13 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
         }
 
         val pending = state.pending ?: return state
-        return settle(apis, cfg, state, pending, nowMs, actions)
+        if (pending.storyId in state.settledStoryIds) {
+            return state.copy(
+                pending = null,
+                recallNotifiedStoryId = if (state.recallNotifiedStoryId == pending.storyId) "" else state.recallNotifiedStoryId,
+            )
+        }
+        return settle(apis, cfg, state, pending, nowMs, actions, activeOnServer = false)
     }
 
     private fun claimFromHistory(
@@ -214,7 +233,7 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
 
     private fun fillStoryId(status: StoryStatus, pending: PetPendingStory?): StoryStatus {
         if (status.storyId.isNotEmpty() || status.remainingSeconds <= 0 || pending == null) return status
-        val compatible = if (status.workingState) pending.kind == "work" else true
+        val compatible = if (status.workingState) pending.kind == "work" else pending.kind != "work"
         if (!compatible) return status
         return status.copy(
             storyId = pending.storyId,
@@ -223,8 +242,8 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
         )
     }
 
-    private fun kindOfStory(storyId: String): String =
-        OutingKind.ofStoryId(storyId).tag.ifEmpty { "work" }
+    private fun kindOfStory(status: StoryStatus): String =
+        OutingKind.ofStoryId(status.storyId).tag.ifEmpty { if (status.workingState) "work" else "unknown" }
 
     private fun pendingFromStatus(
         status: StoryStatus,
@@ -276,15 +295,49 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
         return next to true
     }
 
-    private fun adoptExternal(status: StoryStatus, nowMs: Long): PetPendingStory =
-        pendingFromStatus(
+    /**
+     * 上一趟任务在两轮之间被手动召回/换掉时，把上一趟时间窗内未认领的雇佣通知绑到旧任务上作废，
+     * 防止旧通知落进新开任务的时间窗造成误判（对齐 Autoqqpet RecallGuard.spendNoticesOfPrevious）。
+     */
+    private fun spendNoticesOfPrevious(
+        apis: PetApis,
+        state: PetAccountState,
+        prev: PetPendingStory,
+        nowMs: Long,
+    ): PetAccountState {
+        if (!prev.external && prev.kind != "work") return state
+        val notices = PetResult.read { apis.friend.hiredNotices() }.getOrNull() ?: return state
+        val startedAtSec = (prev.dispatchedAtMs / 1000L).coerceAtLeast(0L)
+        val prevStatus = StoryStatus(
+            storyId = prev.storyId,
+            stateCode = if (prev.kind == "work") 1L else 0L,
+            remainingSeconds = 0L,
+            durationSeconds = prev.durationSec,
+            startedAt = startedAtSec,
+            recallable = true,
+        )
+        val spent = PetHireDetect.spendable(prevStatus, notices, state.hiredNoticeBinds, nowMs)
+        if (spent.isEmpty()) return state
+        val binds = state.hiredNoticeBinds.toMutableMap()
+        spent.forEach { binds[PetHireDetect.noticeKey(it)] = prev.storyId }
+        return state.copy(
+            hiredNoticeBinds = binds.entries.toList().takeLast(100).associate { it.key to it.value },
+        )
+    }
+
+    private fun adoptExternal(apis: PetApis, status: StoryStatus, nowMs: Long): PetPendingStory {
+        val detail = PetResult.read { apis.story.detail(status.storyId) }.getOrNull()
+        val resolvedKind = detail?.kind?.tag?.takeIf { it.isNotEmpty() } ?: kindOfStory(status)
+        val startMs = (detail?.startSec ?: 0L).takeIf { it > 0 }?.let { it * 1000L } ?: 0L
+        return pendingFromStatus(
             status = status,
-            kind = kindOfStory(status.storyId),
+            kind = resolvedKind,
             external = true,
-            name = "",
-            dispatchedAtMs = 0L,
+            name = detail?.title.orEmpty(),
+            dispatchedAtMs = startMs,
             nowMs = nowMs,
         )
+    }
 
     private fun learnOutcome(
         state: PetAccountState,
@@ -354,6 +407,7 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
         pending: PetPendingStory,
         nowMs: Long,
         actions: MutableList<String>,
+        activeOnServer: Boolean = true,
     ): PetAccountState {
         var state = stateIn
         if (state.isMine(pending.storyId)) {
@@ -366,9 +420,23 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
         var writeDesc = "未发结算包（settleClaimOn=false）"
         if (cfg.settleClaimOn) {
             val r = PetResult.write { apis.story.settle(pending.storyId) }
-            if (r is PetResult.Rejected && r.code == PetProto.CODE_SETTLE_NOT_READY) {
-                actions += "结算尚未就绪（135004），5 分钟后再试"
-                return state.copy(nextWakeAtMs = nowMs + 5 * 60_000L)
+            if (r is PetResult.Rejected) {
+                if (!activeOnServer) {
+                    actions += "任务已结束或被手动召回（${r.code}），清理在跑状态"
+                    val cleared = state.markSettled(pending.storyId)
+                        .copy(
+                            pending = null,
+                            recallNotifiedStoryId = if (state.recallNotifiedStoryId == pending.storyId) "" else state.recallNotifiedStoryId,
+                            lastTaskEndAtMs = nowMs,
+                            lastAction = "任务已结束/手动召回，已清理在跑状态",
+                            nextWakeAtMs = nowMs + PetRunnerEnv.CYCLE_CONTINUE_DELAY_MS,
+                        )
+                    return cleared
+                }
+                if (r.code == PetProto.CODE_SETTLE_NOT_READY) {
+                    actions += "结算尚未就绪（135004），5 分钟后再试"
+                    return state.copy(nextWakeAtMs = nowMs + 5 * 60_000L)
+                }
             }
             outcome = r.getOrNull()?.takeIf { !it.empty }
             writeDesc = r.describe()
@@ -376,7 +444,10 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
         if (outcome == null && cfg.settleViewOn) {
             outcome = PetResult.read { apis.story.settlementOutcome(pending.storyId, nowMs) }.getOrNull()
         }
-        var next = state.markSettled(pending.storyId).copy(pending = null).bump("recall")
+        var next = state.markSettled(pending.storyId).copy(
+            pending = null,
+            recallNotifiedStoryId = if (state.recallNotifiedStoryId == pending.storyId) "" else state.recallNotifiedStoryId,
+        ).bump("recall")
         if (outcome != null && !outcome.empty) {
             next = learnOutcome(next, pending, outcome, recalled = false, actions = actions, nowMs = nowMs, learnRewards = cfg.learnRewardsOn)
             next = recordOutcome(next, outcome)
@@ -427,7 +498,10 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
     }
 
     fun recordOutcome(state: PetAccountState, outcome: StoryOutcome): PetAccountState {
-        val rewards = outcome.rewards.filter { it.amount != 0L }.associate { it.name to it.amount }
+        val rewards = LinkedHashMap<String, Long>()
+        outcome.rewards.forEach {
+            if (it.amount != 0L) rewards[it.name] = (rewards[it.name] ?: 0L) + it.amount
+        }
         return state.addRewards(rewards).copy(lastOutcome = describeOutcome(outcome))
     }
 
@@ -438,5 +512,51 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
         if (outcome.rewards.isNotEmpty()) parts += outcome.rewards.joinToString(",") { "${it.name}${it.amount}" }
         if (outcome.recallGold > 0) parts += "召回金币${outcome.recallGold}"
         return parts.joinToString(" / ").ifBlank { outcome.notice.ifBlank { "结算完成" } }
+    }
+
+    /** 手动立即召回当前进行中任务（对齐 Autoqqpet TaskManager.recall + TaskCommands "recall"）。 */
+    fun recallNow(uin: String): Boolean {
+        val apis = env.runtime.apis(uin)
+        val nowMs = env.clock()
+        val cfg = env.store.loadConfig(uin)
+        var state = env.store.loadState(uin)
+        val status = PetResult.read { apis.story.status() }.getOrNull()
+        val targetId = status?.takeIf { it.remainingSeconds > 0 && it.storyId.isNotEmpty() }?.storyId
+            ?: state.pending?.storyId.orEmpty()
+        if (targetId.isEmpty()) return false
+
+        val r = PetResult.write { apis.story.recall(targetId) }
+        var outcome = r.getOrNull()
+        val confirmed = if (outcome != null && (!outcome.empty || outcome.recallGold > 0)) {
+            true
+        } else {
+            val after = PetResult.read { apis.story.status() }.getOrNull()
+            r.ok && (after == null || after.storyId != targetId || after.remainingSeconds <= 0)
+        }
+        if (!confirmed) return false
+
+        if ((outcome == null || outcome.empty) && cfg.settleViewOn) {
+            outcome = PetResult.read { apis.story.settlementOutcome(targetId, nowMs) }.getOrNull()
+        }
+        val pending = state.pending?.takeIf { it.storyId == targetId }
+        val actions = ArrayList<String>()
+        if (outcome != null && !outcome.empty) {
+            if (pending != null) {
+                state = learnOutcome(state, pending, outcome, recalled = true, actions = actions, nowMs = nowMs, learnRewards = cfg.learnRewardsOn)
+            }
+            state = recordOutcome(state, outcome)
+        }
+        val next = state.markSettled(targetId)
+            .copy(
+                pending = null,
+                alerts = state.alerts.filterNot { it.id == "recall" },
+                recallNotifiedStoryId = if (state.recallNotifiedStoryId == targetId) "" else state.recallNotifiedStoryId,
+                lastTaskEndAtMs = nowMs,
+                lastAction = "🔄 已手动召回，重新出发",
+                nextWakeAtMs = nowMs + PetRunnerEnv.CYCLE_CONTINUE_DELAY_MS,
+            )
+            .bump("recall")
+        env.store.saveState(uin, next)
+        return true
     }
 }

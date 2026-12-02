@@ -487,4 +487,36 @@ class PetStateAndGuardTest {
         assertEquals("新备注", state.friendMeta["20002"]?.remark)
         assertEquals("同事", state.friendMeta["20002"]?.group)
     }
+
+    @Test
+    fun rewardsNormalizeDirtyAndVariantNames() {
+        val state = PetAccountState(
+            day = "2026-12-02",
+            rewardsToday = mapOf("工分 +" to 10L, "基础魅力" to 3L, "疲惫，收益减少" to 6L),
+        ).addRewards(mapOf("工分" to 5L, "奖励魅力" to 2L, "额外智力" to 7L, "金币 +" to 100L))
+
+        val normalized = state.normalizedRewards()
+        assertEquals(15L, normalized["工分"])
+        assertEquals(5L, normalized["魅力"])
+        assertEquals(7L, normalized["智力"])
+        assertEquals(100L, normalized["金币"])
+        assertFalse(normalized.containsKey("疲惫，收益减少"))
+        assertFalse(normalized.containsKey("基础魅力"))
+    }
+
+    @Test
+    fun goldStartAndDeltaAlignWithAutoqqpet() {
+        val unset = PetAccountState(day = "2026-12-02", values = PetValuesSnapshot(gold = 500.0))
+        assertEquals(-1L, unset.effectiveGoldStart())
+        assertEquals(0L, unset.goldDelta())
+
+        val zeroStart = PetAccountState(
+            day = "2026-12-02",
+            dayStartGold = 0L,
+            valuesAtMs = 1_000L,
+            values = PetValuesSnapshot(gold = 80.0),
+        )
+        assertEquals(0L, zeroStart.effectiveGoldStart())
+        assertEquals(80L, zeroStart.goldDelta())
+    }
 }

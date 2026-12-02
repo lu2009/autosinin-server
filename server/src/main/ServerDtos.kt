@@ -4,6 +4,7 @@ import io.github.luna.autosinin.server.engine.TaskEngine
 import io.github.luna.autosinin.server.pet.PetAlert
 import io.github.luna.autosinin.server.pet.PetCatalogSnapshot
 import io.github.luna.autosinin.server.pet.PetDayReport
+import io.github.luna.autosinin.server.pet.PetGoldPoint
 import io.github.luna.autosinin.server.pet.PetOverview
 import io.github.luna.autosinin.server.pet.PetPendingStory
 import io.github.luna.autosinin.server.pet.PetPkRecord
@@ -152,6 +153,8 @@ data class PetOverviewDto(
     val todayStudy: Int,
     val todayAdventure: Int,
     val goldStart: Long,
+    val goldDelta: Long = 0,
+    val goldCurve: List<PetGoldPoint> = emptyList(),
     val expToday: Long,
     val expCap: Long,
     val fatigueMinutes: Int,
@@ -325,7 +328,9 @@ internal fun PetOverview.toDto(): PetOverviewDto = PetOverviewDto(
     todayWork = todayWork,
     todayStudy = todayStudy,
     todayAdventure = todayAdventure,
-    goldStart = state.dayStartGold,
+    goldStart = state.effectiveGoldStart(),
+    goldDelta = state.goldDelta(),
+    goldCurve = state.goldCurve,
     expToday = state.dailyExpToday,
     expCap = state.dailyExpCap,
     fatigueMinutes = state.fatigueMinutes,

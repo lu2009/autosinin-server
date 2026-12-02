@@ -65,7 +65,7 @@ class PetService(
             todayWork = state.count("work"),
             todayStudy = state.count("study"),
             todayAdventure = state.count("adventure"),
-            todayRewards = state.rewardsToday,
+            todayRewards = state.normalizedRewards(),
             online = isOnline(uin),
             windowStage = stage,
             dailyWindow = window,
@@ -156,6 +156,19 @@ class PetService(
     fun pokeSpark(uin: String, target: String): Boolean {
         if (ledger.getAccount(uin) == null || target.isBlank()) return false
         return runner.pokeSparkNow(uin, target)
+    }
+
+    /** 手动立即召回当前进行中任务。 */
+    fun recallNow(uin: String): Boolean {
+        if (ledger.getAccount(uin) == null || !isOnline(uin)) return false
+        return runner.recallNow(uin)
+    }
+
+    /** 手动打一场 PK。 */
+    fun pkNow(uin: String): Pair<Boolean, String> {
+        if (ledger.getAccount(uin) == null) return false to "账号不存在"
+        if (!isOnline(uin)) return false to "账号离线"
+        return runner.pkNow(uin)
     }
 
     /** 划掉一条提醒（同一 incident 不再挂）。 */

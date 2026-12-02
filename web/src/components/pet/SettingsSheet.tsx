@@ -4,6 +4,7 @@ import { PetConfigDto, PetOverviewDto } from '../../api';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { PetSheet } from './PetPrimitives';
+import { buildCareerOptions } from './petUtils';
 import {
   SettingChoiceRow,
   SettingNumberRow,
@@ -79,35 +80,10 @@ export function SettingsSheet({
     commit((d) => ({ ...d, [key]: value }));
   };
 
-  const careerOptions = useMemo(() => {
-    const allJobs = pet.catalog?.jobs ?? [];
-    const map = new Map<number, string>();
-    for (const c of pet.catalog?.careers ?? []) {
-      if (c.career > 0 && !map.has(c.career)) {
-        map.set(c.career, c.name?.trim() || `职业 ${c.career}`);
-      }
-    }
-    for (const j of allJobs) {
-      if (j.career <= 0 || map.has(j.career)) continue;
-      const sample = allJobs
-        .filter((x) => x.career === j.career)
-        .map((x) => x.name)
-        .slice(0, 2)
-        .join(' / ');
-      map.set(
-        j.career,
-        j.careerName?.trim() || (sample ? `职业 ${j.career}（${sample}）` : `职业 ${j.career}`),
-      );
-    }
-    return [
-      { value: '0', label: '自动选最划算', detail: '不固定职业，由调度器在全部已探测职业中择优。' },
-      ...Array.from(map.entries()).map(([id, label]) => ({
-        value: String(id),
-        label,
-        detail: `探测职业目录时优先置顶「${label}」。`,
-      })),
-    ];
-  }, [pet.catalog?.careers, pet.catalog?.jobs]);
+  const careerOptions = useMemo(
+    () => buildCareerOptions(pet.catalog),
+    [pet.catalog],
+  );
 
   const items = useMemo<SettingItemDef[]>(
     () => [

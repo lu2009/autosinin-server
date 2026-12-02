@@ -18,14 +18,21 @@ import { api, PetConfigDto, PetOverviewDto, PetScheduleDto } from '../api';
 import {
   C,
   Mood,
+  STATUS_REWARD_NAMES,
+  attrTotal,
+  buildCareerOptions,
   clock,
   countdown,
   durationMinutes,
+  employedSubtitle,
   friendlyError,
   greeting,
+  isNarrative,
   kindDoing,
   kindLabel,
   metric,
+  normalizeRewards,
+  rewardTotal,
 } from './pet/petUtils';
 import {
   AlertStrip,
@@ -93,7 +100,6 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     new Set<string>(JSON.parse(localStorage.getItem('petNotified') ?? '[]')),
   );
   const [alertDismissed, setAlertDismissed] = useState(false);
-  const [advName, setAdvName] = useState<string | null>(null);
 
   // 1 秒倒计时已隔离至 LiveCountdown 叶子组件，主面板仅 15 秒同步一次状态基准时间
   const drawerOpen = drawer !== null || friendCacheOpen;
@@ -113,7 +119,6 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     setFriendCacheOpen(false);
     setTimelineExpanded(false);
     setAlertDismissed(false);
-    setAdvName(null);
     onDirtyChange?.(false);
   }, [uin, onDirtyChange]);
 
@@ -164,6 +169,22 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     },
   });
 
+  const recallMutation = useMutation({
+    mutationFn: () => api.petRecall(uin),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['pet', uin], updated);
+      void queryClient.invalidateQueries({ queryKey: ['pet', uin] });
+    },
+  });
+
+  const pkMutation = useMutation({
+    mutationFn: () => api.petPk(uin),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['pet', uin], updated);
+      void queryClient.invalidateQueries({ queryKey: ['pet', uin] });
+    },
+  });
+
   const pet = petQuery.data;
 
   const look = useMemo(() => {
@@ -181,10 +202,12 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
         tint: C.rest,
         mood: 'SLEEP' as Mood,
         title: '托管已暂停',
-        subtitle: '打开右侧开关后将自动执行任务',
+        subtitle: '已暂停，不会安排任务',
         progress: null,
+        showRing: false,
         countdownTargetMs: null,
         narrative: null,
+        narrativePlaceholder: null,
       };
     }
     if (pet.pausedUntilMs > now) {
@@ -194,8 +217,10 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
         title: '已手动暂停',
         subtitle: `暂停至 ${clock(pet.pausedUntilMs)}${pet.pauseReason ? ` · ${pet.pauseReason}` : ''}`,
         progress: null,
+        showRing: false,
         countdownTargetMs: pet.pausedUntilMs,
         narrative: null,
+        narrativePlaceholder: null,
       };
     }
     if (!pet.petId) {
@@ -205,22 +230,42 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
         title: '未读取到宠物',
         subtitle: friendlyError(pet.lastError) || '账号可能尚未开通 QQ 宠物',
         progress: null,
+        showRing: false,
         countdownTargetMs: null,
         narrative: null,
+        narrativePlaceholder: null,
       };
     }
     if (pending) {
       const external = pending.external;
+      const taskTint =
+        pending.kind === 'care' ? C.care : pending.kind === 'rest' ? C.rest : C.accent;
+      if (pending.external && pending.hired) {
+        return {
+          tint: C.accent,
+          mood: 'BUSY' as Mood,
+          title: '被好友雇去打工了',
+          subtitle: employedSubtitle(cfg),
+          progress,
+          showRing: true,
+          countdownTargetMs: remainMs > 0 ? pending.expectedEndAtMs : null,
+          narrative: null,
+          narrativePlaceholder: null,
+        };
+      }
+      const validNarrative = isNarrative(pending.narrative) ? pending.narrative : null;
       return {
-        tint: C.accent,
+        tint: taskTint,
         mood: 'BUSY' as Mood,
         title: external ? '宠物外出中' : kindDoing(pending.kind),
         subtitle: external
-          ? `${kindLabel(pending.kind)}${pending.name ? `「${pending.name}」` : ''} · 结束后自动接手`
+          ? `${kindLabel(pending.kind)}${pending.name ? `「${pending.name}」` : ''} · 不是系统开的，结束后接手`
           : pending.name || kindLabel(pending.kind),
         progress,
+        showRing: true,
         countdownTargetMs: remainMs > 0 ? pending.expectedEndAtMs : null,
-        narrative: external ? null : pending.narrative || pet.lastAction || null,
+        narrative: external ? null : validNarrative,
+        narrativePlaceholder: !external && !validNarrative ? '叙事稍后更新…' : null,
       };
     }
     if (!pet.online) {
@@ -230,8 +275,10 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
         title: '等待账号上线',
         subtitle: '长连接恢复后自动继续托管',
         progress: null,
+        showRing: true,
         countdownTargetMs: null,
         narrative: null,
+        narrativePlaceholder: null,
       };
     }
     const wake = pet.nextWakeAtMs;
@@ -239,10 +286,12 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
       tint: C.accent,
       mood: 'AWAKE' as Mood,
       title: '稍作休息',
-      subtitle: wake > now ? `下次巡检 ${clock(wake)}` : '正在安排下一项任务',
+      subtitle: wake > now ? `下一次 ${clock(wake)} 醒来` : '正在安排下一件事',
       progress: null,
+      showRing: wake <= now,
       countdownTargetMs: wake > now ? wake : null,
       narrative: null,
+      narrativePlaceholder: null,
     };
   }, [pet, now]);
 
@@ -307,7 +356,6 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
   const attr = cfg.balancedStudy ? '均衡' : cfg.studyAttr || '任意';
   const name = pet.petName || pet.nickname || greeting();
   const remainMs = pending ? Math.max(0, pending.expectedEndAtMs - now) : 0;
-  const advValue = advName ?? cfg.preferAdventureName;
   const hasSnapshot = pet.petId !== '';
 
   const apply = (patch: Partial<PetConfigDto>) => {
@@ -418,31 +466,50 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
   const studyWorkMin = (pet.minutes.study ?? 0) + (pet.minutes.work ?? 0);
   const adventureMin = pet.minutes.adventure ?? 0;
   const busyTotal = Math.max(1, studyWorkMin + adventureMin);
-  const rewards = Object.entries(pet.rewards);
-  const goldDelta = Math.round(pet.gold - pet.goldStart);
+  const rewards = normalizeRewards(pet.rewards);
+  const goldDelta =
+    pet.goldDelta !== undefined
+      ? pet.goldDelta
+      : pet.goldStart >= 0
+        ? Math.round(pet.gold - pet.goldStart)
+        : 0;
   const earningsMode: 'gold' | 'points' | 'attr' = mode === 'auto' ? goalKey : 'gold';
   const earningsHero =
     earningsMode === 'gold'
       ? goldDelta
       : earningsMode === 'points'
-        ? rewards.filter(([k]) => k.includes('工分')).reduce((a, [, v]) => a + v, 0)
-        : attr !== '任意' && attr !== '均衡'
-          ? rewards.filter(([k]) => k.includes(attr)).reduce((a, [, v]) => a + v, 0)
-          : rewards
-              .filter(([k]) => ['力量', '智力', '魅力'].some((a) => k.includes(a)))
-              .reduce((a, [, v]) => a + v, 0);
+        ? rewardTotal(rewards, '工分')
+        : attrTotal(rewards, attr);
   const heroLabel =
     earningsMode === 'gold'
       ? '金币'
       : earningsMode === 'points'
         ? '工分'
-        : attr === '均衡' || attr === '任意'
+        : attr === '均衡' || attr === '任意' || !attr
           ? '属性'
           : attr;
-  const rewardChips = rewards.filter(
-    ([k, v]) => v !== 0 && !['心情', '体力', '清洁', '心情值', '体力值', '清洁值'].includes(k),
-  );
+  const heroTint =
+    earningsMode === 'gold'
+      ? goldDelta >= 0
+        ? 'var(--tint-green-text)'
+        : 'var(--tint-red-text)'
+      : 'var(--tint-green-text)';
+  const rewardChips = rewards.filter(([k, v]) => v !== 0 && !STATUS_REWARD_NAMES.has(k));
+  const goldCurve = pet.goldCurve ?? [];
   const adventureCatalog = pet.catalog?.adventures ?? [];
+  const careerOptions = buildCareerOptions(pet.catalog);
+  const modeDetail =
+    mode === 'auto'
+      ? '按下面选的目标算出今天的最优安排，每做完一趟重新算。'
+      : mode === 'only'
+        ? '不学习、不打工，只刷冒险；刷哪个在下面选。'
+        : '按你排好的顺序做，做完一步进下一步。';
+  const goalDetail =
+    goalKey === 'gold'
+      ? '今天以攒金币为主，冒险金币也算在内。'
+      : goalKey === 'points'
+        ? '今天以攒工分为主，但最终金币不能比早上少；按当时折扣算净亏钱的工不排。'
+        : '今天以练属性为主，但最终金币不能比早上少。';
 
   const allTimeline = [...pet.timeline].reverse().slice(0, 30);
   const visibleTimeline = timelineExpanded ? allTimeline : allTimeline.slice(0, 8);
@@ -508,7 +575,9 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
                   background: `radial-gradient(circle, color-mix(in srgb, ${look.tint} 16%, transparent) 0%, transparent 70%)`,
                 }}
               />
-              <Ring progress={look.progress} tint={look.tint} size={136} />
+              {(look.showRing || look.progress !== null) && (
+                <Ring progress={look.progress} tint={look.tint} size={136} />
+              )}
               <PetGlyph mood={look.mood} tint={look.tint} size={86} />
             </div>
 
@@ -518,20 +587,36 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
                   {name}
                 </span>
                 <Badge tone={cfg.enabled && pet.online ? 'success' : 'neutral'} dot>
-                  {!cfg.enabled ? '已暂停' : pet.online ? '运行中' : '等待上线'}
+                  {!cfg.enabled ? '已暂停' : pet.online ? '托管中' : '等待上线'}
                 </Badge>
               </div>
               <h2 className="mt-1 text-[22px] font-semibold tracking-tight text-[var(--label-primary)]">
                 {look.title}
               </h2>
               <p className="mt-0.5 text-[13px] text-[var(--label-secondary)]">{look.subtitle}</p>
-              {look.narrative && (
+              {look.narrative ? (
                 <p className="mt-1 truncate text-[12px] italic" style={{ color: look.tint }}>
                   “{look.narrative}”
                 </p>
-              )}
+              ) : look.narrativePlaceholder ? (
+                <p className="mt-1 text-[12px] text-[var(--label-tertiary)]">
+                  {look.narrativePlaceholder}
+                </p>
+              ) : null}
               {look.countdownTargetMs && (
                 <LiveCountdown targetMs={look.countdownTargetMs} tint={look.tint} />
+              )}
+              {pending && pending.kind !== 'pk' && pet.online && (
+                <div className="mt-2.5 flex justify-center sm:justify-start">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={recallMutation.isPending}
+                    onClick={() => recallMutation.mutate()}
+                  >
+                    立即召回
+                  </Button>
+                </div>
               )}
             </div>
           </div>
@@ -543,7 +628,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
                 checked={cfg.enabled}
                 disabled={applyMutation.isPending}
                 onChange={(enabled) => apply({ enabled })}
-                label={cfg.enabled ? '自动托管已开启' : '自动托管已暂停'}
+                label={cfg.enabled ? '托管中' : '开启托管'}
               />
               <Button
                 variant="secondary"
@@ -636,91 +721,138 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
                 { value: 'custom', label: '排班', disabled: scheduleCfg.steps.length === 0 },
               ]}
             />
+            <div className="flex items-center justify-between gap-2 px-0.5 text-[12px] text-[var(--label-secondary)]">
+              <span>{modeDetail}</span>
+              {scheduleCfg.steps.length === 0 && mode !== 'custom' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScheduleEditing(true);
+                    setDrawer('schedule');
+                  }}
+                  className="shrink-0 font-medium text-[var(--tint-blue)] hover:underline"
+                >
+                  去排班
+                </button>
+              )}
+            </div>
 
-            {/* Single Clean Sub-Row (No 3-layer stacked segmented bars) */}
             {mode === 'auto' && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[11px] bg-[var(--bg-sunken)] px-3 py-2.5">
-                <span className="text-[12px] font-medium text-[var(--label-secondary)]">
-                  优先目标
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(
-                    [
-                      ['gold', '金币'],
-                      ['points', '工分'],
-                      ['attr', '属性'],
-                    ] as const
-                  ).map(([k, label]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() =>
-                        apply({
-                          goal: k === 'points' ? 'POINTS' : k === 'attr' ? 'ATTR' : 'GOLD',
-                        })
-                      }
-                      className={`rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
-                        goalKey === k
-                          ? 'bg-[var(--tint-blue)] text-white'
-                          : 'bg-[var(--bg-surface)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
+              <div className="space-y-2.5">
+                <SegmentedControl
+                  fullWidth
+                  value={goalKey}
+                  onChange={(k) =>
+                    apply({
+                      goal: k === 'points' ? 'POINTS' : k === 'attr' ? 'ATTR' : 'GOLD',
+                    })
+                  }
+                  options={[
+                    { value: 'gold', label: '金币优先' },
+                    { value: 'points', label: '工分优先' },
+                    { value: 'attr', label: '属性优先' },
+                  ]}
+                />
+                <p className="px-0.5 text-[12px] text-[var(--label-tertiary)]">{goalDetail}</p>
 
-                  {goalKey === 'attr' && (
+                {goalKey === 'attr' && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[11px] bg-[var(--bg-sunken)] px-3 py-2.5">
+                    <span className="text-[12px] font-medium text-[var(--label-secondary)]">
+                      练什么
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(['力量', '智力', '魅力', '均衡'] as const).map((a) => {
+                        const selected = a === '均衡' ? attr === '均衡' || attr === '任意' : attr === a;
+                        return (
+                          <button
+                            key={a}
+                            type="button"
+                            onClick={() =>
+                              apply({
+                                balancedStudy: a === '均衡',
+                                studyAttr: a === '均衡' ? '' : a,
+                              })
+                            }
+                            className={`rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
+                              selected
+                                ? 'bg-[var(--tint-blue)] text-white'
+                                : 'bg-[var(--bg-surface)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]'
+                            }`}
+                          >
+                            {a}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {goalKey === 'points' && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[11px] bg-[var(--bg-sunken)] px-3 py-2.5">
+                    <span className="text-[12px] font-medium text-[var(--label-secondary)]">
+                      去哪打工
+                    </span>
                     <select
-                      aria-label="主修属性"
-                      value={attr}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        apply({
-                          balancedStudy: v === '均衡',
-                          studyAttr: v === '均衡' || v === '任意' ? '' : v,
-                        });
-                      }}
-                      className="rounded-[9px] border border-[var(--line-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[14px] font-medium text-[var(--label-primary)] outline-none focus:border-[var(--tint-blue)]"
+                      aria-label="去哪打工"
+                      value={String(cfg.preferCareerType || 0)}
+                      onChange={(e) => apply({ preferCareerType: Number(e.target.value) })}
+                      className="rounded-[9px] border border-[var(--line-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[13px] font-medium text-[var(--label-primary)] outline-none focus:border-[var(--tint-blue)]"
                     >
-                      <option value="任意">任意属性</option>
-                      <option value="力量">力量</option>
-                      <option value="智力">智力</option>
-                      <option value="魅力">魅力</option>
-                      <option value="均衡">均衡</option>
+                      {careerOptions.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.value === '0' ? '自动' : o.label}
+                        </option>
+                      ))}
+                      {cfg.preferCareerType > 0 &&
+                        !careerOptions.some((o) => o.value === String(cfg.preferCareerType)) && (
+                          <option value={String(cfg.preferCareerType)}>
+                            职业 #{cfg.preferCareerType}
+                          </option>
+                        )}
                     </select>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             )}
 
             {mode === 'only' && (
-              <>
-                <input
-                  list="pet-adventure-catalog"
-                  className="aev-input"
-                  value={advValue}
-                  placeholder={adventureCatalog.length ? '选择或输入冒险名称（留空自动）' : '指定冒险名称（留空自动选择）'}
-                onChange={(e) => setAdvName(e.target.value)}
-                onBlur={() => {
-                  if (advValue !== cfg.preferAdventureName) {
-                    apply({ preferAdventureName: advValue.trim() });
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    apply({ preferAdventureName: advValue.trim() });
-                    (e.target as HTMLInputElement).blur();
-                  }
-                }}
-                />
-                {adventureCatalog.length > 0 && (
-                  <datalist id="pet-adventure-catalog">
+              <div className="flex items-center justify-between gap-2 rounded-[11px] bg-[var(--bg-sunken)] px-3 py-2.5">
+                <span className="text-[12px] font-medium text-[var(--label-secondary)]">
+                  刷哪个
+                </span>
+                {adventureCatalog.length > 0 ? (
+                  <select
+                    aria-label="刷哪个冒险"
+                    value={
+                      adventureCatalog.some((item) => item.name === cfg.preferAdventureName) ||
+                      !cfg.preferAdventureName
+                        ? cfg.preferAdventureName
+                        : '__custom__'
+                    }
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (v === '__custom__') return;
+                      apply({ preferAdventureName: v });
+                    }}
+                    className="rounded-[9px] border border-[var(--line-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[13px] font-medium text-[var(--label-primary)] outline-none focus:border-[var(--tint-blue)]"
+                  >
+                    <option value="">自动</option>
                     {adventureCatalog.map((item) => (
-                      <option key={item.name} value={item.name} />
+                      <option key={item.name} value={item.name}>
+                        {item.name} · {durationMinutes(item.durationMin)}
+                      </option>
                     ))}
-                  </datalist>
+                    {cfg.preferAdventureName &&
+                      !adventureCatalog.some((item) => item.name === cfg.preferAdventureName) && (
+                        <option value="__custom__">{cfg.preferAdventureName}</option>
+                      )}
+                  </select>
+                ) : (
+                  <span className="text-[12px] text-[var(--label-tertiary)]">
+                    {cfg.preferAdventureName || '自动（尚未拉取冒险目录）'}
+                  </span>
                 )}
-              </>
+              </div>
             )}
 
             {mode === 'custom' && (
@@ -784,9 +916,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
               </div>
               <div
                 className="tabular-nums text-[22px] font-semibold leading-none tracking-tight"
-                style={{
-                  color: earningsHero >= 0 ? 'var(--tint-green-text)' : 'var(--tint-red-text)',
-                }}
+                style={{ color: heroTint }}
               >
                 {earningsHero >= 0 ? '+' : '−'}
                 {Math.abs(earningsHero)}{' '}
@@ -797,9 +927,44 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
             </div>
             <p className="mt-1 text-[12px] text-[var(--label-secondary)]">
               {earningsMode !== 'gold' && `今日金币 ${goldDelta >= 0 ? '+' : '−'}${Math.abs(goldDelta)} · `}
-              {pet.goldStart > 0 ? `今早 ${Math.round(pet.goldStart)} 起步` : '从今日首次巡检起算'}
+              {pet.goldStart >= 0 ? `今早 ${Math.round(pet.goldStart)} 起步` : '从今日首次巡检起算'}
               {pet.windowEndAtMs > now ? ` · 窗口至 ${clock(pet.windowEndAtMs)}` : ''}
             </p>
+            {earningsMode === 'gold' && goldCurve.length >= 2 && (() => {
+              const t0 = goldCurve[0].atMs;
+              const t1 = Math.max(t0 + 1, goldCurve[goldCurve.length - 1].atMs);
+              const golds = goldCurve.map((p) => p.gold);
+              const g0 = Math.min(...golds);
+              const g1 = Math.max(g0 + 1, ...golds);
+              const w = 240;
+              const h = 44;
+              const pad = 4;
+              const pts = goldCurve.map((p) => ({
+                x: pad + ((w - 2 * pad) * (p.atMs - t0)) / (t1 - t0),
+                y: pad + (h - 2 * pad) * (1 - (p.gold - g0) / (g1 - g0)),
+              }));
+              const d = pts.reduce((acc, p, i) => {
+                if (i === 0) return `M ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+                const prev = pts[i - 1];
+                const mx = ((prev.x + p.x) / 2).toFixed(1);
+                return `${acc} C ${mx} ${prev.y.toFixed(1)}, ${mx} ${p.y.toFixed(1)}, ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+              }, '');
+              return (
+                <div className="mt-2.5">
+                  <svg
+                    viewBox={`0 0 ${w} ${h}`}
+                    className="h-11 w-full overflow-visible"
+                    aria-label={`今日金币曲线，从 ${goldCurve[0].gold} 到 ${goldCurve[goldCurve.length - 1].gold}`}
+                  >
+                    <path d={d} fill="none" stroke={heroTint} strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                  <div className="mt-0.5 flex justify-between text-[11px] text-[var(--label-tertiary)]">
+                    <span>{clock(t0)}</span>
+                    <span>{clock(t1)}</span>
+                  </div>
+                </div>
+              );
+            })()}
             {rewardChips.length > 0 && (
               <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {rewardChips.slice(0, 8).map(([k, v]) => (
@@ -880,27 +1045,39 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
               </div>
             )}
 
-            {pet.yesterday && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  昨日（{pet.yesterday.day}）学{pet.yesterday.study} · 打{pet.yesterday.work} · 冒
-                  {pet.yesterday.adventure}
-                  {pet.yesterday.pk > 0 ? ` · PK ${pet.yesterday.pkWin}胜${pet.yesterday.pkLoss}负` : ''}
-                </span>
-                <span
-                  className="tabular-nums font-semibold"
-                  style={{
-                    color:
-                      pet.yesterday.goldDelta >= 0
-                        ? 'var(--tint-green-text)'
-                        : 'var(--tint-red-text)',
-                  }}
-                >
-                  {pet.yesterday.goldDelta >= 0 ? '+' : ''}
-                  {pet.yesterday.goldDelta} 金币
-                </span>
-              </div>
-            )}
+            {pet.yesterday && (() => {
+              const yr = pet.yesterday;
+              const yRw = normalizeRewards(yr.rewards ?? {});
+              const yCharm = rewardTotal(yRw, '魅力');
+              const yIntel = rewardTotal(yRw, '智力');
+              const yStr = rewardTotal(yRw, '力量');
+              const yPts = rewardTotal(yRw, '工分');
+              return (
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      昨日（{yr.day}）学{yr.study} · 打{yr.work} · 冒{yr.adventure}
+                      {yr.pk > 0 ? ` · PK ${yr.pkWin}胜${yr.pkLoss}负` : ''}
+                    </span>
+                    <span
+                      className="tabular-nums font-semibold"
+                      style={{
+                        color: yr.goldDelta >= 0 ? 'var(--tint-green-text)' : 'var(--tint-red-text)',
+                      }}
+                    >
+                      {yr.goldDelta >= 0 ? '+' : '−'}
+                      {Math.abs(yr.goldDelta)} 金币
+                    </span>
+                  </div>
+                  <div className="tabular-nums flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11px] text-[var(--label-tertiary)]">
+                    <span>魅力 +{yCharm}</span>
+                    <span>智力 +{yIntel}</span>
+                    <span>力量 +{yStr}</span>
+                    <span>工分 +{yPts}</span>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </section>
       </div>
@@ -988,6 +1165,8 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
             onPoke={pokeSpark}
             onToggleBlacklist={toggleSparkBlacklist}
             onSetBlacklist={setSparkBlacklist}
+            onChangeListMode={(sparkListMode) => apply({ sparkListMode })}
+            onUpdateConfig={apply}
             onOpenFriendCache={() => setFriendCacheOpen(true)}
             onPokeMany={pokeSparkMany}
           />
@@ -999,6 +1178,11 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
             onClose={() => setDrawer(null)}
             onUnblock={unblockPk}
             onDismissAlert={dismissAlert}
+            onUpdateConfig={apply}
+            onPkNow={async () => {
+              await pkMutation.mutateAsync();
+            }}
+            pkPending={pkMutation.isPending}
             notifyGranted={notifyGranted}
             onEnableNotify={enableNotify}
           />

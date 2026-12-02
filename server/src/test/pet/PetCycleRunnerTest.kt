@@ -70,6 +70,7 @@ private class FakePetServer : ProtoTransport {
     /** 短任务：开工后立即从 0x975a 消失，只留在 0x9876 出门记录里。 */
     var endImmediatelyOnStart = false
     var historyStoryId = ""
+    var rejectSettle135004 = false
 
     override fun sendPbRaw(uin: String, cmd: String, body: ByteArray, trace: String): ProtoTransport.RawResponse {
         val tail = cmd.substringAfterLast('.')
@@ -266,16 +267,21 @@ private class FakePetServer : ProtoTransport {
                 lastRecallStoryId = storyId
                 val action = PetProtoCodec.firstVarint(req, 2)
                 if (action == 6000L) recallCalls++ else settleCalls++
-                val wasPk = storyId.startsWith("6900_")
-                storyId = ""
-                storyRemainingSec = 0
-                petPb {
-                    msg(1) {
-                        str(7, if (wasPk) "街巷跑腿" else "切菜")
-                        str(12, "")
-                        msg(3) { msg(1) { str(2, "金币"); num(3, if (wasPk) 15 else 120) } }
-                        msg(18) { str(8, if (wasPk) (if (pkWin) "大获全胜" else "惜败") else "完成") }
-                        msg(16) { num(7, 80) }
+                if (action == 1000L && rejectSettle135004) {
+                    retcode = 135004
+                    ByteArray(0)
+                } else {
+                    val wasPk = storyId.startsWith("6900_")
+                    storyId = ""
+                    storyRemainingSec = 0
+                    petPb {
+                        msg(1) {
+                            str(7, if (wasPk) "街巷跑腿" else "切菜")
+                            str(12, "")
+                            msg(3) { msg(1) { str(2, "金币"); num(3, if (wasPk) 15 else 120) } }
+                            msg(18) { str(8, if (wasPk) (if (pkWin) "大获全胜" else "惜败") else "完成") }
+                            msg(16) { num(7, 80) }
+                        }
                     }
                 }
             }
@@ -1238,5 +1244,98 @@ class PetCycleRunnerTest {
         val state = store.loadState("10044")
         assertEquals(setOf("30001", "30002"), state.sparkPokedToday.toSet())
         assertEquals(2, server.pokedUins.size)
+    }
+
+    @Test
+    fun manualRecallInQqClearsPendingWithoutRetryLoop() {
+        val ledger = SqliteAccountLedger(":memory:")
+        ledger.upsertAccount(AccountInfo("10045", "外头召回号", enabled = true))
+        val server = FakePetServer()
+        val (runner, store) = runner(server, ledger)
+        store.saveConfig("10045", baseConfig(workEnabled = true, studyEnabled = false, adventureEnabled = false))
+
+        runner.runOnce("10045", "test")
+        val running = store.loadState("10045").pending
+        assertNotNull(running)
+
+        server.storyId = ""
+        server.storyRemainingSec = 0
+        server.rejectSettle135004 = true
+        val afterRecall = runner.runOnce("10045", "test")
+        assertTrue(afterRecall.detail, afterRecall.ok)
+        val state = store.loadState("10045")
+        assertTrue(state.pending?.storyId != running!!.storyId)
+        assertTrue(state.settledStoryIds.contains(running.storyId))
+    }
+
+    @Test
+    fun recallNowClearsPendingImmediately() {
+        val ledger = SqliteAccountLedger(":memory:")
+        ledger.upsertAccount(AccountInfo("10046", "立即召回号", enabled = true))
+        val server = FakePetServer()
+        val (runner, store) = runner(server, ledger)
+        store.saveConfig("10046", baseConfig(workEnabled = true, studyEnabled = false, adventureEnabled = false))
+
+        runner.runOnce("10046", "test")
+        assertNotNull(store.loadState("10046").pending)
+
+        val recalled = runner.recallNow("10046")
+        assertTrue(recalled)
+        assertEquals(1, server.recallCalls)
+        val state = store.loadState("10046")
+        assertNull(state.pending)
+        assertEquals(1, state.count("recall"))
+        assertTrue(state.lastAction.contains("已手动召回"))
+    }
+
+    @Test
+    fun pkNowRunsImmediatePkAndRecordsHistory() {
+        val ledger = SqliteAccountLedger(":memory:")
+        ledger.upsertAccount(AccountInfo("10047", "手动PK号", enabled = true))
+        val server = FakePetServer()
+        server.hireFriend = "20002" to "friend-pet"
+        val (runner, store) = runner(server, ledger)
+        store.saveConfig("10047", baseConfig(workEnabled = false).copy(pkEnabled = false))
+        store.saveState("10047", store.loadState("10047").copy(day = "2023-11-14", strength = 500, intel = 500, charm = 500))
+
+        val (ok, detail) = runner.pkNow("10047")
+        assertTrue(detail, ok)
+        assertEquals(1, server.startPkCalls)
+        val state = store.loadState("10047")
+        assertEquals(1, state.count("pk"))
+        assertEquals(1, state.pkHistory.size)
+    }
+
+    @Test
+    fun nonWorkingStateDoesNotReuseOldWorkPendingOrMislabelAsWork() {
+        val ledger = SqliteAccountLedger(":memory:")
+        ledger.upsertAccount(AccountInfo("10048", "学习误标号", enabled = true))
+        val server = FakePetServer()
+        val (runner, store) = runner(server, ledger)
+        store.saveConfig("10048", baseConfig(workEnabled = false, studyEnabled = false, adventureEnabled = false))
+        // 旧的在跑登记是 work，但服务器 0x975a 返回一个非打工状态（state=0）且带学习 storyId
+        store.saveState(
+            "10048",
+            store.loadState("10048").copy(
+                day = "2023-11-14",
+                pending = PetPendingStory(
+                    storyId = "6400_old_work",
+                    kind = "work",
+                    name = "切菜",
+                    dispatchedAtMs = 1_700_000_000_000L,
+                    expectedEndAtMs = 1_700_000_600_000L,
+                    durationSec = 600,
+                ),
+            ),
+        )
+        server.storyId = "6100_study_now"
+        server.storyDurationSec = 600
+        server.storyRemainingSec = 500
+
+        val out = runner.runOnce("10048", "test")
+        assertTrue(out.detail, out.ok)
+        val state = store.loadState("10048")
+        assertEquals("study", state.pending?.kind)
+        assertEquals("6100_study_now", state.pending?.storyId)
     }
 }

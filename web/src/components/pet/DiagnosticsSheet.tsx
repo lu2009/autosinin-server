@@ -1,14 +1,19 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { X } from 'lucide-react';
-import { api, PetOverviewDto } from '../../api';
-import { C, clock, durationSeconds, friendlyError, kindLabel } from './petUtils';
-import { PetSheet, ReportCard } from './PetPrimitives';
+import { AlertTriangle, CheckCircle2, Copy, HelpCircle, X, XCircle } from 'lucide-react';
+import { api, PetConfigDto, PetOverviewDto } from '../../api';
+import { C, attrTotal, clock, durationMinutes, durationSeconds, friendlyError, kindLabel, normalizeRewards, rewardTotal } from './petUtils';
+import { PetSheet, ReportCard, Ring } from './PetPrimitives';
+import { SettingNumberRow, SettingSwitchRow } from './SettingsControls';
 
 export function DiagnosticsSheet({
   pet,
   onClose,
   onUnblock,
   onDismissAlert,
+  onUpdateConfig,
+  onPkNow,
+  pkPending,
   notifyGranted,
   onEnableNotify,
 }: {
@@ -16,15 +21,86 @@ export function DiagnosticsSheet({
   onClose: () => void;
   onUnblock: (target?: string) => void;
   onDismissAlert: (id: string) => void;
+  onUpdateConfig: (patch: Partial<PetConfigDto>) => void;
+  onPkNow: () => Promise<void>;
+  pkPending?: boolean;
   notifyGranted: boolean;
   onEnableNotify: () => void;
 }) {
+  const [showPkSettings, setShowPkSettings] = useState(false);
+  const [pkError, setPkError] = useState('');
+  const [snapshotExpanded, setSnapshotExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const nowMs = Date.now();
+  const checks: { title: string; detail: string; verdict: 'ok' | 'warn' | 'fail' | 'unknown' }[] = [
+    {
+      title: '自动托管总开关',
+      detail: pet.config.enabled ? '已开启自动托管。' : '托管已暂停，打开主页「托管中」开关即可恢复。',
+      verdict: pet.config.enabled ? 'ok' : 'warn',
+    },
+    {
+      title: '账号长连接',
+      detail: pet.online ? '账号在线，协议通道正常。' : '当前离线，等待账号上线或进入运行窗口。',
+      verdict: pet.online ? 'ok' : 'fail',
+    },
+    {
+      title: '宠物身份就绪',
+      detail: pet.petId ? `已读取宠物 ${pet.petName || pet.petId}。` : '尚未读取到宠物 ID，请先上线并巡检一次。',
+      verdict: pet.petId ? 'ok' : 'unknown',
+    },
+    {
+      title: '后台调度器',
+      detail: pet.scheduler.running
+        ? `运行中（并发 ${pet.scheduler.accountsInFlight}）。`
+        : '后台调度器未运行，请检查服务端状态。',
+      verdict: pet.scheduler.running ? 'ok' : 'fail',
+    },
+    {
+      title: '最近轮次状态',
+      detail:
+        pet.pausedUntilMs > nowMs
+          ? `手动暂停至 ${clock(pet.pausedUntilMs)}${pet.pauseReason ? `（${pet.pauseReason}）` : ''}。`
+          : pet.lastError
+            ? friendlyError(pet.lastError)
+            : `最近动作：${pet.lastAction || '待命'}`,
+      verdict: pet.pausedUntilMs > nowMs || pet.lastError ? 'warn' : 'ok',
+    },
+    {
+      title: '每日运行窗口',
+      detail: pet.windowStage
+        ? `${pet.windowStage}${pet.dailyWindow ? `（${pet.dailyWindow}）` : ''}`
+        : '常驻运行（未限制每日窗口）。',
+      verdict: pet.windowStage && pet.windowStage.includes('休息') ? 'warn' : 'ok',
+    },
+  ];
+  const passedCount = checks.filter((c) => c.verdict === 'ok').length;
+  const problemCount = checks.filter((c) => c.verdict === 'fail' || c.verdict === 'warn').length;
+  const unknownCount = checks.filter((c) => c.verdict === 'unknown').length;
+
   const runsQuery = useQuery({
     queryKey: ['pet-runs', pet.uin],
     queryFn: () => api.runs(pet.uin, 60),
     staleTime: 5000,
   });
   const petRuns = (runsQuery.data ?? []).filter((r) => r.taskKey.startsWith('pet'));
+  const diagText = [
+    `[AutoSinin 宠物诊断快照]`,
+    `账号: ${pet.uin} (${pet.nickname || '-'}) · 宠物: ${pet.petName || '-'} (${pet.petId || '-'})`,
+    `在线: ${pet.online} · 托管: ${pet.config.enabled} · 窗口: ${pet.dailyWindow || pet.windowStage || '常驻'}`,
+    `调度器: running=${pet.scheduler.running}, inFlight=${pet.scheduler.accountsInFlight}, last=${pet.scheduler.lastCycleDetail || '-'}`,
+    `状态: 体力=${pet.hunger} 清洁=${pet.clean} 心情=${pet.feel} 金币=${pet.gold} (起步=${pet.goldStart}, 变化=${pet.goldDelta ?? Math.round(pet.gold - pet.goldStart)})`,
+    `属性: 力量=${pet.strength} 智力=${pet.intel} 魅力=${pet.charm} · 经验=${pet.expToday}/${pet.expCap} · 疲劳=${pet.fatigueMinutes}m`,
+    `进行中: ${pet.pending ? `${pet.pending.kind}(${pet.pending.name || pet.pending.storyId}) external=${pet.pending.external} hired=${pet.pending.hired}` : '无'}`,
+    `今日日报: ${pet.report?.summary || '无'}`,
+    `昨日日报: ${pet.yesterday?.summary || '无'}`,
+    `PK: 今日=${pet.report?.pk ?? 0}/${pet.config.pkMaxPerDay} 胜率=${pet.report?.pkWinRate ?? 0}% 拉黑=${(pet.pkExcludedUins ?? []).length}`,
+    `最近动作: ${pet.lastAction || '-'}`,
+    `最近结算: ${pet.lastOutcome || '-'}`,
+    `最近错误: ${pet.lastError || '无'}`,
+    `最近运行记录:`,
+    ...petRuns.slice(0, 10).map((r) => `  - [${r.taskKey}] ok=${r.ok} ${r.detail}`),
+  ].join('\n');
   const history = (pet.rewardHistory ?? []).slice(-120);
   const keyOrder = Array.from(new Set(history.map((p) => p.key)))
     .map((key) => {
@@ -68,6 +144,71 @@ export function DiagnosticsSheet({
       }
     >
       <div className="aev-tnum aev-scroll flex-1 overflow-y-auto px-5 pb-10">
+        {/* 体检摘要与逐项核对（对齐 Autoqqpet DiagnosticsScreen） */}
+        <section className="pt-4">
+          <div className="flex items-center gap-4 rounded-[22px] px-4 py-4" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
+            <div className="relative flex h-14 w-14 shrink-0 items-center justify-center">
+              <Ring
+                progress={passedCount / checks.length}
+                tint={problemCount === 0 && unknownCount === 0 ? C.success : C.warning}
+                size={56}
+              />
+              <span className="aev-tnum text-[12px] font-semibold">
+                {passedCount}/{checks.length}
+              </span>
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-[15px] font-semibold">
+                {problemCount > 0
+                  ? `有 ${problemCount} 项需要留意`
+                  : unknownCount > 0
+                    ? `有 ${unknownCount} 项暂时判断不了`
+                    : '一切正常'}
+              </div>
+              <div className="mt-0.5 text-[12px]" style={{ color: C.muted }}>
+                {problemCount > 0 && unknownCount > 0
+                  ? `另有 ${unknownCount} 项暂时判断不了，逐项写在下面。`
+                  : problemCount > 0
+                    ? '逐项原因和处理办法写在下面。'
+                    : unknownCount > 0
+                      ? '缺的数据有了才能判断，逐项写在下面。'
+                      : `全部 ${checks.length} 项通过。`}
+              </div>
+            </div>
+          </div>
+
+          <div className="aev-section-label px-1 pb-2 pt-4">体检</div>
+          <div className="rounded-[20px] px-4 py-1" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
+            {checks.map((ch) => {
+              const Icon =
+                ch.verdict === 'ok'
+                  ? CheckCircle2
+                  : ch.verdict === 'warn'
+                    ? AlertTriangle
+                    : ch.verdict === 'fail'
+                      ? XCircle
+                      : HelpCircle;
+              const tint =
+                ch.verdict === 'ok'
+                  ? C.success
+                  : ch.verdict === 'warn'
+                    ? C.warning
+                    : ch.verdict === 'fail'
+                      ? C.danger
+                      : C.muted;
+              return (
+                <div key={ch.title} className="flex items-start gap-2.5 border-b py-2.5 last:border-b-0" style={{ borderColor: C.line }}>
+                  <Icon className="mt-0.5 h-4 w-4 shrink-0" style={{ color: tint }} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-medium">{ch.title}</div>
+                    <div className="mt-0.5 text-[12px]" style={{ color: C.muted }}>{ch.detail}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
         {(pet.alerts ?? []).length > 0 && (
           <section className="pt-4">
             <div className="aev-section-label px-1 pb-2">提醒</div>
@@ -119,6 +260,37 @@ export function DiagnosticsSheet({
               </div>
             </div>
           </div>
+          <div className="mt-2.5 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSnapshotExpanded((v) => !v)}
+              className="rounded-full px-3 py-1.5 text-[12px] font-medium"
+              style={{ background: C.sunken, color: C.ink }}
+            >
+              {snapshotExpanded ? '收起全文' : '查看可复制快照'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(diagText);
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 1800);
+              }}
+              className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-medium"
+              style={{ background: C.sunken, color: copied ? C.success : C.accent }}
+            >
+              <Copy className="h-3.5 w-3.5" />
+              {copied ? '已复制' : '复制全文'}
+            </button>
+          </div>
+          {snapshotExpanded && (
+            <pre
+              className="mt-2 max-h-[260px] overflow-auto rounded-[14px] p-3 text-[11px] leading-relaxed"
+              style={{ background: C.sunken, color: C.ink }}
+            >
+              {diagText}
+            </pre>
+          )}
         </section>
 
         {pet.report ? (
@@ -143,24 +315,38 @@ export function DiagnosticsSheet({
               {(pet.reports ?? []).slice(-7).map((r) => {
                 const max = Math.max(1, ...(pet.reports ?? []).slice(-7).map((x) => Math.abs(x.goldDelta)));
                 const width = Math.max(4, Math.round((Math.abs(r.goldDelta) / max) * 100));
+                const rw = normalizeRewards(r.rewards ?? {});
+                const pts = rewardTotal(rw, '工分');
+                const attrs = attrTotal(rw, '');
+                const busy = r.studyMinutes + r.workMinutes + r.adventureMinutes;
                 return (
-                  <div key={r.day} className="flex items-center gap-2 py-1.5 text-[12px]">
-                    <span className="aev-tnum w-[70px]" style={{ color: C.muted }}>
-                      {r.day.slice(5)}
-                    </span>
-                    <span className="aev-tnum w-10" style={{ color: C.muted }}>
-                      {r.study + r.work + r.adventure} 次
-                    </span>
-                    <div className="h-2 flex-1 overflow-hidden rounded-full" style={{ background: C.sunken }}>
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${width}%`, background: r.goldDelta >= 0 ? C.success : C.danger }}
-                      />
+                  <div key={r.day} className="border-b py-2 last:border-b-0" style={{ borderColor: C.line }}>
+                    <div className="flex items-center gap-2 text-[12px]">
+                      <span className="aev-tnum w-[56px]" style={{ color: C.muted }}>
+                        {r.day.slice(5)}
+                      </span>
+                      <span className="aev-tnum w-[84px]" style={{ color: C.muted }}>
+                        学{r.study} 打{r.work} 冒{r.adventure}
+                      </span>
+                      <div className="h-2 flex-1 overflow-hidden rounded-full" style={{ background: C.sunken }}>
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${width}%`, background: r.goldDelta >= 0 ? C.success : C.danger }}
+                        />
+                      </div>
+                      <span className="aev-tnum w-14 text-right font-semibold" style={{ color: r.goldDelta >= 0 ? C.success : C.danger }}>
+                        {r.goldDelta >= 0 ? '+' : '−'}
+                        {Math.abs(r.goldDelta)}
+                      </span>
                     </div>
-                    <span className="aev-tnum w-12 text-right" style={{ color: r.goldDelta >= 0 ? C.success : C.danger }}>
-                      {r.goldDelta >= 0 ? '+' : ''}
-                      {r.goldDelta}
-                    </span>
+                    {(busy > 0 || pts > 0 || attrs > 0 || r.pk > 0) && (
+                      <div className="mt-0.5 flex flex-wrap gap-2 pl-[56px] text-[11px]" style={{ color: C.faint }}>
+                        {busy > 0 && <span>忙 {durationMinutes(busy)}</span>}
+                        {attrs > 0 && <span>属性 +{attrs}</span>}
+                        {pts > 0 && <span>工分 +{pts}</span>}
+                        {r.pk > 0 && <span>PK {r.pk}场赢{r.pkWin}</span>}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -190,54 +376,197 @@ export function DiagnosticsSheet({
 
         <section className="pt-5">
           <div className="aev-section-label px-1 pb-2">计数</div>
-          <div className="flex flex-wrap gap-1.5">
-            {Object.entries(pet.counters).map(([k, v]) => (
-              <span key={k} className="aev-pill" style={{ background: C.sunken, color: C.ink }}>
-                {k} <span className="aev-tnum">{v}</span>
-              </span>
-            ))}
-            {Object.keys(pet.counters).length === 0 && (
-              <span className="text-[13px]" style={{ color: C.muted }}>
-                今天还没有计数
-              </span>
-            )}
-          </div>
+          {(() => {
+            const COUNTER_LABELS: Record<string, string> = {
+              study: '学习',
+              work: '打工',
+              adventure: '冒险',
+              pk: 'PK',
+              pk_win: 'PK 胜',
+              pk_loss: 'PK 负',
+              feed: '喂食',
+              bath: '洗澡',
+              hire: '雇佣',
+              recall: '召回',
+              spark: '火花踩踩',
+              friend_care: '好友代照顾',
+              friend_oneclick: '一键照顾',
+              coin_bag: '福袋',
+              checkin: '签到',
+              mail_claim: '领邮件',
+              daily_item: '每日道具',
+              diary_like_try: '日志点赞',
+              vip_gift: '会员礼包',
+              friend_visit: '拜访好友',
+              friend_poke: '好友踩踩',
+              friend_pat: '摸摸好友',
+              adv_gold: '冒险金币',
+              adv_nogold_streak: '冒险连续零金',
+              error: '异常',
+            };
+            const shownCounters = Object.entries(pet.counters ?? {}).filter(
+              ([k, v]) => !k.includes('-') && v > 0,
+            );
+            return (
+              <div className="flex flex-wrap gap-1.5">
+                {shownCounters.map(([k, v]) => (
+                  <span key={k} className="aev-pill" style={{ background: C.sunken, color: C.ink }}>
+                    {COUNTER_LABELS[k] ?? k} <span className="aev-tnum">{v}</span>
+                  </span>
+                ))}
+                {shownCounters.length === 0 && (
+                  <span className="text-[13px]" style={{ color: C.muted }}>
+                    今天还没有计数
+                  </span>
+                )}
+              </div>
+            );
+          })()}
         </section>
 
         <section className="pt-5">
-          <div className="aev-section-label px-1 pb-2">PK</div>
-          <div className="rounded-[22px] px-4 py-3" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
-            <div className="flex items-end justify-between">
-              <div>
-                <div className="text-[12px]" style={{ color: C.muted }}>
-                  今日胜率
-                </div>
-                <div className="aev-tnum text-[24px] font-semibold">{pet.report.pkWinRate ?? 0}%</div>
-              </div>
-              <div className="text-right text-[12px]" style={{ color: C.muted }}>
-                {pet.report.pkWin ?? 0} 胜 / {pet.report.pkLoss ?? 0} 负
-              </div>
+          <div className="flex items-center justify-between px-1 pb-2">
+            <span className="aev-section-label">PK</span>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                disabled={!pet.online || pkPending}
+                onClick={async () => {
+                  setPkError('');
+                  try {
+                    await onPkNow();
+                  } catch (e) {
+                    setPkError(e instanceof Error ? e.message : String(e));
+                  }
+                }}
+                className="rounded-full px-2.5 py-1 text-[12px] font-medium disabled:opacity-50"
+                style={{ background: C.sunken, color: C.ink }}
+              >
+                {pkPending ? 'PK 中…' : '打一场 PK'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPkSettings((v) => !v)}
+                className="text-[12px] font-medium"
+                style={{ color: C.accent }}
+              >
+                {showPkSettings ? '收起设置' : 'PK 设置'}
+              </button>
             </div>
-            {(pet.pkHistory ?? []).slice(-8).reverse().map((r) => (
-              <div key={`${r.uin}-${r.atMs}`} className="mt-2 flex items-center gap-2 border-t pt-2 text-[12px]" style={{ borderColor: C.line }}>
-                <span
-                  className="aev-pill"
-                  style={{
-                    background: r.won ? `color-mix(in srgb, ${C.success} 14%, transparent)` : `color-mix(in srgb, ${C.danger} 14%, transparent)`,
-                    color: r.won ? C.success : C.danger,
-                  }}
-                >
-                  {r.won == null ? '?' : r.won ? '胜' : '负'}
-                </span>
-                <span className="min-w-0 flex-1 truncate">{r.name || r.uin}</span>
-                <span className="aev-tnum" style={{ color: C.muted }}>
-                  {r.power}
-                </span>
-                <span className="aev-tnum" style={{ color: C.faint }}>
-                  {clock(r.atMs)}
-                </span>
+          </div>
+          {pkError && (
+            <div className="mb-2 rounded-xl px-3 py-2 text-[12px]" style={{ background: `color-mix(in srgb, ${C.danger} 10%, transparent)`, color: C.danger }}>
+              {pkError}
+            </div>
+          )}
+          <div className="rounded-[22px] px-4 py-3" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
+            {(() => {
+              const ownPower = pet.strength + pet.intel + pet.charm;
+              const maxEnemyPower = ownPower > 0 ? Math.floor((ownPower * pet.config.pkMarginPct) / 100) : 0;
+              return (
+                <div className="flex items-end justify-between gap-2">
+                  <div>
+                    <div className="text-[12px]" style={{ color: C.muted }}>
+                      今日胜率 · 已打 {pet.report.pk ?? 0}/{pet.config.pkMaxPerDay} 场
+                    </div>
+                    <div className="aev-tnum text-[24px] font-semibold">{pet.report.pkWinRate ?? 0}%</div>
+                  </div>
+                  <div className="text-right text-[12px]" style={{ color: C.muted }}>
+                    <div>{pet.report.pkWin ?? 0} 胜 / {pet.report.pkLoss ?? 0} 负</div>
+                    {ownPower > 0 && (
+                      <div className="aev-tnum mt-0.5">
+                        我方战力 {ownPower} · 挑 ≤{maxEnemyPower}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {showPkSettings && (
+              <div className="mt-3 space-y-1 border-t pt-2" style={{ borderColor: C.line }}>
+                <SettingSwitchRow
+                  label="空闲自动 PK"
+                  onHint="空闲时按设定概率挑选战力低于门槛的好友对战。"
+                  offHint="关闭自动 PK。"
+                  checked={pet.config.pkEnabled}
+                  onChange={(v) => onUpdateConfig({ pkEnabled: v })}
+                />
+                {pet.config.pkEnabled && (
+                  <>
+                    <SettingSwitchRow
+                      label="输给对手自动拉黑"
+                      onHint="PK 落败后将该好友加入 PK 排除名单。"
+                      offHint="落败不拉黑对手。"
+                      checked={pet.config.pkBlacklistOnLoss}
+                      onChange={(v) => onUpdateConfig({ pkBlacklistOnLoss: v })}
+                    />
+                    <SettingNumberRow
+                      label="每日 PK 上限"
+                      value={pet.config.pkMaxPerDay}
+                      min={1}
+                      max={50}
+                      unit="场"
+                      presets={[3, 5, 10]}
+                      onChange={(v) => onUpdateConfig({ pkMaxPerDay: v })}
+                    />
+                    <SettingNumberRow
+                      label="空闲触发概率"
+                      value={pet.config.pkChancePercent}
+                      min={1}
+                      max={100}
+                      unit="%"
+                      presets={[15, 30, 50, 100]}
+                      onChange={(v) => onUpdateConfig({ pkChancePercent: v })}
+                    />
+                    <SettingNumberRow
+                      label="对手战力上限比例"
+                      hint="只挑战战力 ≤ 我方该百分比的好友"
+                      value={pet.config.pkMarginPct}
+                      min={10}
+                      max={200}
+                      unit="%"
+                      presets={[70, 85, 95]}
+                      onChange={(v) => onUpdateConfig({ pkMarginPct: v })}
+                    />
+                  </>
+                )}
               </div>
-            ))}
+            )}
+
+            {(pet.pkHistory ?? []).slice(-10).reverse().map((r) => {
+              const rewardText = Object.entries(r.rewards ?? {})
+                .filter(([, v]) => v !== 0)
+                .map(([k, v]) => `${k}${v > 0 ? `+${v}` : v}`)
+                .join(' ');
+              return (
+                <div key={`${r.uin}-${r.atMs}`} className="mt-2 flex items-center gap-2 border-t pt-2 text-[12px]" style={{ borderColor: C.line }}>
+                  <span
+                    className="aev-pill shrink-0"
+                    style={{
+                      background: r.won ? `color-mix(in srgb, ${C.success} 14%, transparent)` : `color-mix(in srgb, ${C.danger} 14%, transparent)`,
+                      color: r.won ? C.success : C.danger,
+                    }}
+                  >
+                    {r.won == null ? '?' : r.won ? '胜' : '负'}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">{r.name || r.uin}</div>
+                    {(r.title || rewardText) && (
+                      <div className="truncate text-[11px]" style={{ color: C.muted }}>
+                        {[r.title, rewardText].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
+                  </div>
+                  <span className="aev-tnum shrink-0" style={{ color: C.muted }}>
+                    {r.power}
+                  </span>
+                  <span className="aev-tnum shrink-0" style={{ color: C.faint }}>
+                    {clock(r.atMs)}
+                  </span>
+                </div>
+              );
+            })}
             {(pet.pkHistory ?? []).length === 0 && (
               <div className="mt-2 text-[12px]" style={{ color: C.muted }}>
                 还没有 PK 记录
@@ -246,14 +575,17 @@ export function DiagnosticsSheet({
             {(pet.pkExcludedUins ?? []).length > 0 && (
               <div className="mt-3 border-t pt-2" style={{ borderColor: C.line }}>
                 <div className="text-[12px]" style={{ color: C.muted }}>
-                  已拉黑 {pet.pkExcludedUins.length} 人
+                  已拉黑 {pet.pkExcludedUins.length} 人（点击解除）
                 </div>
                 <div className="mt-1 flex flex-wrap gap-1.5">
-                  {pet.pkExcludedUins.map((u) => (
-                    <button key={u} type="button" className="aev-pill" style={{ background: C.sunken, color: C.ink }} onClick={() => onUnblock(u)}>
-                      {u} · 解除
-                    </button>
-                  ))}
+                  {pet.pkExcludedUins.map((u) => {
+                    const nick = (pet.pkHistory ?? []).find((h) => h.uin === u)?.name;
+                    return (
+                      <button key={u} type="button" className="aev-pill" style={{ background: C.sunken, color: C.ink }} onClick={() => onUnblock(u)}>
+                        {nick ? `${nick} (${u})` : u} · 解除
+                      </button>
+                    );
+                  })}
                 </div>
                 <button type="button" className="mt-2 text-[12px]" style={{ color: C.accent }} onClick={() => onUnblock()}>
                   清空名单

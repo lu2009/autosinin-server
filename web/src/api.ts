@@ -468,6 +468,8 @@ export interface PetOverviewDto {
   advCapObserved: number;
   advEvLive: number;
   goldStart: number;
+  goldDelta?: number;
+  goldCurve?: { atMs: number; gold: number }[];
   expToday: number;
   expCap: number;
   fatigueMinutes: number;
@@ -570,6 +572,14 @@ export const api = {
   petOverview: (uin: string) => request<PetOverviewDto>(`/api/accounts/${encodeURIComponent(uin)}/pet`),
   petRun: (uin: string) =>
     request<RunAcceptedDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/run`, {
+      method: 'POST',
+    }),
+  petRecall: (uin: string) =>
+    request<PetOverviewDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/recall`, {
+      method: 'POST',
+    }),
+  petPk: (uin: string) =>
+    request<PetOverviewDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/pk`, {
       method: 'POST',
     }),
   petDismissAlert: (uin: string, id: string) =>

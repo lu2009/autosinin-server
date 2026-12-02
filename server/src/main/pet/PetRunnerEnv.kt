@@ -25,20 +25,30 @@ internal class PetRunnerEnv(
     ): PetAccountState {
         val gold = values.gold.roundToLong().coerceAtLeast(0)
         val previous = state.lastObservedGold
+        val hadBaseline = state.hasGoldBaseline()
         var next = state.copy(
             values = PetValuesSnapshot(values.feel, values.hunger, values.clean, values.total, values.gold),
             valuesAtMs = nowMs,
             lastObservedGold = gold,
         )
-        if (next.dayStartGold <= 0L) {
+        if (!hadBaseline) {
             next = next.copy(dayStartGold = gold)
-        } else if (previous > 0L) {
+        } else {
             // 只拿“上次观测以来”的自家支出解释跌幅；观测后清零（对齐原 GoldBaseline 口径）。
             val adjusted = PetGoldBaseline.adjusted(next.dayStartGold, previous, next.selfSpendSinceObserved, gold)
             if (adjusted.unexplained > 0) {
                 next = next.copy(dayStartGold = adjusted.newStart)
                 log(TAG, "uin=${state.petId} 金币基线校正：手动消费 ${adjusted.unexplained}，新基线 ${adjusted.newStart}")
             }
+        }
+        val lastPoint = next.goldCurve.lastOrNull()
+        val shouldRecordCurve = lastPoint == null ||
+            (nowMs - lastPoint.atMs) >= 600_000L ||
+            kotlin.math.abs(gold - lastPoint.gold) >= 50L
+        if (shouldRecordCurve) {
+            next = next.copy(
+                goldCurve = (next.goldCurve + PetGoldPoint(nowMs, gold)).takeLast(PetAccountState.MAX_GOLD_CURVE_POINTS),
+            )
         }
         return next.copy(selfSpendSinceObserved = 0)
     }

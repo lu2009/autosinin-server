@@ -29,6 +29,31 @@ internal class PetSocialRunner(
         }
         if (cfg.pkMaxPerDay >= 0 && !PetCaps.allows(stateIn.count("pk"), cfg.pkMaxPerDay)) return stateIn
         if (env.random.nextInt(100) >= cfg.pkChancePercent.coerceIn(0, 100)) return stateIn
+        return executePk(apis, cfg, stateIn, nowMs, actions)
+    }
+
+    /** 手动触发打一场 PK（对齐 Autoqqpet FriendCommands "pk"）。 */
+    fun pkNow(uin: String): Pair<Boolean, String> {
+        val apis = env.runtime.apis(uin)
+        val cfg = env.store.loadConfig(uin)
+        val state = env.store.loadState(uin)
+        val nowMs = env.clock()
+        val actions = ArrayList<String>()
+        val beforeCount = state.count("pk")
+        val next = executePk(apis, cfg, state, nowMs, actions)
+        if (next != state) env.store.saveState(uin, next)
+        val ok = next.count("pk") > beforeCount
+        val detail = actions.lastOrNull() ?: if (ok) "PK 完成" else "未开成 PK"
+        return ok to detail
+    }
+
+    private fun executePk(
+        apis: PetApis,
+        cfg: PetPolicyConfig,
+        stateIn: PetAccountState,
+        nowMs: Long,
+        actions: MutableList<String>,
+    ): PetAccountState {
 
         val ownPower = (stateIn.strength + stateIn.intel + stateIn.charm).takeIf { it > 0 }
             ?: PetResult.read { apis.profile.pkPower() }.getOrNull()?.power

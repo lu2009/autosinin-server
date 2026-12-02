@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { PetDayReportDto, PetTimelineEventDto } from '../../api';
-import { C, Mood, clock, durationMinutes, durationSeconds, kindIcon, kindLabel, kindTint } from './petUtils';
+import { C, Mood, clock, durationMinutes, durationSeconds, kindIcon, kindLabel, kindTint, normalizeRewards, rewardTotal } from './petUtils';
 
 export const PetDrawerNavContext = createContext<ReactNode>(null);
 
@@ -300,34 +300,92 @@ export function TimelineRow({ event, live, last }: { event: PetTimelineEventDto;
 }
 
 export function ReportCard({ title, report }: { title: string; report: PetDayReportDto }) {
-  const rows: { k: string; v: string; tint?: string }[] = [];
-  if (report.goldDelta !== 0) rows.push({ k: '金币', v: `${report.goldDelta > 0 ? '+' : ''}${report.goldDelta}`, tint: C.work });
-  if (report.studyMinutes > 0) rows.push({ k: '学习', v: durationMinutes(report.studyMinutes), tint: C.study });
-  if (report.workMinutes > 0) rows.push({ k: '打工', v: durationMinutes(report.workMinutes), tint: C.work });
-  if (report.adventure > 0) rows.push({ k: '冒险', v: `${report.adventure} 次`, tint: C.adventure });
-  if (report.pk > 0) rows.push({ k: 'PK', v: `${report.pk} 场` });
-  if (report.friendCare > 0) rows.push({ k: '互助', v: `${report.friendCare} 次`, tint: C.care });
+  const up = report.goldDelta >= 0;
+  const busyMin = report.studyMinutes + report.workMinutes + report.adventureMinutes;
+  const goldSign = up ? `赚了 ${report.goldDelta}` : `花了 ${-report.goldDelta}`;
+  const headline = busyMin <= 0 ? `基本在休息，金币${goldSign}。` : `忙了 ${durationMinutes(busyMin)}，金币${goldSign}。`;
+  const rewards = normalizeRewards(report.rewards ?? {});
+  const extras: string[] = [];
+  if (report.pk > 0) extras.push(`PK ${report.pk} 场赢 ${report.pkWin}`);
+  if (report.hires > 0) extras.push(`雇佣 ${report.hires} 次`);
+  if (report.friendCare > 0) extras.push(`帮好友 ${report.friendCare} 次`);
+  if (report.coinBags > 0) extras.push(`福袋 ${report.coinBags} 个`);
+
   return (
     <div className="aev-card flex-1 p-4">
-      <div className="text-[12px] font-semibold tracking-wider uppercase" style={{ color: C.muted }}>
-        {title}
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="text-[12px] font-semibold tracking-wider uppercase" style={{ color: C.muted }}>
+          {title}
+        </div>
+        <div className="aev-tnum text-[12px]" style={{ color: C.muted }}>
+          {report.day}
+        </div>
       </div>
-      <div className="mt-2.5 flex flex-col gap-1.5">
-        {rows.length === 0 ? (
-          <span className="text-[12.5px]" style={{ color: C.faint }}>
-            还没开始呢
-          </span>
-        ) : (
-          rows.map((r) => (
-            <div key={r.k} className="flex items-baseline justify-between text-[13px]">
-              <span style={{ color: C.muted }}>{r.k}</span>
-              <span className="aev-tnum font-semibold" style={{ color: r.tint ?? C.ink }}>
-                {r.v}
-              </span>
-            </div>
-          ))
-        )}
+      <div className="mt-1.5 text-[13px] font-semibold" style={{ color: C.ink }}>
+        {headline}
       </div>
+
+      {/* 第一排：学习 / 打工 / 冒险 / 金币 */}
+      <div className="mt-3 grid grid-cols-4 gap-2">
+        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
+          <div className="text-[11px]" style={{ color: C.muted }}>学习</div>
+          <div className="aev-tnum mt-0.5 text-[14px] font-semibold" style={{ color: C.study }}>
+            {report.study}<span className="ml-0.5 text-[11px] font-normal" style={{ color: C.muted }}>次</span>
+          </div>
+        </div>
+        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
+          <div className="text-[11px]" style={{ color: C.muted }}>打工</div>
+          <div className="aev-tnum mt-0.5 text-[14px] font-semibold" style={{ color: C.work }}>
+            {report.work}<span className="ml-0.5 text-[11px] font-normal" style={{ color: C.muted }}>次</span>
+          </div>
+        </div>
+        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
+          <div className="text-[11px]" style={{ color: C.muted }}>冒险</div>
+          <div className="aev-tnum mt-0.5 text-[14px] font-semibold" style={{ color: C.adventure }}>
+            {report.adventure}<span className="ml-0.5 text-[11px] font-normal" style={{ color: C.muted }}>次</span>
+          </div>
+        </div>
+        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
+          <div className="text-[11px]" style={{ color: C.muted }}>金币</div>
+          <div className="aev-tnum mt-0.5 text-[14px] font-semibold" style={{ color: up ? C.success : C.danger }}>
+            {up ? '+' : '−'}{Math.abs(report.goldDelta)}
+          </div>
+        </div>
+      </div>
+
+      {/* 第二排：实收涨幅（魅力 / 智力 / 力量 / 工分，固定口径，没有就是 +0） */}
+      <div className="mt-2 grid grid-cols-4 gap-2">
+        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
+          <div className="text-[11px]" style={{ color: C.muted }}>魅力</div>
+          <div className="aev-tnum mt-0.5 text-[13px] font-semibold" style={{ color: C.care }}>
+            +{rewardTotal(rewards, '魅力')}
+          </div>
+        </div>
+        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
+          <div className="text-[11px]" style={{ color: C.muted }}>智力</div>
+          <div className="aev-tnum mt-0.5 text-[13px] font-semibold" style={{ color: C.study }}>
+            +{rewardTotal(rewards, '智力')}
+          </div>
+        </div>
+        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
+          <div className="text-[11px]" style={{ color: C.muted }}>力量</div>
+          <div className="aev-tnum mt-0.5 text-[13px] font-semibold" style={{ color: C.adventure }}>
+            +{rewardTotal(rewards, '力量')}
+          </div>
+        </div>
+        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
+          <div className="text-[11px]" style={{ color: C.muted }}>工分</div>
+          <div className="aev-tnum mt-0.5 text-[13px] font-semibold" style={{ color: C.work }}>
+            +{rewardTotal(rewards, '工分')}
+          </div>
+        </div>
+      </div>
+
+      {extras.length > 0 && (
+        <div className="mt-2.5 text-[12px]" style={{ color: C.muted }}>
+          {extras.join(' · ')}
+        </div>
+      )}
     </div>
   );
 }

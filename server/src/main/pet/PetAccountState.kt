@@ -1,6 +1,8 @@
 package io.github.luna.autosinin.server.pet
 
+import io.github.luna.autosinin.protocol.pet.PetParsers
 import kotlinx.serialization.Serializable
+import kotlin.math.roundToLong
 
 /** 最近一次读到的可选条目（排班编辑用；不参与执行）。 */
 @Serializable
@@ -424,6 +426,13 @@ data class PetSparkSnapshot(
     val atMs: Long = 0,
 )
 
+/** 金币曲线采样点（对齐 Autoqqpet `gold_curve`）。 */
+@Serializable
+data class PetGoldPoint(
+    val atMs: Long,
+    val gold: Long,
+)
+
 /** 一场 PK 的本地记录（界面胜率/最近对手用）。 */
 @Serializable
 data class PetPkRecord(
@@ -516,9 +525,11 @@ data class PetAccountState(
     val dailyExpCap: Long = 0,
     val dailyExpAtMs: Long = 0,
 
-    /** 当日基线：用于求解器“不亏损”约束与手动消费校正。 */
-    val dayStartGold: Long = 0,
+    /** 当日基线：用于求解器“不亏损”约束与手动消费校正（-1 表示今日尚未读到过）。 */
+    val dayStartGold: Long = -1L,
     val lastObservedGold: Long = 0,
+    /** 今日金币曲线采样点（≥10 分钟或变动≥50 记一点，最多 160 点）。 */
+    val goldCurve: List<PetGoldPoint> = emptyList(),
     /** 当日累计模块支出（预算/日上限用）。 */
     val moduleSpendGold: Long = 0,
     /** 上次观测金币以来的模块支出（基线校正用，观测后清零）。 */
@@ -654,9 +665,39 @@ data class PetAccountState(
 
     fun addRewards(rewards: Map<String, Long>): PetAccountState {
         if (rewards.isEmpty()) return this
-        val merged = rewardsToday.toMutableMap()
-        rewards.forEach { (k, v) -> merged[k] = (merged[k] ?: 0L) + v }
+        val merged = normalizedRewards().toMutableMap()
+        rewards.forEach { (k, v) ->
+            if (v == 0L) return@forEach
+            val clean = PetParsers.cleanRewardName(k) ?: return@forEach
+            merged[clean] = (merged[clean] ?: 0L) + v
+        }
         return copy(rewardsToday = merged)
+    }
+
+    /** 归一口径后的今日实收（存量脏名/变体名折回本体并滤掉不合规条目）。 */
+    fun normalizedRewards(): Map<String, Long> {
+        if (rewardsToday.isEmpty()) return emptyMap()
+        val folded = LinkedHashMap<String, Long>()
+        rewardsToday.forEach { (k, v) ->
+            if (v == 0L) return@forEach
+            val clean = PetParsers.cleanRewardName(k) ?: return@forEach
+            folded[clean] = (folded[clean] ?: 0L) + v
+        }
+        return folded
+    }
+
+    /** 是否已有今日起始金币基线（兼容旧存档 dayStartGold==0 且未观测过的情况）。 */
+    fun hasGoldBaseline(): Boolean =
+        dayStartGold > 0L || (dayStartGold == 0L && (valuesAtMs > 0L || lastObservedGold > 0L))
+
+    /** 对外暴露的今日起始金币；-1 表示今天尚未读到过（对齐 Autoqqpet）。 */
+    fun effectiveGoldStart(): Long = if (hasGoldBaseline()) dayStartGold else -1L
+
+    /** 今日金币净变化；尚未建立基线或未观测到余额时为 0（对齐 Autoqqpet）。 */
+    fun goldDelta(endGold: Long = values.gold.roundToLong()): Long {
+        val start = effectiveGoldStart()
+        val hasObservedNow = valuesAtMs > 0L || lastObservedGold > 0L || endGold > 0L
+        return if (start >= 0L && endGold >= 0L && hasObservedNow) endGold - start else 0L
     }
 
     fun addEvent(event: PetTimelineEvent): PetAccountState =
@@ -845,7 +886,9 @@ data class PetAccountState(
         val study = count("study")
         val work = count("work")
         val adventure = count("adventure")
-        val goldDelta = endGold - dayStartGold
+        val start = effectiveGoldStart()
+        val goldDelta = if (start >= 0L && endGold >= 0L) endGold - start else 0L
+        val cleanRewards = normalizedRewards()
         val parts = ArrayList<String>()
         if (study > 0) parts += "学习${study}次/${minutesByKind["study"] ?: 0}分"
         if (work > 0) parts += "打工${work}次/${minutesByKind["work"] ?: 0}分"
@@ -868,10 +911,10 @@ data class PetAccountState(
             workMinutes = minutesByKind["work"] ?: 0,
             adventureMinutes = minutesByKind["adventure"] ?: 0,
             fatigueMinutes = fatigueMinutes,
-            goldStart = dayStartGold,
+            goldStart = start,
             goldEnd = endGold,
             goldDelta = goldDelta,
-            rewards = rewardsToday,
+            rewards = cleanRewards,
             hires = count("hire"),
             friendCare = count("friend_care"),
             oneClick = count("friend_oneclick"),
@@ -898,11 +941,15 @@ data class PetAccountState(
         } else {
             advEvLive
         }
+        val hasStartGold = valuesAtMs > 0L || currentGold > 0L
+        val nextStartGold = if (hasStartGold) currentGold.coerceAtLeast(0L) else -1L
+        val nextCurve = if (hasStartGold) listOf(PetGoldPoint(nowMs, currentGold.coerceAtLeast(0L))) else emptyList()
         return copy(
             day = day,
             valuesAtMs = 0,
-            dayStartGold = currentGold.coerceAtLeast(0),
+            dayStartGold = nextStartGold,
             lastObservedGold = currentGold.coerceAtLeast(0),
+            goldCurve = nextCurve,
             moduleSpendGold = 0,
             selfSpendSinceObserved = 0,
             startedStoryIds = emptyList(),
@@ -964,5 +1011,6 @@ data class PetAccountState(
         const val MAX_TIMELINE = 60
         const val MAX_STARTED_IDS = 100
         const val MAX_COUNTED_IDS = 100
+        const val MAX_GOLD_CURVE_POINTS = 160
     }
 }

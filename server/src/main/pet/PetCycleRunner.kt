@@ -68,6 +68,12 @@ class PetCycleRunner(
 
     fun pokeSparkNow(uin: String, target: String): Boolean = social.pokeSparkNow(uin, target)
 
+    fun recallNow(uin: String): Boolean =
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock { story.recallNow(uin) }
+
+    fun pkNow(uin: String): Pair<Boolean, String> =
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock { social.pkNow(uin) }
+
     private fun runOnceLocked(uin: String, trigger: String): PetCycleOutcome {
         val startedAt = clock()
         val cfg = store.loadConfig(uin)
