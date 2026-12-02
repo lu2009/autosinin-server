@@ -1069,10 +1069,28 @@ export function SettingsSheet({
         render: (d) => (
           <SettingSwitchRow
             label="自动领金币袋"
-            onHint={`每 ${d.coinBagEveryMin} 分钟检查一次，每日上限 ${d.coinBagMaxPerDay} 次。`}
+            onHint={`每 ${d.coinBagEveryMin} 分钟检查一次，${d.coinBagMaxPerDay < 0 ? '每日不限次数' : `每日上限 ${d.coinBagMaxPerDay} 次`}。`}
             offHint="不自动领取金币袋。"
             checked={d.coinBagEnabled}
             onChange={(v) => set('coinBagEnabled', v)}
+          />
+        ),
+      },
+      {
+        id: 'coinBagEveryMin',
+        group: '每日白捡',
+        searchText: '金币袋探测间隔 扫描间隔 jbd jg',
+        visible: (d) => d.coinBagEnabled,
+        render: (d) => (
+          <SettingNumberRow
+            label="金币袋探测间隔"
+            hint="每隔多少分钟扫描一次自己与好友的金币袋；到点提前唤醒，默认 5 分钟"
+            value={d.coinBagEveryMin}
+            min={1}
+            max={60}
+            unit="分钟"
+            presets={[1, 3, 5, 10]}
+            onChange={(v) => set('coinBagEveryMin', v)}
           />
         ),
       },
@@ -1084,11 +1102,12 @@ export function SettingsSheet({
         render: (d) => (
           <SettingNumberRow
             label="金币袋每日上限"
+            hint="-1 表示不限次数（默认）；正数限制每日最多领几次"
             value={d.coinBagMaxPerDay}
-            min={1}
+            min={-1}
             max={50}
             unit="次"
-            presets={[3, 5, 10]}
+            presets={[-1, 3, 5, 10]}
             onChange={(v) => set('coinBagMaxPerDay', v)}
           />
         ),

@@ -615,6 +615,27 @@ class PetCycleRunnerTest {
     }
 
     @Test
+    fun coinBagEveryMinPullsNextWakeEarlier() {
+        val ledger = SqliteAccountLedger(":memory:")
+        ledger.upsertAccount(AccountInfo("10042", "福袋定时号", enabled = true))
+        val server = FakePetServer()
+        val (runner, store) = runner(server, ledger)
+        store.saveConfig(
+            "10042",
+            baseConfig(workEnabled = false, coinBagEnabled = true, checkinEnabled = false).copy(
+                coinBagEveryMin = 2,
+                idleRecheckSeconds = 1800,
+            ),
+        )
+
+        val out = runner.runOnce("10042", "test")
+        assertTrue(out.detail, out.ok)
+        val state = store.loadState("10042")
+        assertEquals(1_700_000_000_000L, state.lastCoinBagScanAtMs)
+        assertEquals(1_700_000_000_000L + 2 * 60_000L, state.nextWakeAtMs)
+    }
+
+    @Test
     fun mailUsesBatchClaimResultOnly() {
         val ledger = SqliteAccountLedger(":memory:")
         ledger.upsertAccount(AccountInfo("10015", "信箱号", enabled = true))

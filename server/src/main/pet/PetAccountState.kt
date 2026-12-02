@@ -262,6 +262,8 @@ data class PetPolicyConfig(
         maxActionDelayMs = maxActionDelayMs.coerceAtLeast(minActionDelayMs.coerceAtLeast(0)),
         idleRecheckSeconds = idleRecheckSeconds.coerceIn(60, 24 * 3600),
         pkMaxPerDay = pkMaxPerDay.coerceAtLeast(-1),
+        coinBagMaxPerDay = coinBagMaxPerDay.coerceAtLeast(-1),
+        coinBagEveryMin = coinBagEveryMin.coerceIn(1, 60),
         pkMarginPct = pkMarginPct.coerceIn(1, 200),
         pkChancePercent = pkChancePercent.coerceIn(0, 100),
         nightStartMin = nightStartMin.coerceIn(0, 1439),

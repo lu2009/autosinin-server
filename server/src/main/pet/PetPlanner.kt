@@ -53,18 +53,22 @@ object PetPlanner {
         zone: ZoneId = ZoneId.of("Asia/Shanghai"),
     ): PetDecision {
         val remainingWindowMin = if (windowEndAtMs > nowMs) ((windowEndAtMs - nowMs) / 60_000L).toInt() else Int.MAX_VALUE
-        val jobs = catalog.jobs.filter {
+        val pinnedJobs = if (cfg.preferCareerType > 0) {
+            catalog.jobs.filter { it.careerType == cfg.preferCareerType }.ifEmpty { catalog.jobs }
+        } else {
+            catalog.jobs
+        }
+        val jobs = pinnedJobs.filter {
             it.canDo && affordable(it.staminaCost, it.cleanCost, values) && withinWindow(it.durationMin, remainingWindowMin)
         }
         val courses = catalog.courses.filter {
             it.canDo && (it.fee <= 0 || it.fee <= values.gold) &&
                 affordable(it.staminaCost, it.cleanCost, values) && withinWindow(it.durationMin, remainingWindowMin)
         }
-        val pinnedAdventures = if (cfg.preferAdventureName.isBlank()) {
+        val pinnedAdventures = if (cfg.advMode != "only" || cfg.preferAdventureName.isBlank()) {
             catalog.adventures
         } else {
-            val exact = catalog.adventures.filter { it.name == cfg.preferAdventureName }
-            exact.ifEmpty { catalog.adventures.filter { it.name.contains(cfg.preferAdventureName, ignoreCase = true) } }
+            catalog.adventures.filter { it.name == cfg.preferAdventureName }.ifEmpty { catalog.adventures }
         }
         val adventures = pinnedAdventures.filter {
             it.canDo && affordable(it.staminaCost, it.cleanCost, values) && withinWindow(it.durationMin, remainingWindowMin)
@@ -222,7 +226,6 @@ object PetPlanner {
         val bestCourse = courses.filter { it.durationMin > 0 }
             .filter { cfg.studyAttr.isBlank() || attrCn(it.attr) == cfg.studyAttr || it.attr == Attr.RANDOM }
             .maxByOrNull { courseScore(it) }
-            ?: courses.filter { it.durationMin > 0 }.maxByOrNull { courseScore(it) }
         val bestAdv = adventures.filter { it.durationMin > 0 || it.durationSec > 0 }
             .maxByOrNull { advScore(it) }
 
@@ -276,8 +279,8 @@ object PetPlanner {
         if (want.isBlank()) return c.attrGain.toDouble()
         return when {
             attrCn(c.attr) == want -> c.attrGain.toDouble()
-            c.attr == Attr.RANDOM -> c.attrGain * 0.5
-            else -> c.attrGain * 0.05
+            c.attr == Attr.RANDOM -> c.attrGain / 3.0
+            else -> 0.0
         }
     }
 

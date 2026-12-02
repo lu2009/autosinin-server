@@ -94,6 +94,60 @@ class PetPlannerTest {
         )
         assertTrue(d.kind == PetActionKind.START_WORK || d.kind == PetActionKind.START_STUDY)
     }
+
+    @Test
+    fun preferCareerTypePinsJobsEvenWhenAnotherCareerHasHigherPoints() {
+        val pinnedJob = job.copy(name = "洗盘子", careerType = 3, subEventType = 301, points = 30, income = 80)
+        val higherPointsJob = job.copy(name = "送外卖", careerType = 7, subEventType = 701, points = 60, income = 100)
+        val d = PetPlanner.choose(
+            PetPolicyConfig(goal = PetGoal.POINTS, usePlanner = true, preferCareerType = 3),
+            PetAccountState(dayStartGold = 1000),
+            values,
+            PetCatalog(jobs = listOf(pinnedJob, higherPointsJob)),
+            nowMs = 1_700_000_000_000L,
+        )
+        assertEquals(PetActionKind.START_WORK, d.kind)
+        assertEquals(3L, d.careerType)
+        assertEquals("洗盘子", d.option?.name)
+    }
+
+    @Test
+    fun studyAttrExcludesNonTargetCourses() {
+        val strCourse = course.copy(name = "举重", attr = Attr.STRENGTH, attrGain = 10, subEventType = 102)
+        val greedy = PetPlanner.choose(
+            PetPolicyConfig(goal = PetGoal.ATTR, usePlanner = false, studyAttr = "智力"),
+            PetAccountState(dayStartGold = 1000),
+            values,
+            PetCatalog(courses = listOf(strCourse)),
+            nowMs = 1_700_000_000_000L,
+        )
+        assertEquals(PetActionKind.IDLE, greedy.kind)
+    }
+
+    @Test
+    fun preferAdventureNameOnlyAppliesInOnlyModeAndFallsBackWhenMissing() {
+        val walk = AdventureInfo("附近走走", 401, income = 5, incomeKnown = true, attr = Attr.NONE, attrGain = 0, staminaCost = 2, cleanCost = 2, durationMin = 1, durationSec = 45, canDo = true)
+        val poem = AdventureInfo("诗和远方", 402, income = 200, incomeKnown = true, attr = Attr.NONE, attrGain = 0, staminaCost = 2, cleanCost = 2, durationMin = 120, durationSec = 7200, canDo = true)
+
+        val pinned = PetPlanner.choose(
+            PetPolicyConfig(advMode = "only", goal = PetGoal.GOLD, usePlanner = false, preferAdventureName = "诗和远方"),
+            PetAccountState(dayStartGold = 1000),
+            values,
+            PetCatalog(adventures = listOf(walk, poem)),
+            nowMs = 1_700_000_000_000L,
+        )
+        assertEquals(PetActionKind.START_ADVENTURE, pinned.kind)
+        assertEquals("诗和远方", pinned.option?.name)
+
+        val fallback = PetPlanner.choose(
+            PetPolicyConfig(advMode = "only", goal = PetGoal.GOLD, usePlanner = false, preferAdventureName = "不存在的冒险"),
+            PetAccountState(dayStartGold = 1000),
+            values,
+            PetCatalog(adventures = listOf(walk, poem)),
+            nowMs = 1_700_000_000_000L,
+        )
+        assertEquals(PetActionKind.START_ADVENTURE, fallback.kind)
+    }
 }
 
 class PetSchedulerServiceTest {

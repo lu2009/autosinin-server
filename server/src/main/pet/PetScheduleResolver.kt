@@ -629,8 +629,13 @@ internal class PetScheduleResolver(
             careers.forEach { c ->
                 if (c.careerType > 0) unlockedCareers += PetCareerRef(c.careerType, c.name)
             }
-            val ordered = careers.sortedBy {
-                if (cfg.preferCareerType > 0 && it.careerType == cfg.preferCareerType) 0 else 1
+            val ordered = if (cfg.preferCareerType > 0) {
+                careers.filter { it.careerType == cfg.preferCareerType }.ifEmpty {
+                    env.log(PetRunnerEnv.TAG, "指定的打工职业 ${cfg.preferCareerType} 当前不可用，回退全职业目录")
+                    careers
+                }
+            } else {
+                careers
             }
             val collected = ArrayList<JobInfo>()
             var probed = 0

@@ -142,6 +142,13 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
         return state
     }
 
+    fun coinBagNextAtMs(cfg: PetPolicyConfig, state: PetAccountState): Long? {
+        if (!cfg.coinBagEnabled) return null
+        if (cfg.coinBagMaxPerDay >= 0 && state.count("coin_bag") >= cfg.coinBagMaxPerDay) return null
+        if (state.lastCoinBagScanAtMs <= 0L) return null
+        return state.lastCoinBagScanAtMs + cfg.coinBagEveryMin.coerceIn(1, 60) * 60_000L
+    }
+
     fun runCare(
         apis: PetApis,
         cfg: PetPolicyConfig,

@@ -141,6 +141,10 @@ class PetCycleRunner(
             state = social.maybePollHiredNotices(apis, cfg, state, startedAt, actions)
 
             nextWake = state.nextWakeAtMs.takeIf { it > 0 } ?: (startedAt + cfg.idleRecheckSeconds * 1000L)
+            val bagNextAt = care.coinBagNextAtMs(cfg, state)
+            if (bagNextAt != null && bagNextAt < nextWake) {
+                nextWake = bagNextAt
+            }
         } catch (e: PetGateway.PetServerError) {
             fatal = e
             state = state.bump("error").copy(lastError = e.message.orEmpty().take(300), consecutiveFailures = state.consecutiveFailures + 1)
