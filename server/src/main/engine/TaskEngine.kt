@@ -353,13 +353,13 @@ class TaskEngine(
                         Triple(false, false, "元宝归因失败: ${attr.detail}")
                     } else {
                         val chat = yuanbaoChatTask.run(uin)
-                        val done = runCatching { miniGameStatus.fetchTask(uin, 1052, "元宝")?.done }.getOrNull()
-                        val remoteNote = if (done == true) {
+                        val done = runCatching { miniGameStatus.fetchTask(uin, 1052, "元宝")?.done }.getOrNull() == true
+                        val remoteNote = if (done) {
                             "0x9172 已确认 done"
                         } else {
-                            "0x9172 异步核验中（通常几分钟后转 done）"
+                            "0x9172 异步核验中（待对账转正）"
                         }
-                        Triple(chat.ok, false, "归因 ok; ${chat.detail}; $remoteNote")
+                        Triple(chat.ok && done, chat.ok && !done, "归因 ok; ${chat.detail}; $remoteNote")
                     }
                 }
             }

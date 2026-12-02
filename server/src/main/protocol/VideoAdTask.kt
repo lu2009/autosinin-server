@@ -78,14 +78,16 @@ class VideoAdTask(private val transport: ProtoTransport) {
         }
 
         val refreshResp = transport.sendPbRaw(uin, CMD_REFRESH, REFRESH_BODY, "${uin}_video_refresh_$now")
-        ServerLog.i(TAG, "uin=$uin 0x92d5_0 ${refreshResp.detail}")
+        val refreshRet = refreshResp.bytes?.let { WelfareSignProto.parseOidb(it) }?.retcode
+        ServerLog.i(TAG, "uin=$uin 0x92d5_0 ret=${refreshRet ?: -1} ${refreshResp.detail}")
 
         sleepFn(300L)
 
         val finishResp = transport.sendPbRaw(uin, CMD_FINISH, FINISH_BODY, "${uin}_video_finish_$now")
-        ServerLog.i(TAG, "uin=$uin 0x9379_0 ${finishResp.detail}")
-        if (finishResp.code != 0) {
-            return Result(ok = false, pending = false, detail = "0x9379_0 失败 ${finishResp.detail}")
+        val finishRet = finishResp.bytes?.let { WelfareSignProto.parseOidb(it) }?.retcode
+        ServerLog.i(TAG, "uin=$uin 0x9379_0 ret=${finishRet ?: -1} ${finishResp.detail}")
+        if (finishResp.code != 0 || (finishRet != null && finishRet != 0)) {
+            return Result(ok = false, pending = false, detail = "0x9379_0 失败 ret=${finishRet ?: -1} ${finishResp.detail}")
         }
 
         return Result(

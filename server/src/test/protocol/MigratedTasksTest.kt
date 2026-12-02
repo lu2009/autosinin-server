@@ -2,6 +2,7 @@ package io.github.luna.autosinin.protocol
 
 import io.github.luna.autosinin.server.core.ProtoTransport
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,16 +20,33 @@ class MigratedTasksTest {
     }
 
     @Test
-    fun publishBlindBoxAcceptsZeroCode() {
+    fun publishBlindBoxRequiresFeedIdInResponse() {
         val transport = object : ProtoTransport {
             override fun sendPbRaw(uin: String, cmd: String, body: ByteArray, trace: String): ProtoTransport.RawResponse {
                 assertEquals(PublishReplay.CMD, cmd)
                 assertTrue(body.isNotEmpty())
-                return ProtoTransport.RawResponse(code = 0, msg = "ok", bytes = byteArrayOf(1, 2, 3))
+                val feed = PbEdit.bytes(1, "feed_12345".toByteArray())
+                val payload = PbEdit.bytes(2, feed)
+                val env = PbEdit.bytes(4, payload)
+                return ProtoTransport.RawResponse(code = 0, msg = "ok", bytes = env)
             }
         }
         val res = PublishTask(transport).publishBlindBox("10001")
         assertTrue(res.ok)
+    }
+
+    @Test
+    fun publishBlindBoxFailsWhenNoFeedIdReturned() {
+        var calls = 0
+        val transport = object : ProtoTransport {
+            override fun sendPbRaw(uin: String, cmd: String, body: ByteArray, trace: String): ProtoTransport.RawResponse {
+                calls++
+                return ProtoTransport.RawResponse(code = 0, msg = "ok", bytes = ByteArray(28))
+            }
+        }
+        val res = PublishTask(transport).publishBlindBox("10001")
+        assertFalse(res.ok)
+        assertEquals(2, calls)
     }
 
     @Test
@@ -87,7 +105,8 @@ class MigratedTasksTest {
             }
         }
         val res = AddFriendTask(transport, friendOp).run("10001", sleepFn = {})
-        assertTrue(res.ok)
+        assertFalse(res.ok)
+        assertTrue(res.pending)
         assertEquals(AddFriendTask.DEFAULT_TARGETS, deleted)
         assertEquals(listOf("OidbSvcTrpcTcp.0x7c2_5", "OidbSvcTrpcTcp.0x7c2_5", "OidbSvcTrpcTcp.0x7c2_5"), cmds)
     }

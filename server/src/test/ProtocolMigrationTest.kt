@@ -141,11 +141,17 @@ class ProtocolMigrationTest {
     @Test
     fun publishTaskAndNovelSessionWorkWithMockTransport() {
         val transport = RecordingTransport { _, cmd, _ ->
-            if (cmd.contains("0x98cc")) {
-                val json = """{"book_list":[{"base_info":{"id":"1161697019","first_chapter_id":"61188665929419058"}}]}"""
-                ProtoTransport.RawResponse(0, "ok", json.toByteArray())
-            } else {
-                ProtoTransport.RawResponse(0, "ok", ByteArray(4))
+            when {
+                cmd.contains("0x98cc") -> {
+                    val json = """{"book_list":[{"base_info":{"id":"1161697019","first_chapter_id":"61188665929419058"}}]}"""
+                    ProtoTransport.RawResponse(0, "ok", json.toByteArray())
+                }
+                cmd == io.github.luna.autosinin.protocol.PublishReplay.CMD -> {
+                    val feed = io.github.luna.autosinin.protocol.PbEdit.bytes(1, "feed_ok".toByteArray())
+                    val payload = io.github.luna.autosinin.protocol.PbEdit.bytes(2, feed)
+                    ProtoTransport.RawResponse(0, "ok", io.github.luna.autosinin.protocol.PbEdit.bytes(4, payload))
+                }
+                else -> ProtoTransport.RawResponse(0, "ok", ByteArray(4))
             }
         }
         val pub = PublishTask(transport)

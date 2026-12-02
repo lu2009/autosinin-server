@@ -44,7 +44,7 @@ class WelfareClaim(
             "$CLUB/mono/api/benefits/get-zone?g_tk=${TicketProvider.bkn(clubPskey)}",
             zoneBody(),
             cookie(uin, clubPskey),
-        ) ?: return Result(false, "get-zone 无回包")
+        ) ?: return Result(false, "get-zone 无回包或 p_skey 已失效（需重新登录刷新 vip.qq.com 票据）")
         val picked = pickBenefits(zone).distinctBy { it.id }
         if (picked.isEmpty()) return Result(false, "没有可选福利券")
         val candidates = prioritize(picked, lastSuccessId)
@@ -121,8 +121,13 @@ class WelfareClaim(
             .build()
         httpClient.newCall(req).execute().use { resp ->
             val text = resp.body?.string().orEmpty()
-            ServerLog.i(TAG, "http ${resp.code} ${url.substringBefore('?')} len=${text.length}")
+            val finalHost = resp.request.url.host
+            ServerLog.i(TAG, "http ${resp.code} ${url.substringBefore('?')} finalHost=$finalHost len=${text.length}")
             if (!resp.isSuccessful) return null
+            if (finalHost.contains("ptlogin", ignoreCase = true) || !text.trimStart().startsWith("{")) {
+                ServerLog.w(TAG, "non-JSON response from $finalHost (p_skey expired/redirected)")
+                return null
+            }
             JSONObject(text)
         }
     }.onFailure { ServerLog.w(TAG, "post failed: ${it.javaClass.simpleName}: ${it.message}") }.getOrNull()

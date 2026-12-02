@@ -48,12 +48,14 @@ class AddFriendTask(
 
             val req = buildAddBuddyReq(targetUin = target)
             val resp = transport.sendOidb(uin, OIDB_CMD, OIDB_SVC, req, "${uin}_add_friend_${target}_${System.currentTimeMillis()}")
-            ServerLog.i(TAG, "uin=$uin target=$target deleted=$deleted ${resp.detail}")
-            when (resp.code) {
-                0 -> addedCount++
-                RATE_LIMITED -> rateLimited++
+            val oidbRet = resp.bytes?.let { WelfareSignProto.parseOidb(it) }?.retcode
+            ServerLog.i(TAG, "uin=$uin target=$target deleted=$deleted oidbRet=$oidbRet ${resp.detail}")
+            val effectiveCode = oidbRet ?: resp.code
+            when {
+                resp.code == 0 && (oidbRet == null || oidbRet == 0) -> addedCount++
+                effectiveCode == RATE_LIMITED -> rateLimited++
             }
-            details += "$target:del=$deleted,code=${resp.code}"
+            details += "$target:del=$deleted,code=${resp.code},ret=${oidbRet ?: -1}"
 
             if (idx != targets.lastIndex) {
                 sleepFn(Random.nextLong(5_000L, 9_500L))
@@ -62,9 +64,9 @@ class AddFriendTask(
 
         return when {
             addedCount > 0 -> Result(
-                ok = true,
-                pending = false,
-                detail = "已发送 $addedCount/${targets.size} 个好友申请 (${details.joinToString("; ")})",
+                ok = false,
+                pending = true,
+                detail = "已发送 $addedCount/${targets.size} 个好友申请，等待 0x9172 核验 (${details.joinToString("; ")})",
             )
             rateLimited == targets.size -> Result(
                 ok = false,

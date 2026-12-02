@@ -99,6 +99,7 @@ class WtLoginClient(
                     TAG,
                     "uin=${store.uin} EasyLogin 续期成功 a2=${r.tickets.a2.size}B d2=${r.tickets.d2.size}B",
                 )
+                refreshPsKeyIfStale()
                 online()
             }
             is NtLoginClient.Result.Failure ->
@@ -111,6 +112,32 @@ class WtLoginClient(
                     error("EasyLogin failed code=${r.code} ${r.title} ${r.content}")
                 }
         }
+    }
+
+    /** 当 p_skey 缺失或超过 maxAgeMs 时，尝试用 a1 + noPicSig 换取最新 psKey / sKey。 */
+    suspend fun refreshPsKeyIfStale(maxAgeMs: Long = 12L * 3600_000L): Boolean {
+        val sigs = store.wloginSigs
+        if (sigs.a1.isEmpty() || sigs.noPicSig.isEmpty() || sigs.tgtgtKey.isEmpty()) return false
+        val ageMs = System.currentTimeMillis() - store.psKeyUpdatedAt
+        if (store.psKeyUpdatedAt > 0L && sigs.psKey.isNotEmpty() && ageMs < maxAgeMs) return false
+        return runCatching {
+            val result = sendWtLogin(0x09) {
+                buildQrExchangeTlv(
+                    energy = fetchEnergy(0x09),
+                    debugXwid = fetchDebugXwid(0x09),
+                )
+            }
+            if (result.state == 0) {
+                applyLoginSuccessTlvs(result.tlvPack)
+                ServerLog.i(TAG, "uin=${store.uin} 静默刷新 p_skey 成功 domains=${store.wloginSigs.psKey.size}")
+                true
+            } else {
+                ServerLog.w(TAG, "uin=${store.uin} 静默刷新 p_skey 返回 state=${result.state}，保留现有会话")
+                false
+            }
+        }.onFailure {
+            ServerLog.w(TAG, "uin=${store.uin} 静默刷新 p_skey 异常：${it.message}")
+        }.getOrDefault(false)
     }
 
     suspend fun online() {
