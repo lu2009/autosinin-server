@@ -2,7 +2,6 @@ package io.github.luna.autosinin.server.pet
 
 import io.github.luna.autosinin.protocol.pet.OutingKind
 import io.github.luna.autosinin.protocol.pet.PetFatigueText
-import io.github.luna.autosinin.protocol.pet.PetProto
 import io.github.luna.autosinin.protocol.pet.PetResult
 import io.github.luna.autosinin.protocol.pet.StoryOutcome
 import io.github.luna.autosinin.protocol.pet.StoryStatus

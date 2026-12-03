@@ -7,7 +7,6 @@ import io.github.luna.autosinin.protocol.pet.api.PetApis
 import org.json.JSONObject
 import java.time.Instant
 import java.time.format.DateTimeFormatter
-import kotlin.math.roundToLong
 
 /** 宠物每日领取（签到/信箱/道具/日记点赞/VIP礼包/金币袋）与自身照料（喂食/洗澡/补货）。 */
 internal class PetCareAndClaims(private val env: PetRunnerEnv) {

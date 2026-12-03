@@ -229,7 +229,7 @@ const REWARD_BASES = new Set(['金币', '工分', '力量', '智力', '魅力', 
 const REWARD_VARIANT_PREFIXES = ['基础', '奖励', '额外'];
 const REWARD_TEXT_RE = /^([^\d+-×xX*]{1,8})\s*[+＋]\s*(\d+)/;
 
-export function foldRewardVariant(name: string): string {
+function foldRewardVariant(name: string): string {
   for (const p of REWARD_VARIANT_PREFIXES) {
     if (name.startsWith(p)) {
       const base = name.slice(p.length);
@@ -239,7 +239,7 @@ export function foldRewardVariant(name: string): string {
   return name;
 }
 
-export function rewardNameOk(name: string): boolean {
+function rewardNameOk(name: string): boolean {
   const n = name.trim();
   if (!n || n.length > 8) return false;
   if (/[，、+＋xX×*]/.test(n)) return false;
@@ -247,7 +247,7 @@ export function rewardNameOk(name: string): boolean {
   return true;
 }
 
-export function cleanRewardName(raw: string): string | null {
+function cleanRewardName(raw: string): string | null {
   const t = raw.trim();
   if (!t) return null;
   const m = REWARD_TEXT_RE.exec(t);

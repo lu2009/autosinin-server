@@ -16,7 +16,6 @@ import io.github.luna.autosinin.protocol.NovelSession
 import io.github.luna.autosinin.protocol.PublishTask
 import io.github.luna.autosinin.protocol.QqMusicAuth
 import io.github.luna.autosinin.protocol.SongExchangeTask
-import io.github.luna.autosinin.protocol.TaskPageAction
 import io.github.luna.autosinin.protocol.VideoAdTask
 import io.github.luna.autosinin.protocol.VipSign
 import io.github.luna.autosinin.protocol.VisitReport

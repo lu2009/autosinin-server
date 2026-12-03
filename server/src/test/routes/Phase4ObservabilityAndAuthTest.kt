@@ -1,4 +1,6 @@
-package io.github.luna.autosinin.server
+package io.github.luna.autosinin.server.routes
+
+import io.github.luna.autosinin.server.configureAutoSininModule
 
 import io.github.luna.autosinin.server.core.AccountInfo
 import io.github.luna.autosinin.server.core.SqliteAccountLedger

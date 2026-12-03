@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { ChevronLeft, X } from 'lucide-react';
-import { PetDayReportDto, PetTimelineEventDto } from '../../api';
+import { PetTimelineEventDto } from '../../api';
 import { Sheet } from '../ui/Sheet';
-import { C, Mood, clock, durationMinutes, durationSeconds, kindIcon, kindLabel, kindTint, normalizeRewards, rewardTotal } from './petUtils';
+import { C, Mood, clock, durationSeconds, kindIcon, kindLabel, kindTint } from './petUtils';
 
 interface PetDrawerHost {
   nav: ReactNode;
@@ -256,11 +256,6 @@ export function AlertStrip({
   );
 }
 
-export function ReportCard({ title, report }: { title: string; report: PetDayReportDto }) {
-  const rewards = normalizeRewards(report.rewards ?? {});
-  const busy = report.studyMinutes + report.workMinutes + report.adventureMinutes;
-  return <div className="aev-card flex-1 p-4"><div className="flex items-baseline justify-between"><span className="text-[12px] font-semibold" style={{ color: C.muted }}>{title}</span><span className="aev-tnum text-[12px]" style={{ color: C.muted }}>{report.day}</span></div><div className="mt-1.5 text-[13px] font-semibold">{busy > 0 ? `忙了 ${durationMinutes(busy)}` : '基本在休息'}，金币{report.goldDelta >= 0 ? `赚了 ${report.goldDelta}` : `花了 ${-report.goldDelta}`}。</div><div className="mt-3 grid grid-cols-4 gap-2 text-[12px]"><span>学习 {report.study}</span><span>打工 {report.work}</span><span>冒险 {report.adventure}</span><span>金币 {report.goldDelta}</span></div><div className="mt-2 text-[12px]" style={{ color: C.muted }}>魅力 +{rewardTotal(rewards, '魅力')} · 智力 +{rewardTotal(rewards, '智力')} · 力量 +{rewardTotal(rewards, '力量')}</div></div>;
-}
 
 export function TimelineRow({
   event,

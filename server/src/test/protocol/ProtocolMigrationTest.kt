@@ -1,4 +1,4 @@
-package io.github.luna.autosinin.server
+package io.github.luna.autosinin.protocol
 
 import io.github.luna.autosinin.protocol.DailySignCards
 import io.github.luna.autosinin.protocol.DramaSso

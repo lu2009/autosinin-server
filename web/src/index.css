@@ -181,8 +181,7 @@ select:focus-visible {
   background: var(--bg-canvas);
 }
 
-.ui-vibrancy,
-.aev-vibrancy {
+.ui-vibrancy {
   background: var(--bg-vibrancy);
   backdrop-filter: saturate(160%) blur(14px);
   -webkit-backdrop-filter: saturate(160%) blur(14px);
@@ -196,15 +195,6 @@ select:focus-visible {
   box-shadow: var(--shadow-sm);
 }
 
-.aev-stage {
-  position: relative;
-  overflow: hidden;
-  border: 1px solid var(--line-subtle);
-  border-radius: 18px;
-  padding: 20px;
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-sm);
-}
 
 .aev-section-label {
   padding: 0 4px;
@@ -303,15 +293,6 @@ select option {
   transform: scale(0.98);
 }
 
-.aev-btn-primary {
-  border: 0;
-  background: var(--tint-blue);
-  color: var(--on-tint);
-}
-
-.aev-btn-primary:hover:not(:disabled) {
-  background: var(--tint-blue-hover);
-}
 
 .aev-btn-secondary {
   border: 1px solid var(--line-subtle);
@@ -376,7 +357,6 @@ select option {
   animation: backdropIn 0.14s ease-out;
 }
 
-.animate-sheet-in,
 .aev-sheet {
   animation: sheetIn 0.17s cubic-bezier(0.22, 1, 0.36, 1);
 }

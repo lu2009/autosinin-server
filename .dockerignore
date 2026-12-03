@@ -5,10 +5,10 @@
 **/node_modules
 **/dist
 **/.DS_Store
+.env
 data/*
 !data/qsign
 *.db
 *.sqlite
 *.log
 *.session.json
-sign-server

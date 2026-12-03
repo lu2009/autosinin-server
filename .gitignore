@@ -4,16 +4,14 @@ build/
 *.iml
 dist/
 .DS_Store
+.env
 *.db
 *.sqlite
 *.log
 .tmp/
 data/*
 !data/qsign/
-qsign-server/
-node_modules/data/
 *.session.json
-sign-server/
 node_modules/
 
 # TypeScript 增量编译缓存（tsc -b 生成）

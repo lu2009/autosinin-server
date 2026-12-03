@@ -1,4 +1,4 @@
-package io.github.luna.autosinin.server
+package io.github.luna.autosinin.server.engine
 
 import io.github.luna.autosinin.server.core.AccountInfo
 import io.github.luna.autosinin.server.core.SqliteAccountLedger

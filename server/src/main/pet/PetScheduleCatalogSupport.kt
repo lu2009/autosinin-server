@@ -1,10 +1,8 @@
 package io.github.luna.autosinin.server.pet
 
-import io.github.luna.autosinin.protocol.pet.PetFatigueText
 import io.github.luna.autosinin.protocol.pet.PetGateway
 import io.github.luna.autosinin.protocol.pet.PetProto
 import io.github.luna.autosinin.protocol.pet.PetResult
-import io.github.luna.autosinin.protocol.pet.StartedStory
 import io.github.luna.autosinin.protocol.pet.api.PetApis
 
 internal data class VerifiedStart(
@@ -18,7 +16,6 @@ internal data class VerifiedStart(
 /** 目录加载、降效复查与开工前置/后置校验辅助器（从 PetScheduleResolver 拆出）。 */
 internal class PetScheduleCatalogSupport(
     private val env: PetRunnerEnv,
-    private val care: PetCareAndClaims,
 ) {
 
     fun verifyStart(

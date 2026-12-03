@@ -1,7 +1,6 @@
 package io.github.luna.autosinin.server.pet
 
 import io.github.luna.autosinin.protocol.pet.PetFatigueText
-import io.github.luna.autosinin.protocol.pet.PetGateway
 import io.github.luna.autosinin.protocol.pet.PetProto
 import io.github.luna.autosinin.protocol.pet.PetResult
 import io.github.luna.autosinin.protocol.pet.SceneOption
@@ -15,7 +14,7 @@ internal class PetScheduleResolver(
     private val social: PetSocialRunner,
 ) {
     private val rules = PetScheduleRules(care)
-    private val support = PetScheduleCatalogSupport(env, care)
+    private val support = PetScheduleCatalogSupport(env)
 
     /** 长任务进行中每 30 分钟复查一次目录降效（对齐 AutoRunner.busy PAY_RECHECK_MS）。 */
     fun recheckPayIfDue(
