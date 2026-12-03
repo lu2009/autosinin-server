@@ -13,7 +13,7 @@ COPY gradle gradle
 COPY protocol-core protocol-core
 COPY server server
 COPY qsign-server qsign-server
-RUN --mount=type=cache,target=/root/.gradle chmod +x gradlew && ./gradlew :server:installDist --no-daemon
+RUN --mount=type=cache,target=/root/.gradle,sharing=locked chmod +x gradlew && ./gradlew :server:installDist --no-daemon
 
 FROM eclipse-temurin:21-jre
 WORKDIR /app
