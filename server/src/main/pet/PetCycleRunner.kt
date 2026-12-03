@@ -175,7 +175,7 @@ class PetCycleRunner(
             val actions = ArrayList<String>()
             val next = care.runDailyClaims(
                 apis,
-                cfg.copy(checkinEnabled = false, mailEnabled = false, dailyItemEnabled = false, diaryLikeEnabled = false, vipGiftEnabled = false),
+                cfg.copy(checkinEnabled = false, mailEnabled = false, dailyItemEnabled = false, diaryLikeEnabled = false, vipGiftEnabled = false, adGiftOn = false),
                 state,
                 nowMs,
                 actions,
@@ -211,7 +211,7 @@ class PetCycleRunner(
             val actions = ArrayList<String>()
             val next = care.runDailyClaims(
                 apis,
-                cfg.copy(checkinEnabled = false, dailyItemEnabled = false, diaryLikeEnabled = false, vipGiftEnabled = false, coinBagEnabled = false),
+                cfg.copy(checkinEnabled = false, dailyItemEnabled = false, diaryLikeEnabled = false, vipGiftEnabled = false, coinBagEnabled = false, adGiftOn = false),
                 state,
                 nowMs,
                 actions,

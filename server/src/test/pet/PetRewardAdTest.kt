@@ -1,6 +1,7 @@
 package io.github.luna.autosinin.server.pet
 
 import io.github.luna.autosinin.protocol.PbEdit
+import io.github.luna.autosinin.protocol.pet.OutingKind
 import io.github.luna.autosinin.protocol.pet.PetGateway
 import io.github.luna.autosinin.protocol.pet.PetSessionApi
 import io.github.luna.autosinin.protocol.pet.api.PetRewardAdApi
@@ -116,5 +117,20 @@ class PetRewardAdTest {
         val compacted = bloated.compacted()
         assertEquals(PetAccountState.MAX_AD_SWEEP_DONE, compacted.adSweepDoneIds.size)
         assertEquals(PetAccountState.MAX_AD_SWEEP_PENDING, compacted.adSweepPendingIds.size)
+    }
+
+    @Test
+    fun adSweepEligibilitySkipsStudyAndPkRecords() {
+        assertTrue(PetAdHistorySweeper.isAdEligible(OutingKind.WORK))
+        assertTrue(PetAdHistorySweeper.isAdEligible(OutingKind.ADVENTURE))
+        assertFalse(PetAdHistorySweeper.isAdEligible(OutingKind.STUDY))
+        assertFalse(PetAdHistorySweeper.isAdEligible(OutingKind.PK))
+        assertFalse(PetAdHistorySweeper.isAdEligible(OutingKind.UNKNOWN))
+
+        assertTrue(PetAdHistorySweeper.matchesMode(OutingKind.WORK, workOnly = true))
+        assertFalse(PetAdHistorySweeper.matchesMode(OutingKind.ADVENTURE, workOnly = true))
+        assertTrue(PetAdHistorySweeper.matchesMode(OutingKind.ADVENTURE, workOnly = false))
+        assertFalse(PetAdHistorySweeper.matchesMode(OutingKind.STUDY, workOnly = false))
+        assertFalse(PetAdHistorySweeper.matchesMode(OutingKind.PK, workOnly = false))
     }
 }

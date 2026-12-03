@@ -125,7 +125,7 @@ class PetAdHistorySweeper(
                 uin,
                 PetAdSweepState(
                     doneIds = done.toList().takeLast(PetAccountState.MAX_AD_SWEEP_DONE),
-                    pendingIds = pending.toList().takeLast(PetAccountState.MAX_AD_SWEEP_PENDING),
+                    pendingIds = pending.toList().take(PetAccountState.MAX_AD_SWEEP_PENDING),
                     cursorMs = cursor,
                     scanDone = scanDone,
                 ),
@@ -190,11 +190,14 @@ class PetAdHistorySweeper(
                 stop = if (scanLimit == Int.MAX_VALUE) "" else "本次扫描条数已扫完"
                 if (lastScannedAt > 0L) cursor = lastScannedAt
             }
+            // 扫到一半取消/读取失败 → 这一段还没扫完，不提前补领，留给下一轮扫完一起补。
             scanDone = reachedEnd || hitScanLimit
             if (scanDone && resumablePending.isNotEmpty()) {
                 val existingIds = candidates.mapTo(HashSet(candidates.size)) { it.storyId }
                 val merged = ArrayList<OutingRecord>(resumablePending.size + candidates.size)
-                resumablePending.forEach { id -> if (id !in existingIds) merged += OutingRecord(id, id, 1, "") }
+                resumablePending.forEach { id ->
+                    if (id !in existingIds) merged += OutingRecord(id, id, 1, "")
+                }
                 merged += candidates
                 candidates.clear()
                 candidates += merged
@@ -232,7 +235,7 @@ class PetAdHistorySweeper(
                     ok++; streak = 0; done += r.storyId; pending -= r.storyId; dirtySincePersist++
                     log("uin=$uin 历史广告 ${r.title}（${r.storyId}）：已领")
                 }
-                res.remote.isNotEmpty() -> {
+                res.remote.isNotEmpty() && res.code != PetRewardAdApi.REMOTE_PARAM_ERROR -> {
                     refused++; streak = 0; done += r.storyId; pending -= r.storyId; dirtySincePersist++
                     log("uin=$uin 历史广告 ${r.title}（${r.storyId}）：${res.message}，记为已处理")
                 }
@@ -263,6 +266,8 @@ class PetAdHistorySweeper(
         if (pending.isEmpty()) {
             scanDone = false
             if (reachedEnd) cursor = 0L
+        } else if (reachedEnd && pending.none { matchesMode(OutingKind.ofStoryId(it), workOnly) }) {
+            cursor = 0L
         }
         } finally {
             persistSweepState(force = true)

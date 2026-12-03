@@ -208,6 +208,11 @@ class PetRewardAdApi(
         const val DEFAULT_ELAPSED_SEC = 15L
         const val DEFAULT_SIMULATE_DELAY_MS = 900L
 
+        /** 服务器已领过该条记录的广告奖励。 */
+        const val REMOTE_ALREADY_CLAIMED = 1000360
+        /** 服务器参数错误（不应写入 doneIds，连续出现应触发失败停手）。 */
+        const val REMOTE_PARAM_ERROR = 1000002
+
         /** 每日广告免费福利的 rewardItem（gift_bundle + 固定礼包 10002）。纯函数，可单测。 */
         fun dailyGiftItem(petId: String): String =
             """{"scene":"gift_bundle","gift_bundle":{"gift_id":"$DAILY_GIFT_ID","pet_id":"${escapeJson(petId)}"}}"""

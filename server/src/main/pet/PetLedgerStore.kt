@@ -40,7 +40,7 @@ data class PetAdSweepState(
         ) return this
         return copy(
             doneIds = doneIds.takeLast(PetAccountState.MAX_AD_SWEEP_DONE),
-            pendingIds = pendingIds.takeLast(PetAccountState.MAX_AD_SWEEP_PENDING),
+            pendingIds = pendingIds.take(PetAccountState.MAX_AD_SWEEP_PENDING),
         )
     }
 }

@@ -187,7 +187,7 @@ export function DiagnosticsOpsSection({ pet }: { pet: PetOverviewDto }) {
                       })
                     }
                   >
-                    扫描全部记录
+                    补领打工与冒险
                   </button>
                 </>
               )}
