@@ -25,6 +25,7 @@ export function SettingsSheet({
   initialGroup,
   onInitialGroupConsumed,
   onOpenSpark,
+  onOpenPk,
 }: {
   pet: PetOverviewDto;
   onClose: () => void;
@@ -37,6 +38,7 @@ export function SettingsSheet({
   initialGroup?: string | null;
   onInitialGroupConsumed?: () => void;
   onOpenSpark?: () => void;
+  onOpenPk?: () => void;
 }) {
   const [draft, setDraft] = useState<PetConfigDto>({ ...pet.config });
   const [searchTerm, setSearchTerm] = useState('');
@@ -106,8 +108,9 @@ export function SettingsSheet({
         setRiskConfirm,
         setFriendListModal,
         onOpenSpark,
+        onOpenPk,
       }),
-    [pet, careerOptions, onOpenSpark],
+    [pet, careerOptions, onOpenSpark, onOpenPk],
   );
 
   const query = searchTerm.trim().toLowerCase();

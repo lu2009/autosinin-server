@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { ChevronLeft, X } from 'lucide-react';
 import { PetDayReportDto, PetTimelineEventDto } from '../../api';
 import { C, Mood, clock, durationMinutes, durationSeconds, kindIcon, kindLabel, kindTint, normalizeRewards, rewardTotal } from './petUtils';
 
@@ -7,12 +7,13 @@ export const PetDrawerNavContext = createContext<ReactNode>(null);
 
 interface PetDrawerHost {
   nav: ReactNode;
+  backLabel?: string;
+  onBack?: () => void;
   registerClose: (fn: () => void) => () => void;
 }
-
 const PetDrawerHostContext = createContext<PetDrawerHost | null>(null);
 
-export function PetDrawerShell({ onClose, nav, children }: { onClose: () => void; nav?: ReactNode; children: ReactNode }) {
+export function PetDrawerShell({ onClose, nav, backLabel, onBack, children }: { onClose: () => void; nav?: ReactNode; backLabel?: string; onBack?: () => void; children: ReactNode }) {
   const closeHandlerRef = useRef<(() => void) | null>(null);
   const triggerClose = useCallback(() => { (closeHandlerRef.current ?? onClose)(); }, [onClose]);
   const registerClose = useCallback((fn: () => void) => {
@@ -24,7 +25,7 @@ export function PetDrawerShell({ onClose, nav, children }: { onClose: () => void
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [triggerClose]);
-  const hostValue = useMemo<PetDrawerHost>(() => ({ nav, registerClose }), [nav, registerClose]);
+  const hostValue = useMemo<PetDrawerHost>(() => ({ nav, backLabel, onBack, registerClose }), [nav, backLabel, onBack, registerClose]);
   return (
     <div className="animate-backdrop-in fixed inset-0 z-50 flex justify-end bg-black/30" onClick={triggerClose} role="dialog" aria-modal="true">
       <div className="animate-drawer-in flex h-full w-full max-w-[480px] flex-col border-l border-[var(--line-subtle)] bg-[var(--bg-elevated)]" style={{ boxShadow: 'var(--shadow-sheet)' }} onClick={(e) => e.stopPropagation()}>
@@ -109,7 +110,10 @@ export function PetSheet({
   const drawerBody = (
     <>
       <div className="flex items-center justify-between gap-3 border-b border-[var(--line-subtle)] px-5 py-4">
-        <div className="min-w-0"><div className="truncate text-[17px] font-semibold tracking-tight text-[var(--label-primary)]">{title}</div>{subtitle && <div className="mt-0.5 truncate text-[12px] text-[var(--label-secondary)]">{subtitle}</div>}</div>
+        <div className="flex min-w-0 items-center gap-2.5">
+          {isHosted && host.onBack && <button type="button" onClick={host.onBack} className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--bg-sunken)] py-1 pl-1.5 pr-2.5 text-[12px] font-medium text-[var(--tint-blue)] transition-colors hover:opacity-85"><ChevronLeft className="h-3.5 w-3.5" />{host.backLabel ?? '返回'}</button>}
+          <div className="min-w-0"><div className="truncate text-[17px] font-semibold tracking-tight text-[var(--label-primary)]">{title}</div>{subtitle && <div className="mt-0.5 truncate text-[12px] text-[var(--label-secondary)]">{subtitle}</div>}</div>
+        </div>
         <div className="flex shrink-0 items-center gap-2">{headerActions}<button type="button" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full bg-[var(--bg-sunken)] text-[var(--label-secondary)] transition-colors hover:text-[var(--label-primary)]" aria-label="关闭"><X className="h-4 w-4" /></button></div>
       </div>
       {drawerNav && <div className="border-b border-[var(--line-subtle)] px-5 py-2.5">{drawerNav}</div>}
@@ -332,6 +336,12 @@ export function Group({ title, children }: { title: string; children: React.Reac
   );
 }
 
+export function ReportCard({ title, report }: { title: string; report: PetDayReportDto }) {
+  const rewards = normalizeRewards(report.rewards ?? {});
+  const busy = report.studyMinutes + report.workMinutes + report.adventureMinutes;
+  return <div className="aev-card flex-1 p-4"><div className="flex items-baseline justify-between"><span className="text-[12px] font-semibold" style={{ color: C.muted }}>{title}</span><span className="aev-tnum text-[12px]" style={{ color: C.muted }}>{report.day}</span></div><div className="mt-1.5 text-[13px] font-semibold">{busy > 0 ? `忙了 ${durationMinutes(busy)}` : '基本在休息'}，金币{report.goldDelta >= 0 ? `赚了 ${report.goldDelta}` : `花了 ${-report.goldDelta}`}。</div><div className="mt-3 grid grid-cols-4 gap-2 text-[12px]"><span>学习 {report.study}</span><span>打工 {report.work}</span><span>冒险 {report.adventure}</span><span>金币 {report.goldDelta}</span></div><div className="mt-2 text-[12px]" style={{ color: C.muted }}>魅力 +{rewardTotal(rewards, '魅力')} · 智力 +{rewardTotal(rewards, '智力')} · 力量 +{rewardTotal(rewards, '力量')}</div></div>;
+}
+
 export function TimelineRow({
   event,
   live,
@@ -403,97 +413,6 @@ export function TimelineRow({
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-export function ReportCard({ title, report }: { title: string; report: PetDayReportDto }) {
-  const up = report.goldDelta >= 0;
-  const busyMin = report.studyMinutes + report.workMinutes + report.adventureMinutes;
-  const goldSign = up ? `赚了 ${report.goldDelta}` : `花了 ${-report.goldDelta}`;
-  const headline = busyMin <= 0 ? `基本在休息，金币${goldSign}。` : `忙了 ${durationMinutes(busyMin)}，金币${goldSign}。`;
-  const rewards = normalizeRewards(report.rewards ?? {});
-  const extras: string[] = [];
-  if (report.pk > 0) extras.push(`PK ${report.pk} 场赢 ${report.pkWin}`);
-  if (report.hires > 0) extras.push(`雇佣 ${report.hires} 次`);
-  if (report.friendCare > 0) extras.push(`帮好友 ${report.friendCare} 次`);
-  if (report.coinBags > 0) extras.push(`福袋 ${report.coinBags} 个`);
-
-  return (
-    <div className="aev-card flex-1 p-4">
-      <div className="flex items-baseline justify-between gap-2">
-        <div className="text-[12px] font-semibold tracking-wider uppercase" style={{ color: C.muted }}>
-          {title}
-        </div>
-        <div className="aev-tnum text-[12px]" style={{ color: C.muted }}>
-          {report.day}
-        </div>
-      </div>
-      <div className="mt-1.5 text-[13px] font-semibold" style={{ color: C.ink }}>
-        {headline}
-      </div>
-
-      {/* 第一排：学习 / 打工 / 冒险 / 金币 */}
-      <div className="mt-3 grid grid-cols-4 gap-2">
-        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
-          <div className="text-[11px]" style={{ color: C.muted }}>学习</div>
-          <div className="aev-tnum mt-0.5 text-[14px] font-semibold" style={{ color: C.study }}>
-            {report.study}<span className="ml-0.5 text-[11px] font-normal" style={{ color: C.muted }}>次</span>
-          </div>
-        </div>
-        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
-          <div className="text-[11px]" style={{ color: C.muted }}>打工</div>
-          <div className="aev-tnum mt-0.5 text-[14px] font-semibold" style={{ color: C.work }}>
-            {report.work}<span className="ml-0.5 text-[11px] font-normal" style={{ color: C.muted }}>次</span>
-          </div>
-        </div>
-        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
-          <div className="text-[11px]" style={{ color: C.muted }}>冒险</div>
-          <div className="aev-tnum mt-0.5 text-[14px] font-semibold" style={{ color: C.adventure }}>
-            {report.adventure}<span className="ml-0.5 text-[11px] font-normal" style={{ color: C.muted }}>次</span>
-          </div>
-        </div>
-        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
-          <div className="text-[11px]" style={{ color: C.muted }}>金币</div>
-          <div className="aev-tnum mt-0.5 text-[14px] font-semibold" style={{ color: up ? C.success : C.danger }}>
-            {up ? '+' : '−'}{Math.abs(report.goldDelta)}
-          </div>
-        </div>
-      </div>
-
-      {/* 第二排：实收涨幅（魅力 / 智力 / 力量 / 工分，固定口径，没有就是 +0） */}
-      <div className="mt-2 grid grid-cols-4 gap-2">
-        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
-          <div className="text-[11px]" style={{ color: C.muted }}>魅力</div>
-          <div className="aev-tnum mt-0.5 text-[13px] font-semibold" style={{ color: C.care }}>
-            +{rewardTotal(rewards, '魅力')}
-          </div>
-        </div>
-        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
-          <div className="text-[11px]" style={{ color: C.muted }}>智力</div>
-          <div className="aev-tnum mt-0.5 text-[13px] font-semibold" style={{ color: C.study }}>
-            +{rewardTotal(rewards, '智力')}
-          </div>
-        </div>
-        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
-          <div className="text-[11px]" style={{ color: C.muted }}>力量</div>
-          <div className="aev-tnum mt-0.5 text-[13px] font-semibold" style={{ color: C.adventure }}>
-            +{rewardTotal(rewards, '力量')}
-          </div>
-        </div>
-        <div className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
-          <div className="text-[11px]" style={{ color: C.muted }}>工分</div>
-          <div className="aev-tnum mt-0.5 text-[13px] font-semibold" style={{ color: C.work }}>
-            +{rewardTotal(rewards, '工分')}
-          </div>
-        </div>
-      </div>
-
-      {extras.length > 0 && (
-        <div className="mt-2.5 text-[12px]" style={{ color: C.muted }}>
-          {extras.join(' · ')}
-        </div>
-      )}
     </div>
   );
 }

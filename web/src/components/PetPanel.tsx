@@ -42,6 +42,7 @@ const SettingsSheet = lazy(() => import('./pet/SettingsSheet').then((m) => ({ de
 const DiagnosticsSheet = lazy(() => import('./pet/DiagnosticsSheet').then((m) => ({ default: m.DiagnosticsSheet })));
 const ScheduleSheet = lazy(() => import('./pet/ScheduleSheet').then((m) => ({ default: m.ScheduleSheet })));
 const SparkSheet = lazy(() => import('./pet/SparkSheet').then((m) => ({ default: m.SparkSheet })));
+const PkSheet = lazy(() => import('./pet/PkSheet').then((m) => ({ default: m.PkSheet })));
 const FriendCacheSheet = lazy(() => import('./pet/ExtraSheets').then((m) => ({ default: m.FriendCacheSheet })));
 
 function LiveCountdown({ targetMs, tint }: { targetMs: number; tint: string }) {
@@ -71,7 +72,7 @@ interface PetPanelProps {
   onDirtyChange?: (dirty: boolean) => void;
 }
 
-type ActiveDrawer = null | 'settings' | 'schedule' | 'spark' | 'diag';
+type ActiveDrawer = null | 'settings' | 'schedule' | 'spark' | 'pk' | 'diag';
 
 export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
   const queryClient = useQueryClient();
@@ -81,12 +82,14 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     if (q.get('petSettings') === '1') return 'settings';
     if (q.get('petSchedule') === '1' || q.get('petScheduleEdit') === '1') return 'schedule';
     if (q.get('petSpark') === '1') return 'spark';
+    if (q.get('petPk') === '1') return 'pk';
     if (q.get('petDiag') === '1') return 'diag';
     return null;
   });
   const [scheduleEditing, setScheduleEditing] = useState(
     () => new URLSearchParams(window.location.search).get('petScheduleEdit') === '1',
   );
+  const [drawerReturnTo, setDrawerReturnTo] = useState<'settings' | null>(null);
   const [friendCacheOpen, setFriendCacheOpen] = useState(false);
   const [notifyGranted, setNotifyGranted] = useState(
     () => typeof Notification !== 'undefined' && Notification.permission === 'granted',
@@ -143,6 +146,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     if (prevUin.current === uin) return;
     prevUin.current = uin;
     setDrawer(null);
+    setDrawerReturnTo(null);
     setScheduleEditing(false);
     setFriendCacheOpen(false);
     setAlertDismissed(false);
@@ -477,7 +481,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
 
   // Unified multi-tab navigation bars injected into the 2 consolidated Inspector drawers
   const isConfigDrawer = drawer === 'settings' || drawer === 'schedule';
-  const isOpsDrawer = drawer === 'spark' || drawer === 'diag';
+  const isOpsDrawer = drawer === 'spark' || drawer === 'pk' || drawer === 'diag';
 
   const drawerNavNode = isConfigDrawer ? (
     <SegmentedControl
@@ -500,12 +504,16 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
       options={[
         {
           value: 'spark',
-          label: '火花补踩',
+          label: '火花',
           badge: sparkUnpoked > 0 ? sparkUnpoked : undefined,
         },
         {
+          value: 'pk',
+          label: 'PK',
+        },
+        {
           value: 'diag',
-          label: '诊断与 PK',
+          label: '诊断',
           badge: alertCount > 0 ? alertCount : undefined,
         },
       ]}
@@ -881,7 +889,22 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
 
       {/* 2 Unified Multi-Tab Inspector Drawers（共享持久化外壳，切换页签不闪烁/不重播滑入） */}
       {drawer !== null && (
-        <PetDrawerShell onClose={() => setDrawer(null)} nav={drawerNavNode}>
+        <PetDrawerShell
+          onClose={() => {
+            setDrawer(null);
+            setDrawerReturnTo(null);
+          }}
+          nav={drawerNavNode}
+          backLabel={drawerReturnTo === 'settings' && isOpsDrawer ? '返回设置' : undefined}
+          onBack={
+            drawerReturnTo === 'settings' && isOpsDrawer
+              ? () => {
+                  setDrawerReturnTo(null);
+                  setDrawer('settings');
+                }
+              : undefined
+          }
+        >
           <Suspense
             fallback={
               <div className="flex flex-1 items-center justify-center text-[13px] text-[var(--label-tertiary)]">
@@ -892,8 +915,18 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
         {drawer === 'settings' && (
           <SettingsSheet
             pet={pet}
-            onClose={() => setDrawer(null)}
-            onOpenSpark={() => setDrawer('spark')}
+            onClose={() => {
+              setDrawer(null);
+              setDrawerReturnTo(null);
+            }}
+            onOpenSpark={() => {
+              setDrawerReturnTo('settings');
+              setDrawer('spark');
+            }}
+            onOpenPk={() => {
+              setDrawerReturnTo('settings');
+              setDrawer('pk');
+            }}
             saving={applyMutation.isPending}
             onSave={(next) => {
               applyMutation.mutate(next);
@@ -939,20 +972,30 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
           />
         )}
 
-        {drawer === 'diag' && (
-          <DiagnosticsSheet
+        {drawer === 'pk' && (
+          <PkSheet
             pet={pet}
-            onClose={() => setDrawer(null)}
-            onUnblock={unblockPk}
-            onDismissAlert={dismissAlert}
-            onOpenPkSettings={() => {
-              setSettingsGroup('PK');
-              setDrawer('settings');
+            onClose={() => {
+              setDrawer(null);
+              setDrawerReturnTo(null);
             }}
+            onUpdateConfig={apply}
+            onUnblock={unblockPk}
             onPkNow={async () => {
               await pkMutation.mutateAsync();
             }}
             pkPending={pkMutation.isPending}
+          />
+        )}
+
+        {drawer === 'diag' && (
+          <DiagnosticsSheet
+            pet={pet}
+            onClose={() => {
+              setDrawer(null);
+              setDrawerReturnTo(null);
+            }}
+            onDismissAlert={dismissAlert}
             notifyGranted={notifyGranted}
             onEnableNotify={enableNotify}
           />

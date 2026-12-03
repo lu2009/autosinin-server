@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { RefreshCw, Search, X } from 'lucide-react';
-import { api, PetOverviewDto } from '../../api';
+import { RefreshCw } from 'lucide-react';
+import { PetOverviewDto } from '../../api';
 import { Button } from '../ui/Button';
 import { SegmentedControl } from '../ui/SegmentedControl';
+import { FriendSearchInput, matchesFriendQuery, usePetFriends } from './FriendPrimitives';
 import { PetSheet } from './PetPrimitives';
 import { C } from './petUtils';
 
@@ -29,28 +29,11 @@ export function FriendListSheet({
   const [query, setQuery] = useState('');
   const [showManual, setShowManual] = useState(false);
   const [manualText, setManualText] = useState('');
-  const [refreshing, setRefreshing] = useState(false);
-
-  const friendsQuery = useQuery({
-    queryKey: ['pet-friends', pet.uin],
-    queryFn: () => api.petFriends(pet.uin),
-    staleTime: 60_000,
-    retry: false,
-  });
-
-  const refreshFriends = async () => {
-    setRefreshing(true);
-    try {
-      await api.petFriends(pet.uin, true);
-      await friendsQuery.refetch();
-    } finally {
-      setRefreshing(false);
-    }
-  };
+  const { friends, isLoading, refreshing, refreshFriends } = usePetFriends(pet.uin);
 
   const pool = useMemo(() => {
     const byUin = new Map<string, { uin: string; nick: string }>();
-    for (const f of friendsQuery.data ?? []) {
+    for (const f of friends) {
       if (f.uin) byUin.set(f.uin, { uin: f.uin, nick: f.nick || f.uin });
     }
     for (const s of pet.sparkRoster ?? []) {
@@ -69,13 +52,12 @@ export function FriendListSheet({
       if (aChecked !== bChecked) return aChecked - bChecked;
       return a.nick.localeCompare(b.nick, 'zh-CN');
     });
-  }, [friendsQuery.data, pet.sparkRoster, chosen]);
+  }, [friends, pet.sparkRoster, chosen]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return pool;
-    return pool.filter((f) => f.nick.toLowerCase().includes(q) || f.uin.includes(q));
-  }, [pool, query]);
+  const filtered = useMemo(
+    () => pool.filter((f) => matchesFriendQuery(f.nick, f.uin, query)),
+    [pool, query],
+  );
 
   const subtitle = useMemo(() => {
     if (which === 'hire') {
@@ -141,26 +123,7 @@ export function FriendListSheet({
             : '黑名单：名单里的好友会被排除（留空 = 不限）。'}
         </div>
 
-        <label className="relative block">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--label-tertiary)]" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜昵称或 QQ 号"
-            className="aev-input !h-9 !pl-8 !pr-8 text-[13px]"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              aria-label="清空搜索"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-[var(--label-tertiary)] hover:text-[var(--label-primary)]"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          )}
-        </label>
+        <FriendSearchInput value={query} onChange={setQuery} />
 
         <div className="flex items-center justify-between px-1 text-[12px]" style={{ color: C.muted }}>
           <span>
@@ -224,7 +187,7 @@ export function FriendListSheet({
           className="max-h-[280px] overflow-y-auto rounded-[12px]"
           style={{ border: `1px solid ${C.line}` }}
         >
-          {friendsQuery.isLoading && pool.length === 0 ? (
+          {isLoading && pool.length === 0 ? (
             <div className="px-3 py-6 text-center text-[12px]" style={{ color: C.muted }}>
               正在读取好友列表…
             </div>
