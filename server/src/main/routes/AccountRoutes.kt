@@ -355,8 +355,8 @@ internal fun Route.registerAccountRoutes(
     post("/api/accounts/android/verify") {
         val mgr = call.requireSessionManager(sessionManager, "AcidifySessionManager not enabled") ?: return@post
         val req = call.receive<AndroidVerifyRequest>()
-        if (req.loginId.isBlank() || req.code.isBlank()) {
-            return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("loginId and code are required"))
+        if (req.loginId.isBlank()) {
+            return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("loginId is required"))
         }
         val ok = mgr.submitVerification(req.loginId, req.code)
         if (!ok) {

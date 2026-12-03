@@ -138,21 +138,25 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
     if (clean && index < 5) otpRefs.current[index + 1]?.focus();
   };
 
-  const handleOtpSubmit = async () => {
+  const submitVerifyValue = async (value: string) => {
     if (!loginState?.qrId) return;
-    const code = otpDigits.join('');
-    if (code.length < 4) return;
     setSubmitting(true);
     setError('');
     try {
-      await api.submitAndroidVerify(loginState.qrId, code);
+      await api.submitAndroidVerify(loginState.qrId, value);
       const next = await api.pollLoginState(loginState.qrId);
       setLoginState(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '短信验证提交失败');
+      setError(err instanceof Error ? err.message : '验证提交失败');
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleOtpSubmit = async () => {
+    const code = otpDigits.join('');
+    if (code.length < 4) return;
+    await submitVerifyValue(code);
   };
 
   return (
@@ -246,49 +250,82 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
           </div>
         )}
 
-        {loginState?.status === 'NEED_SMS' && (
-          <div className="space-y-3 rounded-[12px] bg-[var(--bg-sunken)] px-3.5 py-3">
-            <div className="text-[13px] font-semibold text-[var(--label-primary)]">
-              请输入短信验证码
-              {loginState.url && (
-                <span className="ml-1.5 text-[12px] font-normal text-[var(--label-secondary)]">
-                  ({loginState.url})
-                </span>
+        {loginState?.status === 'NEED_SMS' && (() => {
+          const isWebVerifyUrl = /^https?:\/\//i.test(loginState.url ?? '');
+          return (
+            <div className="space-y-3 rounded-[12px] bg-[var(--bg-sunken)] px-3.5 py-3">
+              {isWebVerifyUrl ? (
+                <div className="space-y-2">
+                  <div className="text-[13px] font-semibold text-[var(--label-primary)]">
+                    需要完成网页安全验证
+                  </div>
+                  <p className="text-[12px] text-[var(--label-secondary)]">
+                    QQ 未直接下发短信，请先打开下方安全验证页面完成扫码或短信验证，完成后再点击「已完成验证，继续登录」。
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <a
+                      href={loginState.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-block text-[12px] font-semibold text-[var(--tint-blue)] underline"
+                    >
+                      打开安全验证页面
+                    </a>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => submitVerifyValue('')}
+                      disabled={submitting}
+                    >
+                      已完成验证，继续登录
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-[13px] font-semibold text-[var(--label-primary)]">
+                  请输入短信验证码
+                  {loginState.url && (
+                    <span className="ml-1.5 text-[12px] font-normal text-[var(--label-secondary)]">
+                      ({loginState.url})
+                    </span>
+                  )}
+                </div>
               )}
+              <div className="grid grid-cols-6 gap-2">
+                {otpDigits.map((digit, idx) => (
+                  <input
+                    key={idx}
+                    ref={(el) => {
+                      otpRefs.current[idx] = el;
+                    }}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={digit}
+                    onChange={(e) => handleOtpChange(idx, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Backspace' && !digit && idx > 0) {
+                        otpRefs.current[idx - 1]?.focus();
+                      }
+                    }}
+                    className="tabular-nums h-11 rounded-[10px] border border-[var(--line-subtle)] bg-[var(--bg-surface)] text-center text-[17px] font-semibold text-[var(--label-primary)] outline-none focus:border-[var(--tint-blue)]"
+                  />
+                ))}
+              </div>
+              <Button
+                type="button"
+                variant={isWebVerifyUrl ? 'secondary' : 'primary'}
+                size="md"
+                onClick={handleOtpSubmit}
+                disabled={submitting || otpDigits.join('').length < 4}
+                className="w-full"
+              >
+                提交验证码
+              </Button>
             </div>
-            <div className="grid grid-cols-6 gap-2">
-              {otpDigits.map((digit, idx) => (
-                <input
-                  key={idx}
-                  ref={(el) => {
-                    otpRefs.current[idx] = el;
-                  }}
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={digit}
-                  onChange={(e) => handleOtpChange(idx, e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Backspace' && !digit && idx > 0) {
-                      otpRefs.current[idx - 1]?.focus();
-                    }
-                  }}
-                  className="tabular-nums h-11 rounded-[10px] border border-[var(--line-subtle)] bg-[var(--bg-surface)] text-center text-[17px] font-semibold text-[var(--label-primary)] outline-none focus:border-[var(--tint-blue)]"
-                />
-              ))}
-            </div>
-            <Button
-              type="button"
-              variant="primary"
-              size="md"
-              onClick={handleOtpSubmit}
-              disabled={submitting || otpDigits.join('').length < 4}
-              className="w-full"
-            >
-              提交验证码
-            </Button>
-          </div>
-        )}
+          );
+        })()}
 
         {loginState?.status === 'LOGGED_IN' && (
           <div className="flex items-center gap-2 rounded-[12px] bg-[var(--tint-green-soft)] px-3.5 py-2.5 text-[13px] font-semibold text-[var(--tint-green-text)]">
