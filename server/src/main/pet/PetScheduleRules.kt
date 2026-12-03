@@ -60,7 +60,8 @@ internal class PetScheduleRules(
 
     fun payTired(state: PetAccountState, cfg: PetPolicyConfig): Boolean =
         state.fatigueMinutes >= cfg.payTiredMinutes ||
-            state.count("study-fatigue") > 0 || state.count("work-fatigue") > 0
+            state.count("study-fatigue") > 0 || state.count("work-fatigue") > 0 ||
+            state.count("pay-tired-notice") > 0
 
     fun scheduleRuleFires(
         rule: PetScheduleRule,
@@ -188,9 +189,32 @@ internal class PetScheduleRules(
     ): ScheduleResolution {
         val schedule = cfg.schedule
         var state = stateIn
-        repeat(schedule.steps.size * 2 + 1) {
-            val current = PetSchedulePlanner.current(schedule, state)
-                ?: return ScheduleResolution(state, stopReason = "排班没有可执行步骤")
+        val visited = HashSet<Int>()
+        var lastBlock = ScheduleBlock.NONE
+        var wrappedEmptyRound = false
+        repeat(schedule.steps.size + 1) {
+            var current = PetSchedulePlanner.current(schedule, state)
+            if (current == null && !wrappedEmptyRound && !state.scheduleFinished &&
+                schedule.wrap == "loop" && schedule.steps.any { it.enabled }
+            ) {
+                wrappedEmptyRound = true
+                state = PetSchedulePlanner.advanceAt(schedule, state, schedule.steps.lastIndex)
+                current = PetSchedulePlanner.current(schedule, state)
+            }
+            if (current == null) {
+                return ScheduleResolution(state, stopReason = "排班没有可执行步骤", blocked = lastBlock)
+            }
+            if (!visited.add(current.index)) {
+                val preserved = state.copy(
+                    scheduleCursor = stateIn.scheduleCursor,
+                    scheduleRound = stateIn.scheduleRound,
+                    scheduleFinished = stateIn.scheduleFinished,
+                    scheduleStepCount = stateIn.scheduleStepCount,
+                    scheduleStepMinutes = stateIn.scheduleStepMinutes,
+                    ledger = stateIn.ledger,
+                )
+                return ScheduleResolution(preserved, stopReason = "排班所有步骤都做不了", blocked = lastBlock)
+            }
             val step = current.step
             val tiredBlock = step.kind != "adventure" && payTired(state, cfg) &&
                 schedule.rules.any { it.cond == "pay_tired" }
@@ -204,6 +228,7 @@ internal class PetScheduleRules(
             )
             if (pick.decision != null) return ScheduleResolution(state, current, pick.decision)
             val block = pick.block
+            lastBlock = block
             if (block == ScheduleBlock.NO_MONEY && step.kind == "study" && state.count("sch-fee-alert") == 0) {
                 val course = catalog.courses.firstOrNull { step.sub > 0L && it.subEventType == step.sub }
                     ?: catalog.courses.firstOrNull { step.itemName.isNotBlank() && it.name == step.itemName }
@@ -241,7 +266,7 @@ internal class PetScheduleRules(
                         cfg = cfg,
                         state = state,
                         catalog = catalog,
-                        step = step.copy(kind = then, career = 0, attr = "", dur = 0, itemName = ""),
+                        step = step.copy(kind = then, career = 0, attr = "", sub = 0L, dur = 0, itemName = ""),
                         nowMs = nowMs,
                     )
                     if (alt.decision != null) {
@@ -254,7 +279,15 @@ internal class PetScheduleRules(
             actions += "$label 做不了（$block），按规则跳过"
             state = PetSchedulePlanner.advanceAt(schedule, state, current.index)
         }
-        return ScheduleResolution(state, stopReason = "排班所有步骤都做不了")
+        val preserved = if (schedule.wrap == "stop") state else state.copy(
+            scheduleCursor = stateIn.scheduleCursor,
+            scheduleRound = stateIn.scheduleRound,
+            scheduleFinished = stateIn.scheduleFinished,
+            scheduleStepCount = stateIn.scheduleStepCount,
+            scheduleStepMinutes = stateIn.scheduleStepMinutes,
+            ledger = stateIn.ledger,
+        )
+        return ScheduleResolution(preserved, stopReason = "排班所有步骤都做不了", blocked = lastBlock)
     }
 
 }

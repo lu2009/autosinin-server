@@ -91,8 +91,8 @@ class PetCareApi(private val session: PetSessionApi) {
         friendUin: String = "",
         friendPetId: String = "",
     ): ByteArray {
-        val target = if (friendUin.isNotEmpty() && friendPetId.isNotEmpty()) friendPetId else session.ensurePetId()
         return session.write(PetCommands.DO_BATH) {
+            val target = if (friendUin.isNotEmpty() && friendPetId.isNotEmpty()) friendPetId else session.ensurePetId()
             petPb {
                 str(1, target); str(2, itemId); num(3, count)
                 if (friendUin.isNotEmpty()) str(4, friendUin)

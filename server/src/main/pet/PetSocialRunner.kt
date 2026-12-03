@@ -246,8 +246,9 @@ internal class PetSocialRunner(
             return emptyList()
         }
         val capTables = HashMap<String, Map<Int, Int>>()
+        val probePool = pool.take(cfg.hireProbeLimit.coerceAtLeast(5))
         val ranked = if (targetCareer > 0) {
-            pool.map { friend ->
+            probePool.map { friend ->
                 val parsed = PetResult.read { apis.story.jobs(targetCareer, friend.petId) }.getOrNull()
                     ?.map { PetSceneEconomics.parseJob(it, targetCareer) }.orEmpty()
                 val table = parsed.filter { it.hireBonusCap >= 0 }.associate { it.durationMin to it.hireBonusCap }
@@ -256,7 +257,7 @@ internal class PetSocialRunner(
                 friend to cap
             }.sortedByDescending { it.second }
         } else {
-            pool.take(cfg.hireProbeLimit.coerceAtLeast(5)).map { it to -1 }
+            probePool.map { it to -1 }
         }
         val out = ArrayList<PetHireRef>()
         for ((friend, cap) in ranked) {
@@ -288,15 +289,13 @@ internal class PetSocialRunner(
         }
         var visited = 0
         var poked = 0
-        var patted = 0
         val failCounts = state.friendFailCounts.toMutableMap()
         val autoSkip = state.friendAutoSkipToday.toMutableList()
         for (friend in pool.filter {
             it.uin != apis.selfUin() &&
                 FriendLists.allows(it.uin, cfg.friendList, cfg.friendListMode) &&
                 it.uin !in stateIn.pkExcludedUins &&
-                it.uin !in autoSkip &&
-                (!cfg.patSparkOnly || stateIn.sparkRoster.any { s -> s.uin == it.uin })
+                it.uin !in autoSkip
         }.shuffled(env.random).take(cfg.friendMaxPerCycle)) {
             var friendOk = false
             var friendFailed = false
@@ -352,13 +351,13 @@ internal class PetSocialRunner(
                 env.jitter()
             }
         }
-        if (visited + poked + patted > 0) actions += "好友互动：访问$visited 踩踩$poked 摸摸$patted"
+        if (visited + poked > 0) actions += "好友互动：访问$visited 踩踩$poked"
         env.store.recordRun(
             uin = apis.session.uin,
             taskKey = "pet_friend",
             ok = true,
             pending = false,
-            detail = "访问$visited 踩踩$poked 摸摸$patted（池 ${pool.size}）",
+            detail = "访问$visited 踩踩$poked（池 ${pool.size}）",
             durationMs = 0,
         )
         return state
@@ -381,17 +380,19 @@ internal class PetSocialRunner(
         }
         var cared = 0
         var oneClick = 0
+        // 对齐 SideTasks.kt L107：同时开启时优先逐项代照顾，仅单独开启一键照顾时才走 oneClick
+        val useOneClick = cfg.friendOneClickEnabled && !cfg.friendCareEnabled
         for (friend in pool.filter {
             it.uin != apis.selfUin() && it.petId.isNotEmpty() &&
                 FriendLists.allows(it.uin, cfg.friendList, cfg.friendListMode) &&
                 it.uin !in stateIn.pkExcludedUins
         }.shuffled(env.random).take(cfg.friendMaxPerCycle.coerceIn(1, 6))) {
-            if (cfg.friendOneClickEnabled && cfg.friendOneClickMaxPerDay >= 0 &&
+            if (useOneClick && cfg.friendOneClickMaxPerDay >= 0 &&
                 !PetCaps.allows(state.count("friend_oneclick"), cfg.friendOneClickMaxPerDay)
             ) {
                 break
             }
-            if (!cfg.friendOneClickEnabled && cfg.friendCareMaxPerDay >= 0 &&
+            if (!useOneClick && cfg.friendCareMaxPerDay >= 0 &&
                 !PetCaps.allows(state.count("friend_care"), cfg.friendCareMaxPerDay)
             ) {
                 break
@@ -400,8 +401,6 @@ internal class PetSocialRunner(
             val needFeed = values.hunger < cfg.friendCareFloor
             val needBath = values.clean < cfg.friendCareFloor
             if (!needFeed && !needBath) continue
-            // 对齐 SideTasks.kt L107：同时开启时优先逐项代照顾，仅单独开启一键照顾时才走 oneClick
-            val useOneClick = cfg.friendOneClickEnabled && !cfg.friendCareEnabled
             if (useOneClick) {
                 val r = PetResult.write { apis.friend.oneClickCare(friend.petId) }
                 env.sleepQuietly(env.random.nextLong(800L, 1_500L))
@@ -518,14 +517,8 @@ internal class PetSocialRunner(
         val ok = r.ok || (r is PetResult.Rejected && r.code == PetProto.CODE_POKE_REPEAT)
         if (ok) {
             val state = env.store.loadState(uin)
-            env.store.saveState(
-                uin,
-                state.copy(
-                    sparkRoster = state.sparkRoster.map {
-                        if (it.uin == target) it.copy(pokedToday = true) else it
-                    },
-                ).bump("spark"),
-            )
+            val today = runCatching { LocalDate.parse(state.day).toEpochDay().toInt() }.getOrDefault(0)
+            env.store.saveState(uin, markSparkPoked(state, target, today))
         }
         return ok
     }

@@ -620,12 +620,14 @@ data class PetAccountState(
             goldCurve = nextCurve,
             moduleSpendGold = 0,
             selfSpendSinceObserved = 0,
-            startedStoryIds = emptyList(),
-            countedStoryIds = emptyList(),
+            startedStoryIds = pending?.storyId?.takeIf { it.isNotEmpty() && it in startedStoryIds }?.let { listOf(it) } ?: emptyList(),
+            countedStoryIds = pending?.storyId?.takeIf { it.isNotEmpty() && it in countedStoryIds }?.let { listOf(it) } ?: emptyList(),
             startClaim = null,
-            hiredNoticeBinds = emptyMap(),
+            hiredNoticeBinds = pending?.storyId?.takeIf { it.isNotEmpty() }?.let { sid ->
+                hiredNoticeBinds.filterValues { it == sid }
+            } ?: emptyMap(),
             lastHiredPollAtMs = 0,
-            recallNotifiedStoryId = "",
+            recallNotifiedStoryId = if (pending != null && recallNotifiedStoryId == pending.storyId) recallNotifiedStoryId else "",
             counters = emptyMap(),
             rewardsToday = emptyMap(),
             claimedCoinBags = emptyList(),
@@ -684,9 +686,13 @@ data class PetAccountState(
             lastFriendCareAtMs = 0,
             lastSparkAtMs = 0,
             lastNoticePollAtMs = 0,
-            lastNoticeAtMs = 0,
+            lastNoticeAtMs = lastNoticeAtMs,
             lastMailCheckAtMs = 0,
-            windowWrappedDay = "",
+            startRejectCode = 0,
+            startRejectStreak = 0,
+            sparkBackoffUntilMs = 0L,
+            sparkBackoffFails = 0,
+            windowWrappedDay = if (windowWrappedDay == day) day else "",
             consecutiveFailures = 0,
             lastAction = "跨天重置 ${this.day}→$day @$nowMs",
         ).compacted()
@@ -722,7 +728,8 @@ data class PetAccountState(
                 adSweepDoneIds.size <= MAX_AD_SWEEP_DONE &&
                 adSweepPendingIds.size <= MAX_AD_SWEEP_PENDING &&
                 friendAutoSkipToday.size <= MAX_FRIEND_AUTO_SKIP &&
-                friendFailCounts.size <= MAX_FRIEND_FAIL_COUNTS
+                friendFailCounts.size <= MAX_FRIEND_FAIL_COUNTS &&
+                friendPowerCache.size <= MAX_FRIEND_POWER_CACHE
         if (withinBounds) return this
         return copy(
             settledStoryIds = settledStoryIds.takeLast(MAX_SETTLED_IDS),
@@ -752,6 +759,9 @@ data class PetAccountState(
             friendFailCounts = if (friendFailCounts.size > MAX_FRIEND_FAIL_COUNTS) {
                 friendFailCounts.entries.toList().takeLast(MAX_FRIEND_FAIL_COUNTS).associate { it.key to it.value }
             } else friendFailCounts,
+            friendPowerCache = if (friendPowerCache.size > MAX_FRIEND_POWER_CACHE) {
+                friendPowerCache.entries.sortedByDescending { it.value.atMs }.take(MAX_FRIEND_POWER_CACHE).associate { it.key to it.value }
+            } else friendPowerCache,
         )
     }
 
@@ -781,5 +791,6 @@ data class PetAccountState(
         const val MAX_AD_SWEEP_PENDING = 2000
         const val MAX_FRIEND_AUTO_SKIP = 500
         const val MAX_FRIEND_FAIL_COUNTS = 500
+        const val MAX_FRIEND_POWER_CACHE = 500
     }
 }

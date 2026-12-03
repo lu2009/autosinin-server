@@ -58,28 +58,45 @@ internal object PetCatalogReader {
 
         // 1) 学院阶段与课程
         var stage = cache.stage
+        var stageReadOk = true
         if (full || stage < 0L) {
-            PetResult.read { apis.story.schoolStage() }.getOrNull()?.let { st ->
+            val stRes = PetResult.read { apis.story.schoolStage() }
+            if (stRes is PetResult.Ok) {
+                val st = stRes.value
                 if (cache.stage >= 0L && st != cache.stage) {
                     log(PetRunnerEnv.TAG, "学院阶段变化 ${cache.stage}→$st，目录全量刷新")
                     full = true
                 }
                 stage = st
+            } else {
+                stageReadOk = false
             }
         }
+        var coursesReadOk = true
+        var updatedCoursesCache = cache.courses
         val rawCourses = if (cfg.studyEnabled) {
             val cr = PetResult.read { apis.story.courses(stage.coerceAtLeast(0L)) }
-            if (cr is PetResult.Ok) cr.value
-            else {
-                log(PetRunnerEnv.TAG, "课程目录本轮读失败，沿用上次快照：${cr.describe()}")
-                state.catalog.courses.map {
-                    SceneOption(it.name, it.sub, it.canDo, duration = "${it.durationMin}分钟", reward = "")
+            if (cr is PetResult.Ok) {
+                if (cr.value.isNotEmpty()) {
+                    updatedCoursesCache = cr.value.map { toCacheEntry(it) }
+                }
+                cr.value
+            } else {
+                coursesReadOk = false
+                log(PetRunnerEnv.TAG, "课程目录本轮读失败，沿用上次缓存：${cr.describe()}")
+                if (cache.courses.isNotEmpty()) {
+                    cache.courses.map { fromCacheEntry(it) }
+                } else {
+                    state.catalog.courses.map {
+                        SceneOption(it.name, it.sub, it.canDo, duration = "${it.durationMin}分钟", reward = "")
+                    }
                 }
             }
         } else emptyList()
         val courses = rawCourses.map { PetSceneEconomics.parseCourse(it) }
 
         // 2) 职业列表与焦点岗位读取
+        var careersReadOk = true
         val careers: List<PetCareerRef> = if (!full && cache.careers.isNotEmpty()) {
             cache.careers
         } else {
@@ -91,7 +108,10 @@ internal object PetCatalogReader {
                 }
                 cr
             } else {
-                cache.careers
+                careersReadOk = false
+                cache.careers.ifEmpty {
+                    cache.jobsByCareer.map { (t, v) -> PetCareerRef(t, v.name) }
+                }
             }
         }
 
@@ -182,9 +202,11 @@ internal object PetCatalogReader {
         val basePay = PetPayMonitor.assess(courses, jobs, firstRates)
         val pay = PetPayMonitor.withText(basePay, newFatigueTexts, courses, jobs, state.fatigueMinutes, cfg.payTiredMinutes)
 
+        val fullSucceeded = stageReadOk && (!cfg.studyEnabled || coursesReadOk) && (!cfg.workEnabled || careersReadOk)
         cache = cache.copy(
-            gameDay = today,
+            gameDay = if (!full || fullSucceeded) today else cache.gameDay,
             stage = stage,
+            courses = updatedCoursesCache,
             careers = careers,
             jobsByCareer = updatedJobsCache,
         )

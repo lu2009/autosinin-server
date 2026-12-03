@@ -119,8 +119,9 @@ class PetLedgerStore(
     }
 
     fun saveState(uin: String, state: PetAccountState) {
-        val prev = stateCache.put(uin, state)
-        if (prev != state) {
+        val clean = state.compacted()
+        val prev = stateCache.put(uin, clean)
+        if (prev != clean) {
             stateVersions.compute(uin) { _, v -> (v ?: 0L) + 1L }
         }
         if ((batchDepth[uin]?.get() ?: 0) > 0) return

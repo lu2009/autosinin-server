@@ -11,6 +11,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -53,6 +56,7 @@ class PetSchedulerService(
     private val accountsCacheTtlMs: Long = 10_000L,
     /** 同一拍多个账号同时到期时的错峰步进（毫秒，0 表示不错峰）。 */
     private val staggerStepMs: Long = 350L,
+    private val zone: ZoneId = ZoneId.of("Asia/Shanghai"),
 ) {
     private val inFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val lastCycleAt = AtomicLong(0)
@@ -136,15 +140,18 @@ class PetSchedulerService(
 
             val state = store.loadState(uin)
             val endAt = windowEndAt(uin, nowMs)
-            val today = AccountLedger.todayKey()
+            val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)
 
             // 出窗收尾：每天一次，优先级高于常规并发上限。
             if (endAt > nowMs && cfg.windowWrapUpMinutes > 0 &&
                 nowMs >= endAt - cfg.windowWrapUpMinutes * 60_000L &&
                 state.windowWrappedDay != today
             ) {
+                if (uin in inFlight) continue
                 store.saveState(uin, state.copy(windowWrappedDay = today))
-                execute(uin, "window_wrap_up", async)
+                if (!execute(uin, "window_wrap_up", async)) {
+                    store.saveState(uin, state)
+                }
                 continue
             }
 

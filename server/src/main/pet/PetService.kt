@@ -377,8 +377,8 @@ class PetService(
         val manualOnline = io.github.luna.autosinin.server.core.PresenceStore(ledger).modeOf(uin) ==
             io.github.luna.autosinin.server.core.PresenceMode.MANUAL_ONLINE
         scope.launch {
+            var connected = false
             try {
-                var connected = false
                 if (!isOnline(uin)) {
                     log("uin=$uin 手动巡检：当前离线，尝试临时建连")
                     connected = runCatching { connectUin(uin) }.getOrDefault(false)
@@ -398,12 +398,12 @@ class PetService(
                 }
                 val outcome = runner.runOnce(uin, trigger)
                 log("uin=$uin 手动巡检完成 ok=${outcome.ok} ${outcome.detail.take(300)}")
-                if (connected && !manualOnline) {
-                    runCatching { disconnectUin(uin, "pet_manual_done") }
-                }
             } catch (e: Throwable) {
                 log("uin=$uin 手动巡检异常：${e.javaClass.simpleName}: ${e.message}")
             } finally {
+                if (connected && !manualOnline) {
+                    runCatching { disconnectUin(uin, "pet_manual_done") }
+                }
                 manualInFlight.remove(uin)
             }
         }

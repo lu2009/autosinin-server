@@ -21,7 +21,13 @@ object PetWebhookNotifier {
     fun send(url: String, text: String) {
         val target = url.trim()
         if (!target.startsWith("http://") && !target.startsWith("https://")) return
-        val body = """{"text":"${text.replace("\\", "\\\\").replace("\"", "\\\"")}"}"""
+        val escaped = text
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\r", "\\r")
+            .replace("\n", "\\n")
+            .replace("\t", "\\t")
+        val body = """{"text":"$escaped"}"""
         runCatching {
             val req = HttpRequest.newBuilder(URI.create(target))
                 .timeout(Duration.ofSeconds(8))

@@ -326,6 +326,7 @@ data class PetCareerJobsCache(
 data class PetCatalogCache(
     val gameDay: Long = -1L,
     val stage: Long = -1L,
+    val courses: List<PetCatalogCacheEntry> = emptyList(),
     val careers: List<PetCareerRef> = emptyList(),
     val jobsByCareer: Map<Long, PetCareerJobsCache> = emptyMap(),
     val lastRejectCode: Int = 0,

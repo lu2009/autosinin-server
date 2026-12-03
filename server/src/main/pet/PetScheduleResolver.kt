@@ -102,12 +102,7 @@ internal class PetScheduleResolver(
         )
         state = state.copy(catalog = support.snapshotOf(catalog, nowMs))
         env.store.saveState(apis.session.uin, state)
-        if (catalog.isEmpty) {
-            if (scheduled != null) {
-                actions += "排班第${scheduled.index + 1}步「${scheduled.step.kind}」没有可用条目，跳过"
-                state = PetSchedulePlanner.advance(schedule, state)
-                return state.copy(nextWakeAtMs = nowMs + 5_000L)
-            }
+        if (catalog.isEmpty && scheduled == null) {
             actions += "目录为空（次数上限/无可执行课程/岗位/冒险），本轮不派活"
             return state.copy(nextWakeAtMs = nowMs + cfg.idleRecheckSeconds * 1000L)
         }
@@ -134,8 +129,12 @@ internal class PetScheduleResolver(
             "决策：${decision.reason}"
         }
         if (decision.kind == PetActionKind.CARE) {
-            val cared = care.runCare(apis, cfg, state, nowMs, actions)
-            return cared.copy(nextWakeAtMs = nowMs + 5_000L)
+            val (cared, retry30s) = if (decision.careKind == "feed" || decision.careKind == "bath") {
+                care.careOnce(apis, cfg, state, decision.careKind, nowMs, actions)
+            } else {
+                care.runCareWithRetry(apis, cfg, state, nowMs, actions)
+            }
+            return cared.copy(nextWakeAtMs = nowMs + if (retry30s) 30_000L else 5_000L)
         }
         if (decision.kind == PetActionKind.PK) {
             return social.maybePk(apis, cfg, state, nowMs, actions).copy(nextWakeAtMs = nowMs + 20_000L)
@@ -446,6 +445,7 @@ internal class PetScheduleResolver(
                 state = next,
                 step = scheduled.step,
                 taskMinutes = minutes,
+                alreadyInLedger = true,
             )
             next = advanced
             actions += "排班 第${scheduled.index + 1}/${schedule.steps.size}步 ${scheduled.step.kind} ${if (done) "已完成" else "进行中"}"
@@ -537,6 +537,7 @@ internal class PetScheduleResolver(
         val nowMs = env.clock()
         return runCatching {
             val apis = env.runtime.apis(uin)
+            apis.session.adoptPetId(state.petId, state.petName)
             val values = PetResult.read { apis.profile.values(withGold = true) }.getOrNull()?.let {
                 PetValuesSnapshot(it.feel, it.hunger, it.clean, it.total, it.gold)
             } ?: state.values
@@ -547,7 +548,15 @@ internal class PetScheduleResolver(
             } else emptySet()
             val catalogCfg = if (scheduled != null) cfg.copy(workEnabled = true, studyEnabled = true, adventureEnabled = true) else cfg
             val readRes = PetCatalogReader.read(apis, catalogCfg, state, nowMs, env.zone, extraFocusCareers = rosterCareers, log = env.log)
-            val catalog = readRes.catalog
+            val loaded = readRes.catalog
+            val catalog = PetCatalog(
+                courses = if (support.capped(cfg, readRes.state, "study")) emptyList() else loaded.courses,
+                jobs = if (support.capped(cfg, readRes.state, "work")) emptyList() else loaded.jobs.filter {
+                    readRes.state.count("career-gate-${it.careerType}") == 0
+                },
+                adventures = if (support.capped(cfg, readRes.state, "adventure", ignoreAdventureCap = scheduled != null)) emptyList() else loaded.adventures,
+                careers = loaded.careers,
+            )
             val pay = readRes.pay
             val actions = ArrayList<String>()
             val decision = if (scheduled != null) {
@@ -574,8 +583,9 @@ internal class PetScheduleResolver(
         val state = env.store.loadState(uin)
         return runCatching {
             val apis = env.runtime.apis(uin)
+            apis.session.adoptPetId(state.petId, state.petName)
             val nowMs = env.clock()
-            val fullCfg = cfg.copy(workEnabled = true, studyEnabled = true, adventureEnabled = true)
+            val fullCfg = cfg.copy(workEnabled = true, studyEnabled = true, adventureEnabled = true, preferCareerType = 0L)
             val res = PetCatalogReader.read(apis, fullCfg, state, nowMs, env.zone, forceFull = true, log = env.log)
             val snap = support.snapshotOf(res.catalog, nowMs)
             env.store.saveState(uin, res.state.copy(catalog = snap))

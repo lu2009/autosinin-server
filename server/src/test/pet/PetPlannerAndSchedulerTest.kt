@@ -217,7 +217,7 @@ class PetSchedulerServiceTest {
         scheduler.tick(async = false, nowMs = now)
         scheduler.tick(async = false, nowMs = now + 1_000)
         assertEquals(listOf("10002:window_wrap_up"), exec.calls)
-        assertEquals(io.github.luna.autosinin.server.core.AccountLedger.todayKey(), store.loadState("10002").windowWrappedDay)
+        assertEquals("2023-11-15", store.loadState("10002").windowWrappedDay)
     }
 
     @Test

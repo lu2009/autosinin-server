@@ -218,11 +218,12 @@ class PetStoryApi(private val session: PetSessionApi) {
         eventType: Long,
         subEvent: Long,
         friendUin: String = "",
-        petId: String = session.ensurePetId(),
+        petId: String = "",
     ): String = PetParsers.describe(
         session.write(PetCommands.REPORT_EVENT) {
+            val targetPetId = petId.ifEmpty { session.ensurePetId() }
             petPb {
-                str(1, petId); str(2, friendUin)
+                str(1, targetPetId); str(2, friendUin)
                 msg(3) { num(1, page); num(2, eventType); num(3, subEvent) }
                 bytes(4, ByteArray(0))
             }

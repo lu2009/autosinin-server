@@ -3,7 +3,9 @@ package io.github.luna.autosinin.server.pet
 import io.github.luna.autosinin.protocol.pet.PetResult
 import io.github.luna.autosinin.protocol.pet.PetValues
 import io.github.luna.autosinin.protocol.pet.api.PetApis
+import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToLong
 import kotlin.random.Random
 
@@ -115,7 +117,7 @@ internal class PetRunnerEnv(
     fun netRetryMs(failures: Int): Long = netRetryDelayMs(failures)
 
     fun clockText(ms: Long): String =
-        java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA).format(java.util.Date(ms))
+        Instant.ofEpochMilli(ms).atZone(zone).toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))
 
     fun formatDuration(sec: Long): String = when {
         sec <= 0 -> "(时长未知)"

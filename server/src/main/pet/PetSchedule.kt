@@ -129,9 +129,11 @@ object PetSchedulePlanner {
         state: PetAccountState,
         step: PetScheduleStep,
         taskMinutes: Int,
+        alreadyInLedger: Boolean = false,
     ): Pair<PetAccountState, Boolean> {
-        val newCount = count(state, step.id) + 1
-        val newMinutes = minutes(state, step.id) + taskMinutes.coerceAtLeast(0)
+        val ledgerProgress = if (alreadyInLedger) state.ledgerStepProgress(step.id) else null
+        val newCount = ledgerProgress?.first ?: (count(state, step.id) + 1)
+        val newMinutes = ledgerProgress?.second ?: (minutes(state, step.id) + taskMinutes.coerceAtLeast(0))
         var next = state.copy(
             scheduleStepCount = state.scheduleStepCount + (step.id to newCount),
             scheduleStepMinutes = state.scheduleStepMinutes + (step.id to newMinutes),
@@ -147,7 +149,15 @@ object PetSchedulePlanner {
 
 /** 收输入：步骤 id 去重、数值钳制、无限循环只允许最后一步；规则最多 20 条。 */
 fun PetSchedule.sanitizedSchedule(): PetSchedule {
-    if (steps.isEmpty()) return copy(rules = rules.take(20))
+    val safeWrap = if (wrap == "stop") "stop" else "loop"
+    val ruleConds = setOf("gold_below", "stamina_below", "clean_below", "study_fee_unaffordable", "step_unavailable", "pay_tired")
+    val ruleThens = setOf("pause", "work", "study", "adventure", "care", "skip_step")
+    val fixedRules = rules.asSequence()
+        .filter { it.cond in ruleConds && it.then in ruleThens }
+        .take(20)
+        .mapIndexed { i, r -> r.copy(id = r.id.ifBlank { "r$i" }, value = r.value.coerceIn(0, 1_000_000)) }
+        .toList()
+    if (steps.isEmpty()) return copy(wrap = safeWrap, rules = fixedRules)
     val seen = HashSet<String>()
     val fixed = steps.mapIndexed { i, s0 ->
         var id = s0.id.ifBlank { "s$i" }
@@ -180,12 +190,5 @@ fun PetSchedule.sanitizedSchedule(): PetSchedule {
             itemName = s0.itemName.take(40),
         )
     }
-    val ruleConds = setOf("gold_below", "stamina_below", "clean_below", "study_fee_unaffordable", "step_unavailable", "pay_tired")
-    val ruleThens = setOf("pause", "work", "study", "adventure", "care", "skip_step")
-    val fixedRules = rules.asSequence()
-        .filter { it.cond in ruleConds && it.then in ruleThens }
-        .take(20)
-        .mapIndexed { i, r -> r.copy(id = r.id.ifBlank { "r$i" }, value = r.value.coerceIn(0, 1_000_000)) }
-        .toList()
-    return copy(steps = fixed, rules = fixedRules)
+    return copy(wrap = safeWrap, steps = fixed, rules = fixedRules)
 }

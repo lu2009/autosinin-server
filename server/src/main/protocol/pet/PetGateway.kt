@@ -109,8 +109,11 @@ class PetGateway(
      */
     fun sendRaw(uin: String, cmd: String, body: ByteArray): ByteArray {
         val rsp = transport.sendPbRaw(uin, cmd, body, "${uin}_pet_raw_${System.currentTimeMillis()}")
-        if (rsp.code != 0) {
-            throw PetServerError(rsp.code, "$cmd transport error: ${rsp.msg}", rsp.bytes)
+        if (rsp.code < 0) {
+            throw PetNotReady("$cmd transport error code=${rsp.code}: ${rsp.msg}")
+        }
+        if (rsp.code > 0) {
+            throw PetServerError(rsp.code, "$cmd error: ${rsp.msg}", rsp.bytes)
         }
         return unwrap(rsp.bytes, cmd, throwOnBusiness = false)
     }
@@ -138,8 +141,10 @@ class PetGateway(
         if (retcodeField == null && bodyField == null) return bytes
         val retcode = (retcodeField?.value as? Long)?.toInt() ?: 0
         val body = bodyField?.value as? ByteArray
+        val errMsg = PetProtoCodec.firstString(msg, 5).trim()
         if (retcode != 0 && throwOnBusiness) {
-            throw PetServerError(retcode, "$name oidb retcode=$retcode", body)
+            val detail = if (errMsg.isNotEmpty()) "$name oidb retcode=$retcode: $errMsg" else "$name oidb retcode=$retcode"
+            throw PetServerError(retcode, detail, body)
         }
         return body ?: ByteArray(0)
     }

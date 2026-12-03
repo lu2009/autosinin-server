@@ -40,9 +40,11 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
             var mine = state.isMine(storyId) ||
                 (state.pending?.storyId == storyId && state.pending.external == false)
 
+            var matchedClaim: PetStartClaim? = null
             if (!mine) {
                 val claim = state.startClaim
                 if (claim != null && claim.matches(kind, "", nowMs)) {
+                    matchedClaim = claim
                     state = state.markMine(storyId).copy(startClaim = null)
                     mine = true
                     actions += "认领开工：${claim.kind}「${claim.name}」→ ${storyId.take(24)}"
@@ -55,7 +57,7 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
                     state = spendNoticesOfPrevious(apis, state, prev, nowMs)
                 }
                 pending = if (mine) {
-                    val claim = state.startClaim
+                    val claim = matchedClaim ?: state.startClaim
                     pendingFromStatus(
                         status = status,
                         kind = kind,
@@ -176,7 +178,11 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
                             val durMin = ((pending.durationSec + 59) / 60).toInt().coerceAtLeast(1)
                             val pts = o.rewards.filter { it.name.contains("工分") }.sumOf { it.amount }
                             var next = state
-                            if (o.rewards.isNotEmpty()) next = recordOutcome(next, o)
+                            if (o.rewards.isNotEmpty()) {
+                                next = recordOutcome(next, o)
+                                val rewardMap = o.rewards.filter { it.amount != 0L }.associate { it.name to it.amount }
+                                if (rewardMap.isNotEmpty()) next = next.attachLedgerRewards(storyId, rewardMap)
+                            }
                             val (afterAdv, capped) = next.noteAdventureResult(durMin, o.gold, pts, nowMs)
                             next = afterAdv
                             if (capped) {
@@ -336,6 +342,19 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
         val minutes = if (claim.durationSec > 0) ((claim.durationSec + 59) / 60).toInt() else 0
         val (countedState, counted) = next.countTaskOnce(record.storyId, claim.kind, minutes)
         next = countedState
+        val intent = next.unconfirmedIntent
+        val startMs = record.atMs.takeIf { it > 0L } ?: claim.atMs
+        val intentStep = if (intent != null && intent.kind == claim.kind &&
+            startMs >= intent.sentAtMs - 120_000L && startMs <= intent.sentAtMs + 15 * 60_000L
+        ) intent.stepId else ""
+        if (!next.inLedger(record.storyId) && startMs > 0L) {
+            next = next.upsertLedgerRow(record.storyId, claim.kind, startMs, claim.durationSec, stepId = intentStep)
+        } else if (intentStep.isNotEmpty()) {
+            next = next.retagLedgerStep(record.storyId, intentStep)
+        }
+        if (intent != null && intent.kind == claim.kind) {
+            next = next.copy(unconfirmedIntent = null)
+        }
         if (counted) {
             next = next.addEvent(
                 PetTimelineEvent(
@@ -347,7 +366,11 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
             )
         }
         val outcome = PetResult.read { apis.story.settlementOutcome(record.storyId, nowMs) }.getOrNull()
-        if (outcome != null && !outcome.empty) next = recordOutcome(next, outcome)
+        if (outcome != null && !outcome.empty) {
+            next = recordOutcome(next, outcome)
+            val rewardMap = outcome.rewards.filter { it.amount != 0L }.associate { it.name to it.amount }
+            if (rewardMap.isNotEmpty()) next = next.attachLedgerRewards(record.storyId, rewardMap)
+        }
         actions += "从出门记录领回开工：${record.storyId.take(24)}「${record.title}」"
         return next.copy(lastTaskEndAtMs = nowMs, nextWakeAtMs = nowMs + 5_000L)
     }
@@ -501,8 +524,10 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
                     )
                 }
             }
-            "study" -> if (learnRewards && pending.subEvent > 0) next = next.learnReward("s${pending.subEvent}", gold, points, attr, nowMs)
-            "work" -> {
+            "study" -> if (!recalled && learnRewards && pending.subEvent > 0) {
+                next = next.learnReward("s${pending.subEvent}", gold, points, attr, nowMs)
+            }
+            "work" -> if (!recalled && !outcome.hiredSide) {
                 val isEmployer = outcome.employerSide || pending.employerSide
                 val full = if (isEmployer) gold else PetOptimalPlanner.fullTierEquivalent(
                     gold = gold,
@@ -672,6 +697,8 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
             if (outcome != null && !outcome.empty) {
                 next = learnOutcome(next, pending, outcome, recalled = true, actions = actions, nowMs = nowMs, learnRewards = cfg.learnRewardsOn)
                 next = recordOutcome(next, outcome)
+                val rewardMap = outcome.rewards.filter { it.amount != 0L }.associate { it.name to it.amount }
+                if (rewardMap.isNotEmpty()) next = next.attachLedgerRewards(pending.storyId, rewardMap)
                 if (PetHireDetect.fromOutcome(outcome)) {
                     actions += "结算名确认被雇：${pending.storyId.take(24)}"
                 }
@@ -733,8 +760,11 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
                 state = learnOutcome(state, pending, outcome, recalled = true, actions = actions, nowMs = nowMs, learnRewards = cfg.learnRewardsOn)
             }
             state = recordOutcome(state, outcome)
+            val rewardMap = outcome.rewards.filter { it.amount != 0L }.associate { it.name to it.amount }
+            if (rewardMap.isNotEmpty()) state = state.attachLedgerRewards(targetId, rewardMap)
         }
-        val next = state.markSettled(targetId)
+        val recallGold = outcome?.gold ?: 0L
+        var next = state.markSettled(targetId)
             .copy(
                 pending = null,
                 alerts = state.alerts.filterNot { it.id == "recall" },
@@ -744,6 +774,7 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
                 nextWakeAtMs = nowMs + PetRunnerEnv.CYCLE_CONTINUE_DELAY_MS,
             )
             .bump("recall")
+        if (recallGold > 0L) next = next.bump("recall_gold", recallGold.toInt())
         env.store.saveState(uin, next)
         return true
     }

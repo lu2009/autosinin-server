@@ -76,14 +76,21 @@ class PetCycleRunner(
         uinLocks.remove(uin)
     }
 
-    fun refreshCatalogNow(uin: String): PetCatalogSnapshot? = scheduleResolver.refreshCatalogNow(uin)
+    fun refreshCatalogNow(uin: String): PetCatalogSnapshot? =
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock { scheduleResolver.refreshCatalogNow(uin) }
 
     fun friendRosterNow(uin: String, forceRefresh: Boolean = false): List<PetFriendRef> =
-        social.friendRosterNow(uin, forceRefresh)
+        if (forceRefresh) {
+            uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock { social.friendRosterNow(uin, true) }
+        } else {
+            social.friendRosterNow(uin, false)
+        }
 
-    fun pokeSparkBatchNow(uin: String, targets: List<String>): Int = social.pokeSparkBatchNow(uin, targets)
+    fun pokeSparkBatchNow(uin: String, targets: List<String>): Int =
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock { social.pokeSparkBatchNow(uin, targets) }
 
-    fun pokeSparkNow(uin: String, target: String): Boolean = social.pokeSparkNow(uin, target)
+    fun pokeSparkNow(uin: String, target: String): Boolean =
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock { social.pokeSparkNow(uin, target) }
 
     fun recallNow(uin: String): Boolean =
         uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock { story.recallNow(uin) }
@@ -99,6 +106,7 @@ class PetCycleRunner(
             val cfg = store.loadConfig(uin)
             val nowMs = clock()
             var state = store.loadState(uin)
+            apis.session.adoptPetId(state.petId, state.petName)
             val values = PetResult.read { apis.profile.values(withGold = true) }.getOrNull()
                 ?: return@withLock false to "读取宠物面板失败"
             state = env.observeValues(state, values, nowMs)
@@ -133,6 +141,7 @@ class PetCycleRunner(
                     scheduleFinished = false,
                     scheduleStepCount = emptyMap(),
                     scheduleStepMinutes = emptyMap(),
+                    ledger = state.ledger.map { if (it.stepId.isEmpty()) it else it.copy(stepId = "", stepRound = 0) },
                 ),
             )
             true
@@ -142,6 +151,7 @@ class PetCycleRunner(
         uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock {
             val apis = runtime.apis(uin)
             val state = store.loadState(uin)
+            apis.session.adoptPetId(state.petId, state.petName)
             val targetPetId = friendPetId.ifBlank { state.activeHire?.petId.orEmpty() }
             if (targetPetId.isBlank()) return@withLock false to "当前没有已建立的雇佣对象"
             val r = PetResult.write { apis.friend.cancelHire(targetPetId) }
@@ -172,6 +182,7 @@ class PetCycleRunner(
             val cfg = store.loadConfig(uin).copy(coinBagEnabled = true)
             val nowMs = clock()
             val state = store.loadState(uin).copy(lastCoinBagScanAtMs = 0L)
+            apis.session.adoptPetId(state.petId, state.petName)
             val actions = ArrayList<String>()
             val next = care.runDailyClaims(
                 apis,
@@ -208,6 +219,7 @@ class PetCycleRunner(
             val cfg = store.loadConfig(uin).copy(mailEnabled = true)
             val nowMs = clock()
             val state = store.loadState(uin).copy(lastMailCheckAtMs = 0L)
+            apis.session.adoptPetId(state.petId, state.petName)
             val actions = ArrayList<String>()
             val next = care.runDailyClaims(
                 apis,
@@ -223,7 +235,10 @@ class PetCycleRunner(
     fun settleNow(uin: String, force: Boolean = false): Pair<Boolean, String> =
         uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock {
             val apis = runtime.apis(uin)
-            val state = store.loadState(uin)
+            val nowMs = clock()
+            val cfg = store.loadConfig(uin)
+            var state = store.loadState(uin)
+            apis.session.adoptPetId(state.petId, state.petName)
             val st = PetResult.read { apis.story.status() }.getOrNull()
             val sid = st?.storyId?.ifBlank { state.pending?.storyId.orEmpty() } ?: state.pending?.storyId.orEmpty()
             if (sid.isBlank()) return@withLock false to "当前没有可结算的任务"
@@ -232,8 +247,31 @@ class PetCycleRunner(
             }
             val r = PetResult.write { apis.story.settle(sid) }
             if (r.ok) {
-                store.saveState(uin, state.markSettled(sid).copy(pending = null, lastTaskEndAtMs = clock()))
-                true to "结算成功：${r.describe()}"
+                var outcome = r.getOrNull()?.takeIf { !it.empty }
+                if (outcome == null && cfg.settleViewOn) {
+                    outcome = PetResult.read { apis.story.settlementOutcome(sid, nowMs) }.getOrNull()?.takeIf { !it.empty }
+                }
+                val matchedPending = state.pending?.takeIf { it.storyId == sid }
+                if (matchedPending != null && state.isMine(sid)) {
+                    val minutes = ((matchedPending.durationSec + 59) / 60).toInt().coerceAtLeast(0)
+                    val (counted, _) = state.countTaskOnce(sid, matchedPending.kind, minutes)
+                    state = counted
+                }
+                if (outcome != null) {
+                    state = story.recordOutcome(state, outcome)
+                    val rewardMap = outcome.rewards.filter { it.amount != 0L }.associate { it.name to it.amount }
+                    if (rewardMap.isNotEmpty()) state = state.attachLedgerRewards(sid, rewardMap)
+                }
+                val keepPending = state.pending?.takeIf { it.storyId != sid }
+                store.saveState(
+                    uin,
+                    state.markSettled(sid).copy(
+                        pending = keepPending,
+                        recallNotifiedStoryId = if (state.recallNotifiedStoryId == sid) "" else state.recallNotifiedStoryId,
+                        lastTaskEndAtMs = nowMs,
+                    ),
+                )
+                true to "结算成功：${outcome?.let { story.describeOutcome(it) } ?: r.describe()}"
             } else {
                 false to "结算未成功：${r.describe()}"
             }
@@ -256,7 +294,7 @@ class PetCycleRunner(
 
         if (state.pausedUntilMs > startedAt) {
             val text = "已暂停到 ${env.clockText(state.pausedUntilMs)}${if (state.pauseReason.isBlank()) "" else "（${state.pauseReason}）"}"
-            return saveIdleCycle(uin, trigger, today, state.copy(lastAction = text, nextWakeAtMs = state.pausedUntilMs), text, state.pausedUntilMs)
+            return saveIdleCycle(uin, trigger, today, state.copy(lastCycleAtMs = startedAt, lastAction = text, nextWakeAtMs = state.pausedUntilMs), text, state.pausedUntilMs)
         }
 
         if (cfg.nightPauseEnabled) {

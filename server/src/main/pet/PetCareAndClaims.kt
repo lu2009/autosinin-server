@@ -5,7 +5,7 @@ import io.github.luna.autosinin.protocol.pet.PetProto
 import io.github.luna.autosinin.protocol.pet.PetResult
 import io.github.luna.autosinin.protocol.pet.api.PetApis
 import org.json.JSONObject
-import java.time.LocalDate
+import java.time.Instant
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToLong
 
@@ -72,7 +72,7 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
 
         if (cfg.diaryLikeEnabled && state.count("diary_like_try") == 0) {
             state = state.bump("diary_like_try")
-            val month = LocalDate.now(env.zone).format(DateTimeFormatter.ofPattern("yyyy-MM"))
+            val month = Instant.ofEpochMilli(nowMs).atZone(env.zone).toLocalDate().format(DateTimeFormatter.ofPattern("yyyy-MM"))
             val entries = PetResult.read { apis.diary.month(month) }.getOrNull()
             if (entries == null) {
                 actions += "日记列表读取失败，明天再试"
@@ -117,9 +117,9 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
         }
 
         if (cfg.adGiftOn && state.count("ad_gift_try") == 0 && state.count("ad_gift") == 0) {
-            state = state.bump("ad_gift_try")
             val petId = runCatching { apis.ensurePetId() }.getOrDefault(state.petId)
             if (petId.isNotEmpty()) {
+                state = state.bump("ad_gift_try")
                 val r = apis.rewardAd.watchDailyGift(petId)
                 if (r.ok) {
                     state = state.bump("ad_gift")
@@ -140,6 +140,12 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
             if (remainingBags > 0 && ownIds == null) {
                 actions += "金币袋查询失败，稍后重试"
             } else if (remainingBags > 0 && ownIds != null) {
+                val selfPetId = state.petId.ifEmpty {
+                    apis.session.petId.ifEmpty { runCatching { apis.ensurePetId() }.getOrDefault("") }
+                }
+                if (selfPetId.isNotEmpty() && state.petId.isEmpty()) {
+                    state = state.copy(petId = selfPetId)
+                }
                 val pool = PetResult.read { apis.friend.pool() }.getOrNull().orEmpty()
                 val friendBags = pool
                     .filter {
@@ -190,9 +196,11 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
                     env.sleepQuietly(env.random.nextLong(1_500L, 4_000L))
                     return true
                 }
-                for (bag in ownIds.filter { it !in friendBags }) {
-                    if (state.coinBagBlockedToday || opened >= perRoundBudget) break
-                    if (claim(state.petId, bag)) ownOpened++
+                if (selfPetId.isNotEmpty()) {
+                    for (bag in ownIds.filter { it !in friendBags }) {
+                        if (state.coinBagBlockedToday || opened >= perRoundBudget) break
+                        if (claim(selfPetId, bag)) ownOpened++
+                    }
                 }
                 for ((bag, friend) in friendBags) {
                     if (state.coinBagBlockedToday || opened >= perRoundBudget) break
@@ -227,6 +235,72 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
         nowMs: Long,
         actions: MutableList<String>,
     ): PetAccountState = runCareWithRetry(apis, cfg, stateIn, nowMs, actions).first
+
+    /** 按需单次照料（求解器因单趟消耗高于当前值而要求先补给时使用，不受阈值地板限制）。 */
+    fun careOnce(
+        apis: PetApis,
+        cfg: PetPolicyConfig,
+        stateIn: PetAccountState,
+        careKind: String,
+        nowMs: Long,
+        actions: MutableList<String>,
+    ): Pair<PetAccountState, Boolean> {
+        if (!cfg.careEnabled) return stateIn to false
+        var state = stateIn
+        var values = state.values
+        return when (careKind) {
+            "feed" -> {
+                if (PetGuards.careBlocked(state, PetGuards.KEY_FEED, nowMs)) {
+                    actions += "喂食被冷却/连拒拦下，跳过"
+                    return state to false
+                }
+                val stock = ensureFoodStock(apis, cfg, state, values, actions)
+                state = state.noteSpend(stock.spent)
+                if (!stock.ok) return state to true
+                val before = values.hunger
+                val r = PetResult.write { apis.care.feed() }
+                env.pace(cfg)
+                val after = PetResult.read { apis.profile.values(withGold = false) }.getOrNull()
+                if (after != null && after.hunger > before) {
+                    state = PetGuards.clearCareFailure(state.bump("feed"), PetGuards.KEY_FEED)
+                    values = values.copy(hunger = after.hunger, feel = after.feel, clean = after.clean)
+                    actions += "喂食 ${before.toInt()}→${after.hunger.toInt()}"
+                    state.copy(values = values, valuesAtMs = nowMs)
+                        .addEvent(PetTimelineEvent(atMs = nowMs, kind = "care", name = "照顾", note = "喂食 1 次")) to false
+                } else {
+                    val (ns, msg) = PetGuards.noteCareFailure(state, PetGuards.KEY_FEED, r.describe(), nowMs)
+                    actions += "喂食未生效：$msg"
+                    ns.copy(values = values, valuesAtMs = nowMs) to true
+                }
+            }
+            "bath" -> {
+                if (PetGuards.careBlocked(state, PetGuards.KEY_BATH, nowMs)) {
+                    actions += "洗澡被冷却/连拒拦下，跳过"
+                    return state to false
+                }
+                val stock = ensureSoapStock(apis, cfg, state, values, actions)
+                state = state.noteSpend(stock.spent)
+                if (!stock.ok) return state to true
+                val before = values.clean
+                val r = PetResult.write { apis.care.bathRaw() }
+                val replied = r.getOrNull()?.let { PetParsers.bathClean(it)?.toDouble() }
+                val after = replied ?: PetResult.read { apis.profile.values(withGold = false) }.getOrNull()?.clean ?: before
+                env.pace(cfg)
+                if (after > before) {
+                    state = PetGuards.clearCareFailure(state.bump("bath"), PetGuards.KEY_BATH)
+                    values = values.copy(clean = after)
+                    actions += "洗澡 ${before.toInt()}→${after.toInt()}"
+                    state.copy(values = values, valuesAtMs = nowMs)
+                        .addEvent(PetTimelineEvent(atMs = nowMs, kind = "care", name = "照顾", note = "洗澡 1 次")) to false
+                } else {
+                    val (ns, msg) = PetGuards.noteCareFailure(state, PetGuards.KEY_BATH, r.describe(), nowMs)
+                    actions += "洗澡未生效：$msg"
+                    ns.copy(values = values, valuesAtMs = nowMs) to true
+                }
+            }
+            else -> runCareWithRetry(apis, cfg, stateIn, nowMs, actions)
+        }
+    }
 
     /** @return (新状态, 是否因喂/洗未生效需要 30 秒后重试并中止本轮派活) */
     fun runCareWithRetry(

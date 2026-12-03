@@ -108,8 +108,24 @@ internal class PetScheduleCatalogSupport(
         val pending = state.pending ?: return state
         if (pending.kind == "adventure") return state
         if (state.lastPayRecheckAtMs > 0L && nowMs - state.lastPayRecheckAtMs < 30 * 60_000L) return state
+        val schedule = cfg.schedule.sanitizedSchedule()
+        val rosterCareers = if (schedule.usable) {
+            schedule.steps.filter { it.kind == "work" && it.career > 0L }.map { it.career }.toSet()
+        } else emptySet()
+        val catalogCfg = if (schedule.usable) {
+            cfg.copy(workEnabled = true, studyEnabled = true, adventureEnabled = true)
+        } else cfg
         val res = runCatching {
-            PetCatalogReader.read(apis, cfg, state, nowMs, env.zone, readAdventures = false, log = env.log)
+            PetCatalogReader.read(
+                apis = apis,
+                cfg = catalogCfg,
+                stateIn = state,
+                nowMs = nowMs,
+                zone = env.zone,
+                extraFocusCareers = rosterCareers,
+                readAdventures = false,
+                log = env.log,
+            )
         }.getOrNull() ?: return state.copy(lastPayRecheckAtMs = nowMs)
         var next = res.state.copy(lastPayRecheckAtMs = nowMs)
         if (res.pay.allDropped && next.count("pay-tired-notice") == 0) {

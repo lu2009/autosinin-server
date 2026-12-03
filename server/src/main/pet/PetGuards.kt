@@ -66,8 +66,14 @@ object PetGuards {
         }
     }
 
-    fun clearCareFailure(state: PetAccountState, key: String): PetAccountState =
-        if (key == KEY_FEED) state.copy(feedFailCount = 0, feedBanUntilMs = 0) else state.copy(bathFailCount = 0, bathBanUntilMs = 0)
+    fun clearCareFailure(state: PetAccountState, key: String): PetAccountState {
+        val nextCounters = state.counters - "$key-fail"
+        return if (key == KEY_FEED) {
+            state.copy(feedFailCount = 0, feedBanUntilMs = 0, counters = nextCounters)
+        } else {
+            state.copy(bathFailCount = 0, bathBanUntilMs = 0, counters = nextCounters)
+        }
+    }
 
     /** 金币直购是否放行：当日模块支出 + 本次 ≤ 上限，且买完不低于预留金。 */
     fun spendAllowed(
