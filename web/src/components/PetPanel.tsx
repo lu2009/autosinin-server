@@ -31,7 +31,7 @@ import {
 } from './pet/petUtils';
 import {
   AlertStrip,
-  PetDrawerNavContext,
+  PetDrawerShell,
   PetGlyph,
   Ring,
 } from './pet/PetPrimitives';
@@ -879,9 +879,16 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
       {/* Tier 3: Collapsible Clean Timeline (with adjacent same-task grouping) */}
       <PetTimelineSection pet={pet} remainMs={remainMs} />
 
-      {/* 2 Unified Multi-Tab Inspector Drawers */}
-      <PetDrawerNavContext.Provider value={drawerNavNode}>
-        <Suspense fallback={null}>
+      {/* 2 Unified Multi-Tab Inspector Drawers（共享持久化外壳，切换页签不闪烁/不重播滑入） */}
+      {drawer !== null && (
+        <PetDrawerShell onClose={() => setDrawer(null)} nav={drawerNavNode}>
+          <Suspense
+            fallback={
+              <div className="flex flex-1 items-center justify-center text-[13px] text-[var(--label-tertiary)]">
+                加载中…
+              </div>
+            }
+          >
         {drawer === 'settings' && (
           <SettingsSheet
             pet={pet}
@@ -950,8 +957,9 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
             onEnableNotify={enableNotify}
           />
         )}
-        </Suspense>
-      </PetDrawerNavContext.Provider>
+          </Suspense>
+        </PetDrawerShell>
+      )}
 
       {friendCacheOpen && (
         <Suspense fallback={null}>

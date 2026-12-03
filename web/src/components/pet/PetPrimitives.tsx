@@ -1,9 +1,38 @@
-import { createContext, useContext, useEffect, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { PetDayReportDto, PetTimelineEventDto } from '../../api';
 import { C, Mood, clock, durationMinutes, durationSeconds, kindIcon, kindLabel, kindTint, normalizeRewards, rewardTotal } from './petUtils';
 
 export const PetDrawerNavContext = createContext<ReactNode>(null);
+
+interface PetDrawerHost {
+  nav: ReactNode;
+  registerClose: (fn: () => void) => () => void;
+}
+
+const PetDrawerHostContext = createContext<PetDrawerHost | null>(null);
+
+export function PetDrawerShell({ onClose, nav, children }: { onClose: () => void; nav?: ReactNode; children: ReactNode }) {
+  const closeHandlerRef = useRef<(() => void) | null>(null);
+  const triggerClose = useCallback(() => { (closeHandlerRef.current ?? onClose)(); }, [onClose]);
+  const registerClose = useCallback((fn: () => void) => {
+    closeHandlerRef.current = fn;
+    return () => { if (closeHandlerRef.current === fn) closeHandlerRef.current = null; };
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') triggerClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [triggerClose]);
+  const hostValue = useMemo<PetDrawerHost>(() => ({ nav, registerClose }), [nav, registerClose]);
+  return (
+    <div className="animate-backdrop-in fixed inset-0 z-50 flex justify-end bg-black/30" onClick={triggerClose} role="dialog" aria-modal="true">
+      <div className="animate-drawer-in flex h-full w-full max-w-[480px] flex-col border-l border-[var(--line-subtle)] bg-[var(--bg-elevated)]" style={{ boxShadow: 'var(--shadow-sheet)' }} onClick={(e) => e.stopPropagation()}>
+        <PetDrawerHostContext.Provider value={hostValue}>{children}</PetDrawerHostContext.Provider>
+      </div>
+    </div>
+  );
+}
 
 export function PetSheet({
   title,
@@ -22,14 +51,18 @@ export function PetSheet({
   headerActions?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const drawerNav = useContext(PetDrawerNavContext);
+  const legacyNav = useContext(PetDrawerNavContext);
+  const host = useContext(PetDrawerHostContext);
+  const isHosted = host !== null && variant === 'drawer' && zIndexClass === 'z-50';
+  const drawerNav = isHosted ? host.nav : legacyNav;
   useEffect(() => {
+    if (isHosted) return host.registerClose(onClose);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [host, isHosted, onClose]);
 
   if (variant === 'modal') {
     return (
@@ -73,6 +106,17 @@ export function PetSheet({
     );
   }
 
+  const drawerBody = (
+    <>
+      <div className="flex items-center justify-between gap-3 border-b border-[var(--line-subtle)] px-5 py-4">
+        <div className="min-w-0"><div className="truncate text-[17px] font-semibold tracking-tight text-[var(--label-primary)]">{title}</div>{subtitle && <div className="mt-0.5 truncate text-[12px] text-[var(--label-secondary)]">{subtitle}</div>}</div>
+        <div className="flex shrink-0 items-center gap-2">{headerActions}<button type="button" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full bg-[var(--bg-sunken)] text-[var(--label-secondary)] transition-colors hover:text-[var(--label-primary)]" aria-label="关闭"><X className="h-4 w-4" /></button></div>
+      </div>
+      {drawerNav && <div className="border-b border-[var(--line-subtle)] px-5 py-2.5">{drawerNav}</div>}
+      {children}
+    </>
+  );
+  if (isHosted) return drawerBody;
   return (
     <div
       className={`animate-backdrop-in fixed inset-0 ${zIndexClass} flex justify-end bg-black/30`}
@@ -115,7 +159,7 @@ export function PetSheet({
             {drawerNav}
           </div>
         )}
-        {children}
+        {drawerBody}
       </div>
     </div>
   );
