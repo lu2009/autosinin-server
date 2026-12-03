@@ -4,6 +4,7 @@ import io.github.luna.autosinin.server.acidify.AcidifyFriendOperator
 import io.github.luna.autosinin.server.acidify.AcidifySessionManager
 import io.github.luna.autosinin.server.acidify.AcidifyTicketProvider
 import io.github.luna.autosinin.server.acidify.AcidifyTransport
+import io.github.luna.autosinin.server.core.HttpClients
 import io.github.luna.autosinin.server.core.HttpGatewayProtoTransport
 import io.github.luna.autosinin.server.core.ServerLog
 import io.github.luna.autosinin.server.core.SqliteAccountLedger
@@ -143,8 +144,12 @@ fun main() {
     Runtime.getRuntime().addShutdownHook(
         Thread {
             petScheduler.stop()
+            petService.shutdown()
             scheduler.stop()
+            shutdownAutoSininBackground()
             sessionManager.shutdown()
+            ledger.close()
+            HttpClients.shutdown()
         },
     )
 

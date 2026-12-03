@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.protocol
 
+import io.github.luna.autosinin.server.core.HttpClients
 import io.github.luna.autosinin.server.core.ServerLog
 import io.github.luna.autosinin.server.core.TicketProvider
 import okhttp3.MediaType.Companion.toMediaType
@@ -139,11 +140,7 @@ class WelfareClaim(
         private const val ACT = "https://act.qzone.qq.com"
         private val jsonType = "application/json; charset=utf-8".toMediaType()
 
-        fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
-            .build()
+        fun defaultHttpClient(): OkHttpClient = HttpClients.withTimeouts(connectSec = 15, readSec = 15, writeSec = 15)
 
         fun zoneBody(): String = JSONObject()
             .put("data", JSONObject().put("zone", JSONObject()

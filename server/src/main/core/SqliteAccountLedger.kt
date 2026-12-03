@@ -1,15 +1,17 @@
 package io.github.luna.autosinin.server.core
 
 import io.github.luna.autosinin.qqclient.AndroidAppInfo
+import java.io.Closeable
 import java.io.File
 import java.sql.Connection
 import java.sql.DriverManager
+import java.time.LocalDate
 
 /**
  * 基于 SQLite 的多账号账本与票据存储。
  * 同时实现 AccountLedger 与 TicketProvider。
  */
-class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketProvider {
+class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketProvider, Closeable {
 
     private val lock = Any()
     private var persistentConn: Connection? = null
@@ -20,11 +22,6 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
         }
         withConn { conn ->
             conn.createStatement().use { st ->
-                st.execute("PRAGMA journal_mode=WAL;")
-                st.execute("PRAGMA synchronous=NORMAL;")
-                st.execute("PRAGMA busy_timeout=5000;")
-                st.execute("PRAGMA cache_size=-8000;")
-                st.execute("PRAGMA temp_store=MEMORY;")
                 st.execute(
                     """
                     CREATE TABLE IF NOT EXISTS accounts (
@@ -101,6 +98,20 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
                 )
                 st.execute("CREATE INDEX IF NOT EXISTS idx_task_runs_uin_id ON task_runs(uin, id DESC);")
                 st.execute("CREATE INDEX IF NOT EXISTS idx_task_runs_created ON task_runs(created_at DESC);")
+                st.execute("CREATE INDEX IF NOT EXISTS idx_daily_task_ledger_day ON daily_task_ledger(day, uin);")
+            }
+        }
+    }
+
+    private fun openConnection(): Connection {
+        val url = if (dbPath == ":memory:") "jdbc:sqlite::memory:" else "jdbc:sqlite:$dbPath"
+        return DriverManager.getConnection(url).apply {
+            createStatement().use { st ->
+                st.execute("PRAGMA journal_mode=WAL;")
+                st.execute("PRAGMA synchronous=NORMAL;")
+                st.execute("PRAGMA busy_timeout=5000;")
+                st.execute("PRAGMA cache_size=-8000;")
+                st.execute("PRAGMA temp_store=MEMORY;")
             }
         }
     }
@@ -108,11 +119,27 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
     private inline fun <T> withConn(block: (Connection) -> T): T = synchronized(lock) {
         var conn = persistentConn
         if (conn == null || conn.isClosed) {
-            val url = if (dbPath == ":memory:") "jdbc:sqlite::memory:" else "jdbc:sqlite:$dbPath"
-            conn = DriverManager.getConnection(url)
+            conn = openConnection()
             persistentConn = conn
         }
-        block(conn!!)
+        block(conn)
+    }
+
+    fun dbFileSizeBytes(): Long =
+        if (dbPath == ":memory:") 0L else File(dbPath).takeIf { it.isFile }?.length() ?: 0L
+
+    fun walFileSizeBytes(): Long =
+        if (dbPath == ":memory:") 0L else File("$dbPath-wal").takeIf { it.isFile }?.length() ?: 0L
+
+    override fun close() {
+        synchronized(lock) {
+            val conn = persistentConn ?: return
+            persistentConn = null
+            if (!conn.isClosed) {
+                runCatching { conn.createStatement().use { it.execute("PRAGMA wal_checkpoint(TRUNCATE);") } }
+                runCatching { conn.close() }
+            }
+        }
     }
 
     override fun getState(key: String): String? = withConn { conn ->
@@ -227,13 +254,47 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
     }
 
     override fun deleteAccount(uin: String): Boolean = withConn { conn ->
-        conn.prepareStatement("DELETE FROM tickets WHERE uin = ?").use { ps ->
-            ps.setString(1, uin)
-            ps.executeUpdate()
-        }
-        conn.prepareStatement("DELETE FROM accounts WHERE uin = ?").use { ps ->
-            ps.setString(1, uin)
-            ps.executeUpdate() > 0
+        val prevAutoCommit = conn.autoCommit
+        conn.autoCommit = false
+        try {
+            conn.prepareStatement("DELETE FROM tickets WHERE uin = ?").use { ps ->
+                ps.setString(1, uin)
+                ps.executeUpdate()
+            }
+            conn.prepareStatement("DELETE FROM daily_task_ledger WHERE uin = ?").use { ps ->
+                ps.setString(1, uin)
+                ps.executeUpdate()
+            }
+            conn.prepareStatement("DELETE FROM task_runs WHERE uin = ?").use { ps ->
+                ps.setString(1, uin)
+                ps.executeUpdate()
+            }
+            conn.prepareStatement(
+                """
+                DELETE FROM kv_state WHERE
+                    k = ? OR k = ? OR
+                    k LIKE ? OR k LIKE ? OR k LIKE ? OR k LIKE ?
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setString(1, "presence.$uin")
+                ps.setString(2, "tasks.allow.$uin")
+                ps.setString(3, "pet.%.$uin")
+                ps.setString(4, "window.plan.$uin.%")
+                ps.setString(5, "window.ran.%.$uin")
+                ps.setString(6, "yuanbao.%.$uin")
+                ps.executeUpdate()
+            }
+            val deleted = conn.prepareStatement("DELETE FROM accounts WHERE uin = ?").use { ps ->
+                ps.setString(1, uin)
+                ps.executeUpdate() > 0
+            }
+            conn.commit()
+            deleted
+        } catch (t: Throwable) {
+            runCatching { conn.rollback() }
+            throw t
+        } finally {
+            runCatching { conn.autoCommit = prevAutoCommit }
         }
     }
 
@@ -322,6 +383,95 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
                     updatedAt = rs.getLong("updated_at"),
                 )
             }
+        }
+    }
+
+    override fun listDayEntriesForDay(day: String): Map<String, List<TaskLedgerEntry>> = withConn { conn ->
+        conn.prepareStatement(
+            "SELECT uin, day, task_key, state, detail, attempts, updated_at FROM daily_task_ledger WHERE day = ? ORDER BY uin, task_key",
+        ).use { ps ->
+            ps.setString(1, day)
+            ps.executeQuery().use { rs ->
+                val grouped = LinkedHashMap<String, MutableList<TaskLedgerEntry>>()
+                while (rs.next()) {
+                    val uin = rs.getString("uin")
+                    grouped.getOrPut(uin) { ArrayList() }.add(
+                        TaskLedgerEntry(
+                            uin = uin,
+                            day = rs.getString("day"),
+                            taskKey = rs.getString("task_key"),
+                            state = TaskState.valueOf(rs.getString("state")),
+                            detail = rs.getString("detail"),
+                            attempts = rs.getInt("attempts"),
+                            updatedAt = rs.getLong("updated_at"),
+                        ),
+                    )
+                }
+                grouped
+            }
+        }
+    }
+
+    data class PruneReport(
+        val deletedRuns: Int,
+        val deletedLedgerEntries: Int,
+        val deletedKvKeys: Int,
+    )
+
+    /**
+     * 定期清理过期历史流水、每日账本和窗口计划键，避免长期运行 SQLite 体积无界增长。
+     */
+    fun pruneOldData(
+        retentionDays: Int = 30,
+        windowPlanRetentionDays: Int = 7,
+        today: LocalDate = LocalDate.now(AccountLedger.SHANGHAI_ZONE),
+    ): PruneReport = withConn { conn ->
+        val cutoffDay = today.minusDays(retentionDays.coerceAtLeast(1).toLong()).toString()
+        val windowCutoffDay = today.minusDays(windowPlanRetentionDays.coerceAtLeast(1).toLong()).toString()
+        val prevAutoCommit = conn.autoCommit
+        conn.autoCommit = false
+        try {
+            val deletedRuns = conn.prepareStatement("DELETE FROM task_runs WHERE day < ?").use { ps ->
+                ps.setString(1, cutoffDay)
+                ps.executeUpdate()
+            }
+            val deletedLedger = conn.prepareStatement("DELETE FROM daily_task_ledger WHERE day < ?").use { ps ->
+                ps.setString(1, cutoffDay)
+                ps.executeUpdate()
+            }
+            val staleKeys = ArrayList<String>()
+            conn.prepareStatement("SELECT k FROM kv_state WHERE k LIKE 'window.plan.%' OR k LIKE 'window.ran.%'").use { ps ->
+                ps.executeQuery().use { rs ->
+                    while (rs.next()) {
+                        val k = rs.getString(1)
+                        val dayPart = when {
+                            k.startsWith("window.plan.") -> k.substringAfterLast('.', "")
+                            k.startsWith("window.ran.") -> k.removePrefix("window.ran.").substringBefore('.', "")
+                            else -> ""
+                        }
+                        if (dayPart.length == 10 && dayPart < windowCutoffDay) {
+                            staleKeys += k
+                        }
+                    }
+                }
+            }
+            var deletedKv = 0
+            if (staleKeys.isNotEmpty()) {
+                conn.prepareStatement("DELETE FROM kv_state WHERE k = ?").use { ps ->
+                    for (k in staleKeys) {
+                        ps.setString(1, k)
+                        deletedKv += ps.executeUpdate()
+                    }
+                }
+            }
+            conn.commit()
+            runCatching { conn.createStatement().use { it.execute("PRAGMA optimize;") } }
+            PruneReport(deletedRuns, deletedLedger, deletedKv)
+        } catch (t: Throwable) {
+            runCatching { conn.rollback() }
+            throw t
+        } finally {
+            runCatching { conn.autoCommit = prevAutoCommit }
         }
     }
 

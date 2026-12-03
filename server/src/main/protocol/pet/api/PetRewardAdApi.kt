@@ -3,6 +3,8 @@ package io.github.luna.autosinin.protocol.pet.api
 import io.github.luna.autosinin.protocol.PbEdit
 import io.github.luna.autosinin.protocol.pet.PetSessionApi
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.random.Random
 
 /**
@@ -48,16 +50,40 @@ class PetRewardAdApi(
         val busiBuffer: String,
     )
 
+    private val lock = ReentrantLock(true)
+    private val highPriorityWaiters = AtomicInteger(0)
+
+    fun hasHighPriorityWaiter(): Boolean = highPriorityWaiters.get() > 0
+
     /**
      * 领取一次广告奖励。成功 = 服务器 `ret_code == 0`。任何失败均收成 [AdResult]，不抛给自动流程。
      *
+     * 使用公平 [ReentrantLock] 并支持 [highPriority] 标记：
+     *  - 主巡检/手动领奖默认 `highPriority = true`，后台历史补领设为 `false`；
+     *  - 历史补领在每轮开始前通过 [hasHighPriorityWaiter] 主动让路，避免长耗时扫库卡死主巡检。
+     *
      * @param simulateDelayMs AdvGet 与 AdvReport 之间的模拟等待（毫秒），<=0 不等待（用于单测）。
      */
-    @Synchronized
     fun watch(
         rewardType: Int,
         rewardItem: String,
         simulateDelayMs: Long = DEFAULT_SIMULATE_DELAY_MS,
+        highPriority: Boolean = true,
+    ): AdResult {
+        if (highPriority) highPriorityWaiters.incrementAndGet()
+        lock.lock()
+        try {
+            return watchLocked(rewardType, rewardItem, simulateDelayMs)
+        } finally {
+            lock.unlock()
+            if (highPriority) highPriorityWaiters.decrementAndGet()
+        }
+    }
+
+    private fun watchLocked(
+        rewardType: Int,
+        rewardItem: String,
+        simulateDelayMs: Long,
     ): AdResult {
         val itemBytes = rewardItem.toByteArray(Charsets.UTF_8)
         var last = ""
@@ -155,12 +181,19 @@ class PetRewardAdApi(
     }
 
     /** 每日广告免费福利（rewardType 61）。 */
-    fun watchDailyGift(petId: String, simulateDelayMs: Long = DEFAULT_SIMULATE_DELAY_MS): AdResult =
-        watch(TYPE_GIFT_BUNDLE, dailyGiftItem(petId), simulateDelayMs = simulateDelayMs)
+    fun watchDailyGift(
+        petId: String,
+        simulateDelayMs: Long = DEFAULT_SIMULATE_DELAY_MS,
+        highPriority: Boolean = true,
+    ): AdResult = watch(TYPE_GIFT_BUNDLE, dailyGiftItem(petId), simulateDelayMs = simulateDelayMs, highPriority = highPriority)
 
     /** 结算页看视频加金币（rewardType 60）。 */
-    fun watchStoryCoin(petId: String, storyId: String, simulateDelayMs: Long = DEFAULT_SIMULATE_DELAY_MS): AdResult =
-        watch(TYPE_STORY_COIN, storyCoinItem(petId, storyId), simulateDelayMs = simulateDelayMs)
+    fun watchStoryCoin(
+        petId: String,
+        storyId: String,
+        simulateDelayMs: Long = DEFAULT_SIMULATE_DELAY_MS,
+        highPriority: Boolean = true,
+    ): AdResult = watch(TYPE_STORY_COIN, storyCoinItem(petId, storyId), simulateDelayMs = simulateDelayMs, highPriority = highPriority)
 
     companion object {
         const val TYPE_STORY_COIN = 60

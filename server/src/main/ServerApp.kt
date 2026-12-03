@@ -4,6 +4,7 @@ import io.github.luna.autosinin.server.acidify.AcidifySessionManager
 import io.github.luna.autosinin.server.core.AccountLedger
 import io.github.luna.autosinin.server.core.ProtoTransport
 import io.github.luna.autosinin.server.core.ServerLog
+import io.github.luna.autosinin.server.core.SqliteAccountLedger
 import io.github.luna.autosinin.server.engine.TaskEngine
 import io.github.luna.autosinin.server.engine.TaskScheduler
 import io.github.luna.autosinin.server.pet.PetRuntime
@@ -17,7 +18,10 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.defaultForFile
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCallPipeline
+import io.ktor.server.application.call
 import io.ktor.server.application.install
+import io.ktor.server.request.path
 import io.ktor.server.http.content.LocalFileContent
 import io.ktor.server.http.content.staticFiles
 import io.ktor.server.plugins.compression.Compression
@@ -35,11 +39,18 @@ import io.ktor.server.routing.routing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.lang.management.ManagementFactory
+import java.security.MessageDigest
 
 private val backgroundScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+internal fun shutdownAutoSininBackground() {
+    backgroundScope.cancel()
+}
 private val TIME_PATTERN = Regex("^([01]?\\d|2[0-3]):[0-5]\\d$")
 
 fun Application.configureAutoSininModule(
@@ -50,6 +61,7 @@ fun Application.configureAutoSininModule(
     sessionManager: AcidifySessionManager? = null,
     petService: PetService? = null,
     petRuntime: PetRuntime? = null,
+    apiToken: String = System.getenv("AUTOSININ_API_TOKEN")?.trim().orEmpty(),
 ) {
     install(Compression) {
         gzip {
@@ -66,6 +78,23 @@ fun Application.configureAutoSininModule(
                 encodeDefaults = true
             },
         )
+    }
+
+    if (apiToken.isNotEmpty()) {
+        val expectedBytes = apiToken.toByteArray(Charsets.UTF_8)
+        intercept(ApplicationCallPipeline.Plugins) {
+            val reqPath = call.request.path()
+            if (reqPath == "/api" || reqPath.startsWith("/api/")) {
+                val auth = call.request.headers[HttpHeaders.Authorization].orEmpty()
+                val provided = if (auth.startsWith("Bearer ", ignoreCase = true)) auth.substring(7).trim() else ""
+                val ok = provided.isNotEmpty() &&
+                    MessageDigest.isEqual(provided.toByteArray(Charsets.UTF_8), expectedBytes)
+                if (!ok) {
+                    call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Unauthorized"))
+                    finish()
+                }
+            }
+        }
     }
 
     val staticDir = resolveStaticDir()
@@ -101,6 +130,32 @@ fun Application.configureAutoSininModule(
             )
         }
 
+        get("/api/metrics/runtime") {
+            val runtimeMx = ManagementFactory.getRuntimeMXBean()
+            val memMx = ManagementFactory.getMemoryMXBean()
+            val heap = memMx.heapMemoryUsage
+            val nonHeap = memMx.nonHeapMemoryUsage
+            val sqlite = ledger as? SqliteAccountLedger
+            val cache = petService?.cacheStats()
+            call.respond(
+                RuntimeMetricsDto(
+                    uptimeMs = runtimeMx.uptime,
+                    heapUsedMb = heap.used / (1024L * 1024L),
+                    heapMaxMb = (if (heap.max > 0) heap.max else heap.committed) / (1024L * 1024L),
+                    nonHeapUsedMb = nonHeap.used / (1024L * 1024L),
+                    activeThreads = Thread.activeCount(),
+                    totalAccounts = ledger.listAccounts().size,
+                    onlineAccounts = sessionManager?.listOnlineUins()?.size ?: 0,
+                    dbSizeKb = (sqlite?.dbFileSizeBytes() ?: 0L) / 1024L,
+                    walSizeKb = (sqlite?.walFileSizeBytes() ?: 0L) / 1024L,
+                    petConfigCacheSize = cache?.configCacheSize ?: 0,
+                    petStateCacheSize = cache?.stateCacheSize ?: 0,
+                    petAdSweepCacheSize = cache?.adSweepCacheSize ?: 0,
+                    petAdSweepRunningCount = petService?.adSweepActiveCount() ?: 0,
+                ),
+            )
+        }
+
         get("/api/tasks") {
             call.respond(TASK_CATALOG)
         }
@@ -111,6 +166,7 @@ fun Application.configureAutoSininModule(
             scheduler = scheduler,
             sessionManager = sessionManager,
             petRuntime = petRuntime,
+            petService = petService,
             backgroundScope = backgroundScope,
         )
 

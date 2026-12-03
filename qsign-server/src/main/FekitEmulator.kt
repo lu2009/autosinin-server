@@ -25,6 +25,7 @@ import com.github.unidbg.memory.Memory
 import com.github.unidbg.memory.SvcMemory
 import com.github.unidbg.unix.UnixSyscallHandler
 import com.sun.jna.Pointer
+import org.slf4j.LoggerFactory
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -55,12 +56,22 @@ class FekitEmulator(
     private val qsecClass: DvmClass
     private val dandelionClass: DvmClass
     private val contextObj: DvmObject<*>
+    private val dtnObj: DvmObject<*>
+    private val signObj: DvmObject<*>
+    private val qsecObj: DvmObject<*>
+    private val dandelionObj: DvmObject<*>
 
     private var currentUin: String = "0"
     private var currentGuid: String = "be9741c6cffd0a340d99c75610001751"
     private var currentQ36: String = "be9741c6cffd0a340d99c75610001751a904"
-    private val mmkvStore = mutableMapOf<String, String>()
-    private val mmkvBytesStore = mutableMapOf<String, ByteArray>()
+    private val mmkvStore = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean =
+            size > MAX_MMKV_ENTRIES
+    }
+    private val mmkvBytesStore = object : LinkedHashMap<String, ByteArray>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>): Boolean =
+            size > MAX_MMKV_ENTRIES
+    }
 
     init {
         rootDir.mkdirs()
@@ -134,13 +145,15 @@ class FekitEmulator(
         qsecClass = vm.resolveClass("com/tencent/mobileqq/qsec/qsecurity/QSec")
         dandelionClass = vm.resolveClass("com/tencent/mobileqq/qsec/qsecdandelionsdk/Dandelion")
         contextObj = vm.resolveClass("android/content/Context").newObject(null)
+        dtnObj = dtnClass.newObject(null)
+        signObj = qqSecuritySignClass.newObject(null)
+        qsecObj = qsecClass.newObject(null)
+        dandelionObj = dandelionClass.newObject(null)
 
         initNative()
     }
 
     private fun initNative() {
-        val dtnObj = dtnClass.newObject(null)
-        val signObj = qqSecuritySignClass.newObject(null)
         signObj.callJniMethod(emulator, "initSafeMode(Z)V", false)
         dtnObj.callJniMethod(
             emulator,
@@ -168,7 +181,7 @@ class FekitEmulator(
         if (!guid.isNullOrBlank()) currentGuid = guid
         if (uin != currentUin) {
             currentUin = uin
-            dtnClass.newObject(null).callJniMethod(emulator, "initUin(Ljava/lang/String;)V", StringObject(vm, uin))
+            dtnObj.callJniMethod(emulator, "initUin(Ljava/lang/String;)V", StringObject(vm, uin))
         }
     }
 
@@ -183,8 +196,6 @@ class FekitEmulator(
     ): SignOutput {
         updateUin(uin, guidOverride)
         val seqBytes = ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(seq).array()
-        val qsecObj = qsecClass.newObject(null)
-        val signObj = qqSecuritySignClass.newObject(null)
         val resObj = signObj.callJniMethodObject<DvmObject<*>>(
             emulator,
             "getSign(Lcom/tencent/mobileqq/qsec/qsecurity/QSec;Ljava/lang/String;Ljava/lang/String;[B[BLjava/lang/String;)Lcom/tencent/mobileqq/sign/QQSecuritySign\$SignResult;",
@@ -202,8 +213,7 @@ class FekitEmulator(
     @Synchronized
     fun energy(uin: String, salt: String, data: ByteArray, guidOverride: String? = null): ByteArray {
         updateUin(uin, guidOverride)
-        val obj = dandelionClass.newObject(null)
-        val res = obj.callJniMethodObject<DvmByteArray>(
+        val res = dandelionObj.callJniMethodObject<DvmByteArray>(
             emulator,
             "energy(Ljava/lang/Object;Ljava/lang/Object;)[B",
             StringObject(vm, salt),
@@ -215,7 +225,6 @@ class FekitEmulator(
     @Synchronized
     fun getDebugXwid(uin: String, data: String, guidOverride: String? = null): ByteArray {
         updateUin(uin, guidOverride)
-        val qsecObj = qsecClass.newObject(null)
         val res = qsecObj.callJniMethodObject<DvmByteArray>(
             emulator,
             "getXwDebugID(Ljava/lang/String;)[B",
@@ -263,7 +272,7 @@ class FekitEmulator(
     }
 
     override fun getStaticObjectField(vm: BaseVM, dvmClass: DvmClass, signature: String): DvmObject<*>? {
-        println("[JNI getStaticObjectField] $signature")
+        logger.debug("[JNI getStaticObjectField] {}", signature)
         return super.getStaticObjectField(vm, dvmClass, signature)
     }
 
@@ -321,7 +330,7 @@ class FekitEmulator(
                 vm.resolveClass("java/lang/Thread").newObject(Thread.currentThread())
             }
             else -> {
-                println("[JNI callStaticObjectMethodV] $signature")
+                logger.debug("[JNI callStaticObjectMethodV] {}", signature)
                 super.callStaticObjectMethodV(vm, dvmClass, signature, vaList)
             }
         }
@@ -338,14 +347,14 @@ class FekitEmulator(
                 ArrayObject()
             }
             else -> {
-                println("[JNI callObjectMethodV] $signature")
+                logger.debug("[JNI callObjectMethodV] {}", signature)
                 super.callObjectMethodV(vm, dvmObject, signature, vaList)
             }
         }
     }
 
     override fun getObjectField(vm: BaseVM, dvmObject: DvmObject<*>, signature: String): DvmObject<*>? {
-        println("[JNI getObjectField] $signature")
+        logger.debug("[JNI getObjectField] {}", signature)
         return super.getObjectField(vm, dvmObject, signature)
     }
 
@@ -353,14 +362,14 @@ class FekitEmulator(
         return when (signature) {
             "java/lang/String->hashCode()I" -> (dvmObject.value as? String)?.hashCode() ?: 0
             else -> {
-                println("[JNI callIntMethodV] $signature")
+                logger.debug("[JNI callIntMethodV] {}", signature)
                 super.callIntMethodV(vm, dvmObject, signature, vaList)
             }
         }
     }
 
     override fun callBooleanMethodV(vm: BaseVM, dvmObject: DvmObject<*>, signature: String, vaList: VaList): Boolean {
-        println("[JNI callBooleanMethodV] $signature")
+        logger.debug("[JNI callBooleanMethodV] {}", signature)
         return super.callBooleanMethodV(vm, dvmObject, signature, vaList)
     }
 
@@ -378,7 +387,7 @@ class FekitEmulator(
                 if (key != null && value != null) mmkvBytesStore[key] = value
             }
             else -> {
-                println("[JNI callStaticVoidMethodV] $signature")
+                logger.debug("[JNI callStaticVoidMethodV] {}", signature)
                 super.callStaticVoidMethodV(vm, dvmClass, signature, vaList)
             }
         }
@@ -389,6 +398,8 @@ class FekitEmulator(
     }
 
     companion object {
+        private val logger = LoggerFactory.getLogger(FekitEmulator::class.java)
+        private const val MAX_MMKV_ENTRIES = 2048
         const val DEFAULT_QQ_VERSION = "9.3.90"
         const val DEFAULT_QUA = "V1_AND_SQ_9.3.90_17090_YYB_D"
 
@@ -545,7 +556,7 @@ class FekitEmulator(
             page += 4096L
         }
         if (patched > 0) {
-            println("[qsign] patched $patched cntvct_el0 instruction(s) in ${module.name}")
+            logger.info("[qsign] patched {} cntvct_el0 instruction(s) in {}", patched, module.name)
         }
     }
 

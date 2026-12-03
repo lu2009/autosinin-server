@@ -25,6 +25,26 @@ interface ProtoTransport {
 
     fun sendPbRaw(uin: String, cmd: String, body: ByteArray, trace: String): RawResponse
 
+    /** 协程原生异步发送接口，默认委托给同步实现；[AcidifyTransport] 会覆盖为零阻塞实现。 */
+    suspend fun sendPbRawAsync(uin: String, cmd: String, body: ByteArray, trace: String): RawResponse =
+        sendPbRaw(uin, cmd, body, trace)
+
+    suspend fun sendOidbAsync(
+        uin: String,
+        cmd: Int,
+        serviceType: Int,
+        body: ByteArray,
+        trace: String,
+        platform: String = AndroidAppInfo.DEFAULT_PLATFORM,
+    ): RawResponse {
+        val pkg = PbEdit.varintField(1, cmd.toLong()) +
+            PbEdit.varintField(2, serviceType.toLong()) +
+            PbEdit.bytes(4, body) +
+            PbEdit.bytes(6, platform.toByteArray(Charsets.UTF_8))
+        val cmdName = "OidbSvcTrpcTcp.0x${cmd.toString(16)}_$serviceType"
+        return sendPbRawAsync(uin, cmdName, pkg, trace)
+    }
+
     fun sendOidb(
         uin: String,
         cmd: Int,
@@ -63,7 +83,7 @@ class StubProtoTransport : ProtoTransport {
 class HttpGatewayProtoTransport(
     private val baseUrl: String,
     private val authToken: String? = null,
-    private val httpClient: OkHttpClient = OkHttpClient(),
+    private val httpClient: OkHttpClient = HttpClients.shared,
 ) : ProtoTransport {
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()

@@ -64,6 +64,18 @@ class PetCycleRunner(
             store.withStateBatch(uin) { runOnceLocked(uin, trigger) }
         }
 
+    /** 在账号写锁保护下做读-改-写，避免与周期巡检 [runOnce] 发生写丢失竞态。 */
+    fun mutateState(uin: String, transform: (PetAccountState) -> PetAccountState): PetAccountState =
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock {
+            val next = transform(store.loadState(uin))
+            store.saveState(uin, next)
+            next
+        }
+
+    fun evict(uin: String) {
+        uinLocks.remove(uin)
+    }
+
     fun refreshCatalogNow(uin: String): PetCatalogSnapshot? = scheduleResolver.refreshCatalogNow(uin)
 
     fun friendRosterNow(uin: String, forceRefresh: Boolean = false): List<PetFriendRef> =

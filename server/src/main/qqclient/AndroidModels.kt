@@ -3,6 +3,7 @@ package io.github.luna.autosinin.qqclient
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
+import io.github.luna.autosinin.server.core.HttpClients
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -205,11 +206,8 @@ data class SignValue(
 
 class QsignClient(
     private val baseUrl: String,
+    private val client: OkHttpClient = HttpClients.withTimeouts(connectSec = 10, readSec = 20, writeSec = 10),
 ) {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .build()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val normalizedUrl = baseUrl.trimEnd('/')
 

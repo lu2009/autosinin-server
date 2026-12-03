@@ -32,6 +32,7 @@ import io.github.luna.autosinin.server.core.TicketRecord
 import io.github.luna.autosinin.server.engine.TaskEngine
 import io.github.luna.autosinin.server.engine.TaskScheduler
 import io.github.luna.autosinin.server.pet.PetRuntime
+import io.github.luna.autosinin.server.pet.PetService
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receive
@@ -43,7 +44,9 @@ import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private suspend fun ApplicationCall.requireSessionManager(
     sessionManager: AcidifySessionManager?,
@@ -62,6 +65,7 @@ internal fun Route.registerAccountRoutes(
     scheduler: TaskScheduler,
     sessionManager: AcidifySessionManager?,
     petRuntime: PetRuntime?,
+    petService: PetService? = null,
     backgroundScope: CoroutineScope,
 ) {
     val defaultAllowedTasks: Set<String> = TaskEngine.DEFAULT_TASKS.toSet() - TaskEngine.MANUAL_ONLY_TASKS
@@ -88,8 +92,9 @@ internal fun Route.registerAccountRoutes(
         val onlineSet = sessionManager?.listOnlineUins()?.toSet().orEmpty()
         val verifyReasons = sessionManager?.pendingVerifications().orEmpty()
         val presenceStore = PresenceStore(ledger)
+        val entriesByUin = ledger.listDayEntriesForDay(today)
         val list = ledger.listAccounts().map { acc ->
-            val entries = ledger.listDayEntries(acc.uin, today)
+            val entries = entriesByUin[acc.uin].orEmpty()
             val riskRestricted = entries.any {
                 it.state == TaskState.FAILED &&
                     (it.detail.contains("-10201") || it.detail.contains("Ban state", ignoreCase = true))
@@ -154,6 +159,9 @@ internal fun Route.registerAccountRoutes(
         if (ledger.deleteAccount(uin)) {
             // 只删数据库会让账号在后台继续挂机，重启后 restoreAllSessions 还会把它拉回来
             sessionManager?.forgetAccount(uin)
+            PresenceStore(ledger).evict(uin)
+            scheduler.evictAccount(uin)
+            petService?.evict(uin)
             petRuntime?.evict(uin)
             call.respond(HttpStatusCode.OK, DeleteAccountResponse(deleted = true, uin = uin))
         } else {
@@ -195,7 +203,7 @@ internal fun Route.registerAccountRoutes(
 
     get("/api/accounts/{uin}/status") {
         val uin = call.parameters["uin"].orEmpty()
-        val tasks = engine.miniGameStatus.fetchAllTasks(uin)
+        val tasks = withContext(Dispatchers.IO) { engine.miniGameStatus.fetchAllTasks(uin) }
             ?: return@get call.respond(HttpStatusCode.BadGateway, ErrorResponse("0x9172 status fetch failed or gateway unconfigured"))
         call.respond(tasks.map { StatusTaskDto(it.id, it.title, it.status, it.done, it.isVipTask) })
     }
@@ -208,7 +216,7 @@ internal fun Route.registerAccountRoutes(
             // 手动执行允许按需临时拉起会话，窗外跑完再收起连接
             val mgr = sessionManager
             val wasOffline = mgr != null && !mgr.isOnline(uin)
-            if (wasOffline) mgr.connect(uin)
+            if (wasOffline) mgr.connectAsync(uin)
             try {
                 engine.runAccount(uin, filter, req.force)
             } finally {
@@ -266,6 +274,7 @@ internal fun Route.registerAccountRoutes(
         if (ledger.getAccount(uin) == null) {
             return@post call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
         }
+        petService?.stopAdSweep(uin)
         mgr.disconnect(uin, "manual_api")
         call.respond(RunAcceptedResponse(true, "已断开 $uin 的长连接"))
     }
@@ -283,7 +292,7 @@ internal fun Route.registerAccountRoutes(
             return@post call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
         }
         PresenceStore(ledger).set(uin, PresenceMode.MANUAL_ONLINE)
-        val online = sessionManager?.connect(uin) == true
+        val online = sessionManager?.connectAsync(uin) == true
         val msg = if (online) "已切到手动上线并建连成功" else "已切到手动上线，但建连失败（可能需要人工登录）"
         call.respond(PresenceChangeDto(uin, PresenceMode.MANUAL_ONLINE.name, online, msg))
     }
@@ -294,6 +303,7 @@ internal fun Route.registerAccountRoutes(
             return@post call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
         }
         PresenceStore(ledger).set(uin, PresenceMode.MANUAL_OFFLINE)
+        petService?.stopAdSweep(uin)
         sessionManager?.disconnect(uin, "manual_offline")
         call.respond(PresenceChangeDto(uin, PresenceMode.MANUAL_OFFLINE.name, false, "已切到手动下线并断开连接"))
     }
@@ -328,12 +338,14 @@ internal fun Route.registerAccountRoutes(
 
     post("/api/accounts/{uin}/reconcile") {
         val uin = call.parameters["uin"].orEmpty()
-        call.respond(engine.reconcilePending(uin))
+        call.respond(withContext(Dispatchers.IO) { engine.reconcilePending(uin) })
     }
 
     get("/api/sign/health") {
-        val status = sessionManager?.checkSignServerHealth()
-            ?: SignHealthDto(configured = false, url = "", healthy = false, detail = "AcidifySessionManager not enabled")
+        val status = withContext(Dispatchers.IO) {
+            sessionManager?.checkSignServerHealth()
+                ?: SignHealthDto(configured = false, url = "", healthy = false, detail = "AcidifySessionManager not enabled")
+        }
         call.respond(status)
     }
 

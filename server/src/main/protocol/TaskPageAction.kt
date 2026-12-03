@@ -1,6 +1,7 @@
 package io.github.luna.autosinin.protocol
 
 import io.github.luna.autosinin.qqclient.AndroidAppInfo
+import io.github.luna.autosinin.server.core.HttpClients
 import io.github.luna.autosinin.server.core.ServerLog
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -12,11 +13,7 @@ import java.util.concurrent.TimeUnit
 
 /** 等级任务页 report/action 通用单条上报（如 task=1036）。 */
 class TaskPageAction(
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .writeTimeout(10, TimeUnit.SECONDS)
-        .build(),
+    private val httpClient: OkHttpClient = HttpClients.withTimeouts(connectSec = 10, readSec = 10, writeSec = 10),
 ) {
 
     fun send(

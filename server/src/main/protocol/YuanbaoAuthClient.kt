@@ -2,6 +2,7 @@ package io.github.luna.autosinin.protocol
 
 import io.github.luna.autosinin.server.core.AccountLedger
 import io.github.luna.autosinin.server.core.ProtoTransport
+import io.github.luna.autosinin.server.core.HttpClients
 import io.github.luna.autosinin.server.core.ServerLog
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -233,11 +234,7 @@ class YuanbaoAuthClient(
         private const val UA = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/132.0.0.0 Mobile Safari/537.36"
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
-        fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(10, TimeUnit.SECONDS)
-            .build()
+        fun defaultHttpClient(): OkHttpClient = HttpClients.withTimeouts(connectSec = 10, readSec = 15, writeSec = 10)
 
         fun tokenKey(uin: String) = "yuanbao.token.$uin"
         fun userKey(uin: String) = "yuanbao.user_id.$uin"

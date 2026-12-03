@@ -9,7 +9,7 @@ services:
     mem_limit: 1024m
     environment:
       TZ: "Asia/Shanghai"
-      JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -XX:MaxRAMPercentage=50.0 -XX:MaxMetaspaceSize=128m"
+      JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -XX:MaxRAMPercentage=30.0 -XX:MaxMetaspaceSize=128m"
       QSIGN_PORT: "8081"
       QSIGN_FEKIT_PATH: "/app/data/qsign/libfekit.so"
       QSIGN_QSEC_PATH: "/app/data/qsign/libQSec.so"
@@ -39,7 +39,7 @@ services:
     build: .
     container_name: autosinin-server
     restart: unless-stopped
-    mem_limit: 512m
+    mem_limit: 640m
     depends_on:
       qsign:
         condition: service_healthy
@@ -48,7 +48,7 @@ services:
       - "8080:8080"
     environment:
       TZ: "Asia/Shanghai"
-      JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -XX:MaxRAMPercentage=65.0 -XX:InitialRAMPercentage=30.0 -XX:MaxMetaspaceSize=128m"
+      JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -XX:MaxRAMPercentage=50.0 -XX:InitialRAMPercentage=25.0 -XX:MaxMetaspaceSize=128m"
       AUTOSININ_PORT: "8080"
       AUTOSININ_HOST: "0.0.0.0"
       AUTOSININ_DB_PATH: "/app/data/autosinin.db"
@@ -57,6 +57,8 @@ services:
       AUTOSININ_PROTOCOL_MODE: "${AUTOSININ_PROTOCOL_MODE:-android}"
       AUTOSININ_SIGN_URL: "${AUTOSININ_SIGN_URL:-http://qsign:8081}"
       AUTOSININ_SIGN_TOKEN: "${AUTOSININ_SIGN_TOKEN:-}"
+      # 若将 8080 映射到公网或共享局域网，建议配置 AUTOSININ_API_TOKEN 保护 /api/*
+      AUTOSININ_API_TOKEN: "${AUTOSININ_API_TOKEN:-}"
       AUTOSININ_SCHEDULE_START: "00:00"
       AUTOSININ_SCHEDULE_END: "06:00"
       AUTOSININ_SCHEDULE_ENABLED: "true"

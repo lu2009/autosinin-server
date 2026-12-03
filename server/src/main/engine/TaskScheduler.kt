@@ -4,6 +4,7 @@ import io.github.luna.autosinin.server.core.AccountLedger
 import io.github.luna.autosinin.server.core.PresenceMode
 import io.github.luna.autosinin.server.core.PresenceStore
 import io.github.luna.autosinin.server.core.ServerLog
+import io.github.luna.autosinin.server.core.SqliteAccountLedger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,13 +63,18 @@ class TaskScheduler(
     private val isOnlineUin: (String) -> Boolean = { true },
     private val runTasks: (String) -> List<TaskExecutionResult> = { engine.runAccount(it) },
     private val reconcile: (String) -> List<TaskExecutionResult> = { engine.reconcilePending(it) },
+    private val maxConcurrentAccounts: Int = DEFAULT_MAX_CONCURRENT_ACCOUNTS,
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val running = AtomicBoolean(false)
+    private val inFlightAccounts: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val lastReconcileAt = ConcurrentHashMap<String, Long>()
     private val lastConnectAttemptAt = ConcurrentHashMap<String, Long>()
     private val presence = PresenceStore(ledger)
     private var loopJob: Job? = null
+
+    @Volatile
+    private var lastPruneDay: String = ""
 
     @Volatile
     private var startText: String = windowStart
@@ -97,7 +103,7 @@ class TaskScheduler(
         loopJob = scope.launch {
             ServerLog.i(TAG, "scheduler started window=$startText-$endText tick=30s")
             while (isActive) {
-                runCatching { safeTick() }.onFailure {
+                runCatching { safeTick(async = true) }.onFailure {
                     ServerLog.w(TAG, "tick failed: ${it.javaClass.simpleName}: ${it.message}")
                 }
                 delay(TICK_MS)
@@ -110,7 +116,14 @@ class TaskScheduler(
         loopJob = null
     }
 
-    fun isRunning(): Boolean = running.get()
+    fun isRunning(): Boolean = running.get() || inFlightAccounts.isNotEmpty()
+
+    fun evictAccount(uin: String) {
+        lastReconcileAt.remove(uin)
+        lastConnectAttemptAt.remove(uin)
+        inFlightAccounts.remove(uin)
+        planner.evict(uin)
+    }
 
     fun setSchedule(windowStart: String?, windowEnd: String?): SchedulerStatus {
         windowStart?.takeIf { it.isNotBlank() }?.let {
@@ -162,8 +175,9 @@ class TaskScheduler(
         return todayPlan
     }
 
-    /** 一轮窗口/任务检查；测试可直接传时间。 */
-    fun safeTick(nowMs: Long = System.currentTimeMillis()) {
+    /** 一轮窗口/任务检查；测试可直接传时间（默认同步），生产循环以 async=true 按账号异步派发。 */
+    fun safeTick(nowMs: Long = System.currentTimeMillis(), async: Boolean = false) {
+        maybePruneHistory(nowMs)
         for (acc in ledger.listAccounts(onlyEnabled = true)) {
             val plan = activePlan(acc.uin, nowMs)
             val inWindow = plan.isOnlineWindow(nowMs)
@@ -192,9 +206,12 @@ class TaskScheduler(
                 val lastAttempt = lastConnectAttemptAt[acc.uin] ?: 0L
                 if (nowMs - lastAttempt >= CONNECT_RETRY_MS) {
                     lastConnectAttemptAt[acc.uin] = nowMs
-                    ServerLog.i(TAG, "uin=${acc.uin} 进入在线窗口 ${planner.formatWindow(plan)}，拉起连接")
-                    runCatching { connectUin(acc.uin) }
+                    dispatchAccountWork(acc.uin, async) {
+                        ServerLog.i(TAG, "uin=${acc.uin} 进入在线窗口 ${planner.formatWindow(plan)}，拉起连接")
+                        runCatching { connectUin(acc.uin) }
+                    }
                 }
+                if (async) continue
             } else if (!wantOnline && online) {
                 ServerLog.i(TAG, "uin=${acc.uin} 离开在线窗口，断开长连接")
                 runCatching { disconnectUin(acc.uin, "outside_daily_window") }
@@ -207,7 +224,9 @@ class TaskScheduler(
             if (mode != PresenceMode.AUTO) {
                 if (isOnlineUin(acc.uin) && nowMs - (lastReconcileAt[acc.uin] ?: 0L) >= RECONCILE_INTERVAL_MS) {
                     lastReconcileAt[acc.uin] = nowMs
-                    runCatching { reconcile(acc.uin) }
+                    dispatchAccountWork(acc.uin, async) {
+                        runCatching { reconcile(acc.uin) }
+                    }
                 }
                 continue
             }
@@ -217,24 +236,75 @@ class TaskScheduler(
 
             val doneKey = "window.ran.${plan.day}.${acc.uin}"
             val due = if (windowEnabled) plan.shouldRunTasks(nowMs) else nowMs >= plan.runAtMs
-            if (due && ledger.getState(doneKey) != "1" &&
-                running.compareAndSet(false, true)
-            ) {
-                try {
-                    ServerLog.i(TAG, "uin=${acc.uin} 到执行点，开始跑当天任务 window=${planner.formatWindow(plan)}")
-                    runTasks(acc.uin)
-                    runCatching { reconcile(acc.uin) }
-                    ledger.setState(doneKey, "1")
-                    lastRunAt = nowMs
-                    runCatching { ledger.setState(STATE_LAST_RUN_AT, lastRunAt.toString()) }
-                    lastSummary = "uin=${acc.uin} day=${plan.day} done"
-                } finally {
-                    running.set(false)
+            if (due && ledger.getState(doneKey) != "1") {
+                if (async) {
+                    if (running.get()) continue
+                    dispatchAccountWork(acc.uin, async = true) {
+                        if (ledger.getState(doneKey) == "1") return@dispatchAccountWork
+                        ServerLog.i(TAG, "uin=${acc.uin} 到执行点，开始跑当天任务 window=${planner.formatWindow(plan)}")
+                        runTasks(acc.uin)
+                        runCatching { reconcile(acc.uin) }
+                        ledger.setState(doneKey, "1")
+                        lastRunAt = nowMs
+                        runCatching { ledger.setState(STATE_LAST_RUN_AT, lastRunAt.toString()) }
+                        lastSummary = "uin=${acc.uin} day=${plan.day} done"
+                    }
+                } else if (running.compareAndSet(false, true)) {
+                    try {
+                        ServerLog.i(TAG, "uin=${acc.uin} 到执行点，开始跑当天任务 window=${planner.formatWindow(plan)}")
+                        runTasks(acc.uin)
+                        runCatching { reconcile(acc.uin) }
+                        ledger.setState(doneKey, "1")
+                        lastRunAt = nowMs
+                        runCatching { ledger.setState(STATE_LAST_RUN_AT, lastRunAt.toString()) }
+                        lastSummary = "uin=${acc.uin} day=${plan.day} done"
+                    } finally {
+                        running.set(false)
+                    }
                 }
             } else if (isOnlineUin(acc.uin) && nowMs - (lastReconcileAt[acc.uin] ?: 0L) >= RECONCILE_INTERVAL_MS) {
                 lastReconcileAt[acc.uin] = nowMs
-                runCatching { reconcile(acc.uin) }
+                dispatchAccountWork(acc.uin, async) {
+                    runCatching { reconcile(acc.uin) }
+                }
             }
+        }
+    }
+
+    private fun dispatchAccountWork(uin: String, async: Boolean, block: () -> Unit) {
+        if (!async) {
+            block()
+            return
+        }
+        if (maxConcurrentAccounts > 0 && inFlightAccounts.size >= maxConcurrentAccounts) return
+        if (!inFlightAccounts.add(uin)) return
+        scope.launch {
+            try {
+                block()
+            } catch (t: Throwable) {
+                ServerLog.w(TAG, "uin=$uin 异步调度执行异常: ${t.javaClass.simpleName}: ${t.message}")
+            } finally {
+                inFlightAccounts.remove(uin)
+            }
+        }
+    }
+
+    private fun maybePruneHistory(nowMs: Long) {
+        val sqlite = ledger as? SqliteAccountLedger ?: return
+        val today = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zone)
+        val dayStr = today.toString()
+        if (lastPruneDay == dayStr) return
+        lastPruneDay = dayStr
+        runCatching {
+            val report = sqlite.pruneOldData(today = today)
+            if (report.deletedRuns > 0 || report.deletedLedgerEntries > 0 || report.deletedKvKeys > 0) {
+                ServerLog.i(
+                    TAG,
+                    "SQLite 历史清理完成 runs=${report.deletedRuns} ledger=${report.deletedLedgerEntries} kv=${report.deletedKvKeys}",
+                )
+            }
+        }.onFailure {
+            ServerLog.w(TAG, "SQLite 历史清理失败: ${it.message}")
         }
     }
 
@@ -273,7 +343,7 @@ class TaskScheduler(
         nextRunAt = upcoming
         return SchedulerStatus(
             enabled = enabled,
-            running = running.get(),
+            running = isRunning(),
             windowStart = startText,
             windowEnd = endText,
             lastRunAt = lastRunAt,
@@ -287,6 +357,7 @@ class TaskScheduler(
         private const val TICK_MS = 30_000L
         private const val RECONCILE_INTERVAL_MS = 10 * 60 * 1000L
         private const val CONNECT_RETRY_MS = 5 * 60 * 1000L
+        private const val DEFAULT_MAX_CONCURRENT_ACCOUNTS = 4
         const val STATE_LAST_RUN_AT = "scheduler.last_run_at"
         const val DEFAULT_START = "00:00"
         const val DEFAULT_END = "06:00"

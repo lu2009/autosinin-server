@@ -256,6 +256,23 @@ data class TaskRunDto(
 )
 
 @Serializable
+data class RuntimeMetricsDto(
+    val uptimeMs: Long,
+    val heapUsedMb: Long,
+    val heapMaxMb: Long,
+    val nonHeapUsedMb: Long,
+    val activeThreads: Int,
+    val totalAccounts: Int,
+    val onlineAccounts: Int,
+    val dbSizeKb: Long,
+    val walSizeKb: Long,
+    val petConfigCacheSize: Int,
+    val petStateCacheSize: Int,
+    val petAdSweepCacheSize: Int,
+    val petAdSweepRunningCount: Int,
+)
+
+@Serializable
 data class HealthDto(val ok: Boolean, val day: String, val accounts: Int, val transportType: String)
 
 @Serializable

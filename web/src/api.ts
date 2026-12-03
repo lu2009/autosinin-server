@@ -1,3 +1,19 @@
+export interface RuntimeMetricsDto {
+  uptimeMs: number;
+  heapUsedMb: number;
+  heapMaxMb: number;
+  nonHeapUsedMb: number;
+  activeThreads: number;
+  totalAccounts: number;
+  onlineAccounts: number;
+  dbSizeKb: number;
+  walSizeKb: number;
+  petConfigCacheSize: number;
+  petStateCacheSize: number;
+  petAdSweepCacheSize: number;
+  petAdSweepRunningCount: number;
+}
+
 export interface HealthDto {
   ok: boolean;
   day: string;
@@ -103,8 +119,37 @@ export interface QrLoginStateDto {
   updatedAt: number;
 }
 
+const API_TOKEN_STORAGE_KEY = 'autosinin-api-token';
+
+function readApiToken(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('token')?.trim();
+    if (fromUrl) {
+      localStorage.setItem(API_TOKEN_STORAGE_KEY, fromUrl);
+      params.delete('token');
+      const qs = params.toString();
+      const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+      window.history.replaceState(null, '', nextUrl);
+      return fromUrl;
+    }
+    return localStorage.getItem(API_TOKEN_STORAGE_KEY)?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function authHeaders(existing?: HeadersInit): Headers {
+  const headers = new Headers(existing);
+  const token = readApiToken();
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  return headers;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
+  const res = await fetch(path, { ...init, headers: authHeaders(init?.headers) });
   const text = await res.text();
   let data: unknown = null;
   try {
@@ -571,9 +616,9 @@ const petOverviewCache = new Map<string, { etag: string; data: PetOverviewDto }>
 async function fetchPetOverviewConditional(uin: string): Promise<PetOverviewDto> {
   const path = `/api/accounts/${encodeURIComponent(uin)}/pet`;
   const cached = petOverviewCache.get(uin);
-  const headers: Record<string, string> = {};
+  const headers = authHeaders();
   if (cached?.etag) {
-    headers['If-None-Match'] = cached.etag;
+    headers.set('If-None-Match', cached.etag);
   }
   const res = await fetch(path, { headers, cache: 'no-store' });
   if (res.status === 304 && cached) {
@@ -607,6 +652,7 @@ async function fetchPetOverviewConditional(uin: string): Promise<PetOverviewDto>
 
 export const api = {
   health: () => request<HealthDto>('/health'),
+  runtimeMetrics: () => request<RuntimeMetricsDto>('/api/metrics/runtime'),
   signHealth: () => request<SignHealthDto>('/api/sign/health'),
   tasks: () => request<TaskMetaDto[]>('/api/tasks'),
   accounts: () => request<AccountDto[]>('/api/accounts'),

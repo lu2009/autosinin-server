@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.server.acidify
 
+import io.github.luna.autosinin.qqclient.SsoClient
 import io.github.luna.autosinin.server.core.ProtoTransport
 import io.github.luna.autosinin.server.core.StubProtoTransport
 import kotlinx.coroutines.runBlocking
@@ -14,34 +15,40 @@ class AcidifyTransport(
     private val timeoutMs: Long = 15_000L,
 ) : ProtoTransport {
 
-    override fun sendPbRaw(uin: String, cmd: String, body: ByteArray, trace: String): ProtoTransport.RawResponse {
+    override fun sendPbRaw(uin: String, cmd: String, body: ByteArray, trace: String): ProtoTransport.RawResponse =
+        runBlocking { sendPbRawAsync(uin, cmd, body, trace) }
+
+    override suspend fun sendPbRawAsync(
+        uin: String,
+        cmd: String,
+        body: ByteArray,
+        trace: String,
+    ): ProtoTransport.RawResponse {
         val client = sessionManager.getBot(uin)
         if (client == null || !client.isOnline) {
-            return fallback.sendPbRaw(uin, cmd, body, trace)
+            return fallback.sendPbRawAsync(uin, cmd, body, trace)
         }
         val startedAt = System.currentTimeMillis()
-        val first = attempt(client, cmd, body)
+        val first = attemptAsync(client, cmd, body)
         if (first.code != SESSION_EXPIRED) return first
 
-        val renewed = runBlocking { sessionManager.renewForRetry(uin, startedAt) }
+        val renewed = sessionManager.renewForRetry(uin, startedAt)
         if (!renewed) return first
         val fresh = sessionManager.getBot(uin) ?: return first
-        return attempt(fresh, cmd, body)
+        return attemptAsync(fresh, cmd, body)
     }
 
-    private fun attempt(
-        client: io.github.luna.autosinin.qqclient.SsoClient,
+    private suspend fun attemptAsync(
+        client: SsoClient,
         cmd: String,
         body: ByteArray,
     ): ProtoTransport.RawResponse = runCatching {
-        runBlocking {
-            val rsp = client.sendPacket(cmd, body, timeoutMs)
-            ProtoTransport.RawResponse(
-                code = rsp.retCode,
-                msg = rsp.extra,
-                bytes = rsp.response,
-            )
-        }
+        val rsp = client.sendPacket(cmd, body, timeoutMs)
+        ProtoTransport.RawResponse(
+            code = rsp.retCode,
+            msg = rsp.extra,
+            bytes = rsp.response,
+        )
     }.getOrElse {
         ProtoTransport.RawResponse(
             code = -1,

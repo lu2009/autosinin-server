@@ -101,22 +101,30 @@ class PetAdHistorySweeper(
             return Outcome(stop = "还没读到 petId")
         }
 
-        val done = initState.adSweepDoneIds.toMutableSet()
-        val pending = initState.adSweepPendingIds.toMutableSet().apply { removeAll { it in done } }
-        var cursor = initState.adSweepCursorMs
-        var scanDone = initState.adSweepScanDone
+        val sweepState = store.loadAdSweepState(uin)
+        val done = sweepState.doneIds.toMutableSet()
+        val pending = sweepState.pendingIds.toMutableSet().apply { removeAll { it in done } }
+        var cursor = sweepState.cursorMs
+        var scanDone = sweepState.scanDone
+        var lastPersistAt = startedAt
+        var dirtySincePersist = 0
 
-        fun persistSweepState() {
-            val latest = store.loadState(uin)
-            store.saveState(
+        fun persistSweepState(force: Boolean = false) {
+            val now = clock()
+            if (!force && dirtySincePersist < PERSIST_BATCH_ITEMS && now - lastPersistAt < PERSIST_INTERVAL_MS) {
+                return
+            }
+            store.saveAdSweepState(
                 uin,
-                latest.copy(
-                    adSweepDoneIds = done.toList().takeLast(PetAccountState.MAX_AD_SWEEP_DONE),
-                    adSweepPendingIds = pending.toList().takeLast(PetAccountState.MAX_AD_SWEEP_PENDING),
-                    adSweepCursorMs = cursor,
-                    adSweepScanDone = scanDone,
+                PetAdSweepState(
+                    doneIds = done.toList().takeLast(PetAccountState.MAX_AD_SWEEP_DONE),
+                    pendingIds = pending.toList().takeLast(PetAccountState.MAX_AD_SWEEP_PENDING),
+                    cursorMs = cursor,
+                    scanDone = scanDone,
                 ),
             )
+            lastPersistAt = now
+            dirtySincePersist = 0
         }
 
         val seen = HashSet<String>()
@@ -168,14 +176,15 @@ class PetAdHistorySweeper(
                 val next = page.nextCursorMs
                 if (next <= 0L || next == cursor) { reachedEnd = true; break }
                 cursor = next
-                persistSweepState()
+                dirtySincePersist += PAGE
+                if (pages % PERSIST_SCAN_PAGES == 0) persistSweepState(force = true)
             }
             if (hitScanLimit) {
                 stop = if (scanLimit == Int.MAX_VALUE) "" else "本次扫描条数已扫完"
                 if (lastScannedAt > 0L) cursor = lastScannedAt
             }
             scanDone = reachedEnd || hitScanLimit
-            persistSweepState()
+            persistSweepState(force = true)
         }
 
         var tried = 0
@@ -191,17 +200,22 @@ class PetAdHistorySweeper(
             scanAt = lastScannedAt,
             current = "",
         )
+        try {
         for (r in candidates) {
             if (cancelled()) { stop = "已取消"; break }
+            while (apis.rewardAd.hasHighPriorityWaiter() && !cancelled()) {
+                sleeper(200L)
+            }
+            if (cancelled()) { stop = "已取消"; break }
             tried++
-            val res = apis.rewardAd.watchStoryCoin(petId, r.storyId, simulateDelayMs = simulateDelayMs)
+            val res = apis.rewardAd.watchStoryCoin(petId, r.storyId, simulateDelayMs = simulateDelayMs, highPriority = false)
             when {
                 res.ok -> {
-                    ok++; streak = 0; done += r.storyId; pending -= r.storyId
+                    ok++; streak = 0; done += r.storyId; pending -= r.storyId; dirtySincePersist++
                     log("uin=$uin 历史广告 ${r.title}（${r.storyId}）：已领")
                 }
                 res.remote.isNotEmpty() -> {
-                    refused++; streak = 0; done += r.storyId; pending -= r.storyId
+                    refused++; streak = 0; done += r.storyId; pending -= r.storyId; dirtySincePersist++
                     log("uin=$uin 历史广告 ${r.title}（${r.storyId}）：${res.message}，记为已处理")
                 }
                 else -> {
@@ -210,7 +224,7 @@ class PetAdHistorySweeper(
                     if (streak >= FAIL_STREAK_LIMIT) { stop = "连续 $FAIL_STREAK_LIMIT 条失败，停手"; break }
                 }
             }
-            persistSweepState()
+            persistSweepState(force = false)
             report(
                 scanned = scanned,
                 total = candidates.size,
@@ -232,7 +246,9 @@ class PetAdHistorySweeper(
             scanDone = false
             if (reachedEnd) cursor = 0L
         }
-        persistSweepState()
+        } finally {
+            persistSweepState(force = true)
+        }
         if (stop.isEmpty() && candidates.isEmpty()) stop = "没有可补领的记录"
         report(
             running = false,
@@ -256,6 +272,9 @@ class PetAdHistorySweeper(
     companion object {
         private const val PAGE = 20
         private const val FAIL_STREAK_LIMIT = 4
+        private const val PERSIST_BATCH_ITEMS = 10
+        private const val PERSIST_SCAN_PAGES = 5
+        private const val PERSIST_INTERVAL_MS = 15_000L
         const val DEFAULT_MAX_SCAN = 500
         private val FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
     }

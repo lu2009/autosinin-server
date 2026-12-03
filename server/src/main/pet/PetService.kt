@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -54,6 +55,7 @@ class PetService(
     private val log: (String) -> Unit = { ServerLog.i(TAG, it) },
 ) {
     private val manualInFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val adSweepRunning: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val adSweepJobs = ConcurrentHashMap<String, Job>()
     private val adSweepCancel = ConcurrentHashMap<String, AtomicBoolean>()
     private val adSweepProgress = ConcurrentHashMap<String, PetAdSweepProgress>()
@@ -132,6 +134,10 @@ class PetService(
 
     fun schedulerStatus(): PetSchedulerStatus = scheduler.status()
 
+    fun cacheStats(): PetLedgerStore.CacheStats = store.cacheStats()
+
+    fun adSweepActiveCount(): Int = adSweepRunning.size
+
     /** 手动刷新目录快照；离线/账号不存在返回 null。 */
     fun refreshCatalog(uin: String): PetCatalogSnapshot? {
         if (ledger.getAccount(uin) == null) return null
@@ -142,27 +148,31 @@ class PetService(
     /** 手动/远程暂停到若干分钟后；minutes<=0 表示恢复。 */
     fun pause(uin: String, minutes: Int, reason: String = ""): Boolean {
         if (ledger.getAccount(uin) == null) return false
-        val state = store.loadState(uin)
         val until = if (minutes <= 0) 0L else clock() + minutes.coerceIn(1, 24 * 60) * 60_000L
-        store.saveState(uin, state.copy(pausedUntilMs = until, pauseReason = if (until == 0L) "" else reason.take(60)))
+        val cleanReason = if (until == 0L) "" else reason.take(60)
+        runner.mutateState(uin) { state ->
+            state.copy(pausedUntilMs = until, pauseReason = cleanReason)
+        }
         return true
     }
 
     /** 批量保存好友备注/分组。 */
     fun updateFriendMeta(uin: String, items: List<PetFriendRef>): Boolean {
         if (ledger.getAccount(uin) == null) return false
-        var state = store.loadState(uin)
         val now = clock()
-        for (item in items) {
-            state = state.withFriendMeta(item.uin, item.remark, item.group, now)
-            if (item.nick.isNotBlank() || item.petId.isNotBlank()) {
-                state = state.copy(
-                    friendRoster = (state.friendRoster.filterNot { it.uin == item.uin } + item).take(2000),
-                    friendRosterAtMs = now,
-                )
+        runner.mutateState(uin) { initial ->
+            var state = initial
+            for (item in items) {
+                state = state.withFriendMeta(item.uin, item.remark, item.group, now)
+                if (item.nick.isNotBlank() || item.petId.isNotBlank()) {
+                    state = state.copy(
+                        friendRoster = (state.friendRoster.filterNot { it.uin == item.uin } + item).take(2000),
+                        friendRosterAtMs = now,
+                    )
+                }
             }
+            state
         }
-        store.saveState(uin, state)
         return true
     }
 
@@ -262,8 +272,7 @@ class PetService(
     fun startAdSweep(uin: String, maxScan: Int? = null, workOnly: Boolean = true): Pair<Boolean, String> {
         if (ledger.getAccount(uin) == null) return false to "账号不存在"
         if (!isOnline(uin)) return false to "账号当前离线"
-        val activeJob = adSweepJobs[uin]
-        if (activeJob != null && activeJob.isActive) {
+        if (!adSweepRunning.add(uin)) {
             return false to "该账号已有历史广告补领正在运行"
         }
         val cfg = store.loadConfig(uin)
@@ -297,6 +306,8 @@ class PetService(
                 log("uin=$uin 历史广告补领异常：${e.javaClass.simpleName}: ${e.message}")
             } finally {
                 adSweepJobs.remove(uin)
+                adSweepCancel.remove(uin, cancelFlag)
+                adSweepRunning.remove(uin)
             }
         }
         adSweepJobs[uin] = job
@@ -322,22 +333,41 @@ class PetService(
     /** 划掉一条提醒（同一 incident 不再挂）。 */
     fun dismissAlert(uin: String, id: String): Boolean {
         if (ledger.getAccount(uin) == null) return false
-        val state = store.loadState(uin)
-        store.saveState(uin, state.dismissAlert(id))
+        runner.mutateState(uin) { state -> state.dismissAlert(id) }
         return true
     }
 
     /** 解除 PK 拉黑：target 为空=全部解除。返回是否找到账号。 */
     fun unblockPk(uin: String, target: String?): Boolean {
         if (ledger.getAccount(uin) == null) return false
-        val state = store.loadState(uin)
-        val next = if (target.isNullOrBlank()) {
-            state.copy(pkExcludedUins = emptyList())
-        } else {
-            state.copy(pkExcludedUins = state.pkExcludedUins.filterNot { it == target })
+        runner.mutateState(uin) { state ->
+            if (target.isNullOrBlank()) {
+                state.copy(pkExcludedUins = emptyList())
+            } else {
+                state.copy(pkExcludedUins = state.pkExcludedUins.filterNot { it == target })
+            }
         }
-        store.saveState(uin, next)
         return true
+    }
+
+    /** 账号删除时停止后台补领并清理内存缓存。 */
+    fun evict(uin: String) {
+        adSweepCancel.remove(uin)?.set(true)
+        adSweepJobs.remove(uin)?.cancel()
+        adSweepRunning.remove(uin)
+        adSweepProgress.remove(uin)
+        manualInFlight.remove(uin)
+        runner.evict(uin)
+        store.evict(uin)
+    }
+
+    fun shutdown() {
+        adSweepCancel.values.forEach { it.set(true) }
+        adSweepJobs.values.forEach { it.cancel() }
+        adSweepJobs.clear()
+        adSweepCancel.clear()
+        adSweepRunning.clear()
+        scope.cancel()
     }
 
     fun runNowAsync(uin: String, trigger: String = "manual"): PetRunAccepted {

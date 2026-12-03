@@ -18,10 +18,18 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.slf4j.LoggerFactory
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 @Serializable
-data class QsignHealth(val ok: Boolean, val libfekitExists: Boolean)
+data class QsignHealth(
+    val ok: Boolean,
+    val libfekitExists: Boolean,
+    val totalSigns: Long = 0,
+    val failedSigns: Long = 0,
+    val avgSignMs: Long = 0,
+)
 
 @Serializable
 data class SignRequest(
@@ -67,10 +75,16 @@ data class QsignResponse<T>(
     val data: T? = null,
 )
 
+private val qsignLogger = LoggerFactory.getLogger("qsign-server")
+
 fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
     install(ContentNegotiation) {
         json(Json { ignoreUnknownKeys = true; encodeDefaults = true })
     }
+    val totalSigns = AtomicLong(0)
+    val failedSigns = AtomicLong(0)
+    val totalSignMs = AtomicLong(0)
+
     // Unidbg / Dynarmic 单实例非线程安全，所有原生签名调用必须串行化
     val emuMutex = Mutex()
     suspend fun <T> withEmu(block: () -> T): T = emuMutex.withLock {
@@ -79,7 +93,18 @@ fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
     routing {
         get("/health") {
             val status = if (emulator != null) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable
-            call.respond(status, QsignHealth(ok = emulator != null, libfekitExists = fekitExists))
+            val count = totalSigns.get()
+            val avg = if (count > 0) totalSignMs.get() / count else 0L
+            call.respond(
+                status,
+                QsignHealth(
+                    ok = emulator != null,
+                    libfekitExists = fekitExists,
+                    totalSigns = count,
+                    failedSigns = failedSigns.get(),
+                    avgSignMs = avg,
+                ),
+            )
         }
         post("/sign") {
             val emu = emulator ?: return@post call.respond(
@@ -99,13 +124,17 @@ fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
                         guidOverride = req.guid.ifBlank { null },
                     )
                 }
-                println("[QSIGN /sign] uin=${req.uin} cmd=${req.cmd} seq=${req.seq} qua=${req.qua} signLen=${out.sign.size} tokenLen=${out.token.size} extraLen=${out.extra.size} ms=${System.currentTimeMillis() - t0}")
+                val cost = System.currentTimeMillis() - t0
+                totalSigns.incrementAndGet()
+                totalSignMs.addAndGet(cost)
+                qsignLogger.info("[/sign] uin={} cmd={} seq={} qua={} signLen={} tokenLen={} extraLen={} ms={}", req.uin, req.cmd, req.seq, req.qua, out.sign.size, out.token.size, out.extra.size, cost)
                 SignValue(sign = out.sign.toHex(), token = out.token.toHex(), extra = out.extra.toHex())
             }
             result.fold(
                 onSuccess = { call.respond(HttpStatusCode.OK, QsignResponse(code = 0, msg = "success", data = it)) },
                 onFailure = {
-                    println("[QSIGN /sign] failed: ${it.javaClass.simpleName}: ${it.message}")
+                    failedSigns.incrementAndGet()
+                    qsignLogger.warn("[/sign] failed: {}: {}", it.javaClass.simpleName, it.message)
                     call.respond(HttpStatusCode.OK, QsignResponse<SignValue>(code = -1, msg = describe(it)))
                 },
             )
@@ -127,13 +156,13 @@ fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
                         guidOverride = req.guid.ifBlank { null },
                     )
                 }
-                println("[QSIGN /energy] uin=${req.uin} ver=${req.ver} dataLen=${payload.size} outLen=${out.size} ms=${System.currentTimeMillis() - t0}")
+                qsignLogger.info("[/energy] uin={} ver={} dataLen={} outLen={} ms={}", req.uin, req.ver, payload.size, out.size, System.currentTimeMillis() - t0)
                 out.toHex()
             }
             result.fold(
                 onSuccess = { call.respond(HttpStatusCode.OK, QsignResponse(code = 0, msg = "success", data = it)) },
                 onFailure = {
-                    println("[QSIGN /energy] failed: ${it.javaClass.simpleName}: ${it.message}")
+                    qsignLogger.warn("[/energy] failed: {}: {}", it.javaClass.simpleName, it.message)
                     call.respond(HttpStatusCode.OK, QsignResponse<String>(code = -1, msg = describe(it)))
                 },
             )
@@ -153,13 +182,13 @@ fun Application.qsignModule(emulator: FekitEmulator?, fekitExists: Boolean) {
                         guidOverride = req.guid.ifBlank { null },
                     )
                 }
-                println("[QSIGN /get_tlv553] uin=${req.uin} data=${req.data} outLen=${out.size} ms=${System.currentTimeMillis() - t0}")
+                qsignLogger.info("[/get_tlv553] uin={} data={} outLen={} ms={}", req.uin, req.data, out.size, System.currentTimeMillis() - t0)
                 out.toHex()
             }
             result.fold(
                 onSuccess = { call.respond(HttpStatusCode.OK, QsignResponse(code = 0, msg = "success", data = it)) },
                 onFailure = {
-                    println("[QSIGN /get_tlv553] failed: ${it.javaClass.simpleName}: ${it.message}")
+                    qsignLogger.warn("[/get_tlv553] failed: {}: {}", it.javaClass.simpleName, it.message)
                     call.respond(HttpStatusCode.OK, QsignResponse<String>(code = -1, msg = describe(it)))
                 },
             )
@@ -192,7 +221,7 @@ fun main() {
     val fekitFile = File(System.getenv("QSIGN_FEKIT_PATH") ?: "data/qsign/libfekit.so")
     val qsecFile = File(System.getenv("QSIGN_QSEC_PATH") ?: "data/qsign/libQSec.so")
     if (!fekitFile.exists()) {
-        System.err.println("[QSIGN] ERROR: missing ${fekitFile.absolutePath}; please place libfekit.so and libQSec.so in data/qsign/")
+        qsignLogger.error("missing {}; please place libfekit.so and libQSec.so in data/qsign/", fekitFile.absolutePath)
     }
     val qqVersion = System.getenv("QSIGN_QQ_VERSION")?.trim()?.ifBlank { null } ?: FekitEmulator.DEFAULT_QQ_VERSION
     val qua = System.getenv("QSIGN_QUA")?.trim()?.ifBlank { null } ?: FekitEmulator.DEFAULT_QUA

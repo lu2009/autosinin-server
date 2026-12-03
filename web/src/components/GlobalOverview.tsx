@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../api';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -23,7 +25,7 @@ interface GlobalOverviewProps {
   health?: HealthDto;
   signHealth?: SignHealthDto;
   scheduler?: SchedulerDto;
-  logs: string[];
+  logs?: string[];
   onSaveSchedule: (start: string, end: string) => Promise<void>;
   onSelectAccount: (uin: string) => void;
   onRelogin: (uin: string) => void;
@@ -47,7 +49,7 @@ export function GlobalOverview({
   accounts,
   health,
   scheduler,
-  logs,
+  logs: propLogs,
   onSaveSchedule,
   onSelectAccount,
   onRelogin,
@@ -58,6 +60,14 @@ export function GlobalOverview({
   const [running, setRunning] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [logFilter, setLogFilter] = useState<'all' | 'issues'>('all');
+  const logsQuery = useQuery({
+    queryKey: ['logs'],
+    queryFn: () => api.logs(150),
+    enabled: propLogs === undefined,
+    refetchInterval: 10000,
+    refetchIntervalInBackground: false,
+  });
+  const logs = propLogs ?? logsQuery.data ?? [];
   const [scheduleSheetOpen, setScheduleSheetOpen] = useState(false);
   const [start, setStart] = useState(scheduler?.windowStart ?? '09:00');
   const [end, setEnd] = useState(scheduler?.windowEnd ?? '11:00');

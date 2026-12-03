@@ -23,6 +23,7 @@ class PetGateway(
     private val readRetryDelayMs: Long = 350L,
     private val sleeper: (Long) -> Unit = { Thread.sleep(it) },
     private val log: (String) -> Unit = { ServerLog.i(TAG, it) },
+    private val retryDelayMs: Long? = null,
 ) {
 
     open class PetProtocolException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
@@ -68,9 +69,10 @@ class PetGateway(
                     throw PetNotReady("${oidb.name} read failed: ${e.javaClass.simpleName}: ${e.message}", e)
                 }
             }
-            if (readRetryDelayMs > 0L) {
+            val delayMs = retryDelayMs ?: readRetryDelayMs
+            if (delayMs > 0L) {
                 try {
-                    sleeper(readRetryDelayMs)
+                    sleeper(delayMs)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     throw PetNotReady("${oidb.name} interrupted")

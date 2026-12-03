@@ -12,6 +12,7 @@ import io.github.luna.autosinin.server.core.AccountInfo
 import io.github.luna.autosinin.server.core.PresenceMode
 import io.github.luna.autosinin.server.core.PresenceStore
 import io.github.luna.autosinin.server.core.AccountLedger
+import io.github.luna.autosinin.server.core.HttpClients
 import io.github.luna.autosinin.server.core.ServerLog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -77,10 +79,11 @@ class AcidifySessionManager(
     private val clients = ConcurrentHashMap<String, SsoClient>()
     private val qrSessions = ConcurrentHashMap<String, QrLoginStateDto>()
     private val pendingVerifications = ConcurrentHashMap<String, CompletableDeferred<String>>()
-    private val healthClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
-        .build()
+    private val healthClient = HttpClients.withTimeouts(connectSec = 5, readSec = 5, writeSec = 5)
+    private val qsignClients = ConcurrentHashMap<String, QsignClient>()
+
+    private fun qsignClientFor(signUrl: String): QsignClient =
+        qsignClients.computeIfAbsent(signUrl.trimEnd('/')) { QsignClient(it) }
     private val selfProfile by lazy { SelfProfile(AcidifyTransport(this)) }
 
     init {
@@ -95,8 +98,11 @@ class AcidifySessionManager(
 
     fun listOnlineUins(): List<String> = clients.entries.filter { it.value.isOnline }.map { it.key }.sorted()
 
-    /** 进窗按需建连：从 session 文件恢复 a2/a1 并刷新陈旧票据。 */
-    fun connect(uin: String): Boolean {
+    /** 进窗按需建连（同步包装，供非协程调用点使用）。 */
+    fun connect(uin: String): Boolean = runBlocking { connectAsync(uin) }
+
+    /** 进窗按需建连（协程挂起版，避免在 Ktor 路由或后台协程内阻塞线程）。 */
+    suspend fun connectAsync(uin: String): Boolean {
         if (isOnline(uin)) return true
         if (presence.modeOf(uin) == PresenceMode.MANUAL_OFFLINE) return false
         if (needVerify.containsKey(uin)) return false
@@ -104,13 +110,13 @@ class AcidifySessionManager(
         if (defaultSignUrl.isBlank()) return false
         val file = File(sessionDir, "$uin.android.session.json")
         if (!file.isFile) return false
-        val store = runCatching { AndroidSessionStore.fromJson(file.readText(Charsets.UTF_8)) }.getOrNull()
-            ?: return false
-        return runBlocking {
-            connectLocks.computeIfAbsent(uin) { Mutex() }.withLock {
-                if (isOnline(uin)) return@withLock true
-                runCatching {
-                    val sso = buildSsoClient(uin, store, defaultSignUrl)
+        val store = withContext(Dispatchers.IO) {
+            runCatching { AndroidSessionStore.fromJson(file.readText(Charsets.UTF_8)) }.getOrNull()
+        } ?: return false
+        return connectLocks.computeIfAbsent(uin) { Mutex() }.withLock {
+            if (isOnline(uin)) return@withLock true
+            runCatching {
+                val sso = buildSsoClient(uin, store, defaultSignUrl)
                 WtLoginClient(sso).recoverSession()
                 clients[uin]?.close()
                 clients[uin] = sso
@@ -118,20 +124,19 @@ class AcidifySessionManager(
                 saveAndroidSession(uin, store)
                 touchAccount(uin, store.nickname)
                 refreshProfile(uin)
-                refreshIfStale(uin)
+                refreshIfStaleAsync(uin)
                 ServerLog.i(TAG, "uin=$uin 进窗建连成功")
-                    connectBlockedUntil.remove(uin)
-                }.onFailure {
-                    val msg = it.message.orEmpty()
-                    ServerLog.w(TAG, "uin=$uin 进窗建连失败：${it.javaClass.simpleName}: $msg")
-                    if (msg.contains("需要人工")) {
-                        needVerify[uin] = msg
-                        ServerLog.w(TAG, "uin=$uin 需要人工登录，已熔断自动建连")
-                    } else {
-                        connectBlockedUntil[uin] = System.currentTimeMillis() + CONNECT_RETRY_COOLDOWN_MS
-                    }
-                }.isSuccess
-            }
+                connectBlockedUntil.remove(uin)
+            }.onFailure {
+                val msg = it.message.orEmpty()
+                ServerLog.w(TAG, "uin=$uin 进窗建连失败：${it.javaClass.simpleName}: $msg")
+                if (msg.contains("需要人工")) {
+                    needVerify[uin] = msg
+                    ServerLog.w(TAG, "uin=$uin 需要人工登录，已熔断自动建连")
+                } else {
+                    connectBlockedUntil[uin] = System.currentTimeMillis() + CONNECT_RETRY_COOLDOWN_MS
+                }
+            }.isSuccess
         }
     }
 
@@ -243,6 +248,7 @@ class AcidifySessionManager(
         if (signUrl.isBlank()) {
             return QrLoginStateDto(qrId = "", status = "ERROR", error = "未配置 AUTOSININ_SIGN_URL")
         }
+        pruneQrSessions()
         val qrId = "qr-${UUID.randomUUID().toString().take(8)}"
         val initial = QrLoginStateDto(qrId = qrId, status = "LOGGING_IN")
         qrSessions[qrId] = initial
@@ -333,6 +339,7 @@ class AcidifySessionManager(
         if (signUrl.isBlank()) {
             return QrLoginStateDto(qrId = "", status = "ERROR", error = "未配置 AUTOSININ_SIGN_URL")
         }
+        pruneQrSessions()
         val uinStr = uin.toString()
         val loginId = "android-$uinStr-${UUID.randomUUID().toString().take(8)}"
         val initial = QrLoginStateDto(qrId = loginId, status = "LOGGING_IN", uin = uinStr)
@@ -355,7 +362,11 @@ class AcidifySessionManager(
                             uin = uinStr,
                         )
                         ServerLog.i(TAG, "loginId=$loginId captcha required: $url")
-                        deferred.await()
+                        try {
+                            withTimeout(VERIFICATION_TIMEOUT_MS) { deferred.await() }
+                        } finally {
+                            pendingVerifications.remove(loginId, deferred)
+                        }
                     },
                     onRequireSmsCode = { countryCode, phone, tips ->
                         val deferred = CompletableDeferred<String>()
@@ -367,7 +378,11 @@ class AcidifySessionManager(
                             uin = uinStr,
                         )
                         ServerLog.i(TAG, "loginId=$loginId sms required: $countryCode $phone")
-                        deferred.await()
+                        try {
+                            withTimeout(VERIFICATION_TIMEOUT_MS) { deferred.await() }
+                        } finally {
+                            pendingVerifications.remove(loginId, deferred)
+                        }
                     },
                 )
                 clients[uinStr]?.close()
@@ -400,7 +415,17 @@ class AcidifySessionManager(
         return deferred.complete(value.trim())
     }
 
-    fun getQrState(qrId: String): QrLoginStateDto? = qrSessions[qrId]
+    fun getQrState(qrId: String): QrLoginStateDto? {
+        pruneQrSessions()
+        return qrSessions[qrId]
+    }
+
+    internal fun pruneQrSessions(nowMs: Long = System.currentTimeMillis()) {
+        val cutoff = nowMs - QR_SESSION_TTL_MS
+        qrSessions.entries.removeIf { (id, state) ->
+            state.updatedAt < cutoff && !pendingVerifications.containsKey(id)
+        }
+    }
 
     fun checkSignServerHealth(): SignHealthDto {
         if (defaultSignUrl.isBlank()) {
@@ -438,7 +463,7 @@ class AcidifySessionManager(
         return SsoClient(
             appInfo = resolveAndroidAppInfo(),
             sessionStore = store,
-            signClient = QsignClient(signUrl),
+            signClient = qsignClientFor(signUrl),
             scope = scope,
             onOffline = { reason ->
                 val actualUin = if (store.uin > 0L) store.uin.toString() else uin
@@ -513,7 +538,9 @@ class AcidifySessionManager(
         }
     }
 
-    fun refreshIfStale(uin: String) {
+    fun refreshIfStale(uin: String) = runBlocking { refreshIfStaleAsync(uin) }
+
+    suspend fun refreshIfStaleAsync(uin: String) {
         val client = clients[uin] ?: return
         if (!client.isOnline) return
         val updatedAt = client.sessionStore.psKeyUpdatedAt
@@ -522,7 +549,7 @@ class AcidifySessionManager(
             ServerLog.i(TAG, "uin=$uin p_skey 仍新鲜（${ageMs / 60_000} 分钟），跳过刷新")
             return
         }
-        if (runBlocking { renewLocked(uin, "任务前") }) {
+        if (renewLocked(uin, "任务前")) {
             ServerLog.i(TAG, "uin=$uin 任务前刷新票据成功（原 p_skey 已 ${ageMs / 60_000} 分钟）")
         }
     }
@@ -586,6 +613,7 @@ class AcidifySessionManager(
         scope.launch {
             while (isActive) {
                 delay(WATCHDOG_INTERVAL_MS)
+                pruneQrSessions()
                 for ((uin, client) in clients.entries.toList()) {
                     if (!client.isOnline &&
                         recoveryJobs[uin]?.isActive != true &&
@@ -684,6 +712,8 @@ class AcidifySessionManager(
         recoveryJobs.remove(uin)?.cancel()
         refreshDue.remove(uin)
         needVerify.remove(uin)
+        connectLocks.remove(uin)
+        connectBlockedUntil.remove(uin)
         renewMutexes.remove(uin)
         renewCooldownUntil.remove(uin)
         lastRenewSuccessAt.remove(uin)
@@ -817,6 +847,8 @@ class AcidifySessionManager(
         private const val STAGGER_MIN_MS = 30_000L
         private const val STAGGER_MAX_MS = 90_000L
         private const val WATCHDOG_INTERVAL_MS = 2 * 60 * 1000L       // 2 分钟巡检
+        private const val QR_SESSION_TTL_MS = 10 * 60 * 1000L          // 10 分钟清理过期登录态
+        private const val VERIFICATION_TIMEOUT_MS = 5 * 60 * 1000L     // 5 分钟验证码超时
         private const val MAX_RECOVERY_ATTEMPTS = 10
         private const val MAX_BACKOFF_MS = 60_000L
         private val DEVICE_JSON = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }

@@ -84,14 +84,30 @@ export default function App() {
     }, 3400);
   }, []);
 
-  const healthQuery = useQuery({ queryKey: ['health'], queryFn: api.health, refetchInterval: 30000 });
-  const signHealthQuery = useQuery({ queryKey: ['signHealth'], queryFn: api.signHealth, refetchInterval: 30000 });
-  const tasksQuery = useQuery({ queryKey: ['tasks'], queryFn: api.tasks });
-  const accountsQuery = useQuery({ queryKey: ['accounts'], queryFn: api.accounts, refetchInterval: 10000 });
+  const healthQuery = useQuery({
+    queryKey: ['health'],
+    queryFn: api.health,
+    refetchInterval: 30000,
+    refetchIntervalInBackground: false,
+  });
+  const signHealthQuery = useQuery({
+    queryKey: ['signHealth'],
+    queryFn: api.signHealth,
+    refetchInterval: 30000,
+    refetchIntervalInBackground: false,
+  });
+  const tasksQuery = useQuery({ queryKey: ['tasks'], queryFn: api.tasks, staleTime: Infinity });
+  const accountsQuery = useQuery({
+    queryKey: ['accounts'],
+    queryFn: api.accounts,
+    refetchInterval: 10000,
+    refetchIntervalInBackground: false,
+  });
   const schedulerQuery = useQuery({
     queryKey: ['scheduler'],
     queryFn: api.scheduler,
     refetchInterval: 30000,
+    refetchIntervalInBackground: false,
   });
 
   const accounts = accountsQuery.data ?? [];
@@ -123,41 +139,7 @@ export default function App() {
     window.history.replaceState(null, '', nextUrl);
   }, [viewMode, activeAccount?.uin, activeTab]);
 
-  const isAccountView = viewMode === 'account';
 
-  const ledgerQuery = useQuery({
-    queryKey: ['ledger', selectedUin],
-    queryFn: () => api.ledger(selectedUin!),
-    enabled: Boolean(selectedUin && isAccountView && activeTab === 'tasks'),
-    refetchInterval: 12000,
-  });
-
-  const remoteStatusQuery = useQuery({
-    queryKey: ['remoteStatus', selectedUin],
-    queryFn: () => api.remoteStatus(selectedUin!),
-    enabled: Boolean(selectedUin && activeAccount?.online && isAccountView && activeTab === 'tasks'),
-    retry: false,
-  });
-
-  const allowlistQuery = useQuery({
-    queryKey: ['allowlist', selectedUin],
-    queryFn: () => api.taskAllowlist(selectedUin!),
-    enabled: Boolean(selectedUin && isAccountView && activeTab === 'tasks'),
-  });
-
-  const runsQuery = useQuery({
-    queryKey: ['runs', selectedUin],
-    queryFn: () => api.runs(selectedUin!, 40),
-    enabled: Boolean(selectedUin && isAccountView && activeTab === 'activity'),
-    refetchInterval: 12000,
-  });
-
-  const logsQuery = useQuery({
-    queryKey: ['logs'],
-    queryFn: () => api.logs(150),
-    enabled: viewMode === 'global',
-    refetchInterval: 10000,
-  });
 
   const refreshAccountData = async (uin: string) => {
     await Promise.all([
@@ -229,7 +211,7 @@ export default function App() {
     try {
       const promoted = await api.reconcile(selectedUin);
       showToast(`远端对账完成，转正 ${promoted.length} 项`, 'success');
-      await Promise.all([refreshAccountData(selectedUin), remoteStatusQuery.refetch()]);
+      await Promise.all([refreshAccountData(selectedUin), queryClient.invalidateQueries({ queryKey: ['remoteStatus', selectedUin] })]);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '对账失败', 'error');
     } finally {
@@ -257,13 +239,10 @@ export default function App() {
     }
   };
 
-  const handleToggleAllow = async (taskKey: string, enabled: boolean) => {
+  const handleToggleAllow = async (_taskKey: string, enabled: boolean, nextAllowed: string[]) => {
     if (!selectedUin) return;
-    const current = new Set(allowlistQuery.data?.allowed ?? (tasksQuery.data ?? []).map((t) => t.key));
-    if (enabled) current.add(taskKey);
-    else current.delete(taskKey);
     try {
-      await api.setTaskAllowlist(selectedUin, Array.from(current));
+      await api.setTaskAllowlist(selectedUin, nextAllowed);
       await queryClient.invalidateQueries({ queryKey: ['allowlist', selectedUin] });
       await queryClient.invalidateQueries({ queryKey: ['accounts'] });
       showToast(enabled ? '已加入每日计划' : '已从每日计划移除', 'success');
@@ -331,7 +310,6 @@ export default function App() {
           health={healthQuery.data}
           signHealth={signHealthQuery.data}
           scheduler={schedulerQuery.data}
-          logs={logsQuery.data ?? []}
           onSaveSchedule={handleSaveSchedule}
           onSelectAccount={(uin) => {
             setSelectedUin(uin);
@@ -367,10 +345,6 @@ export default function App() {
             guardPetUnsaved(() => setActiveTab(nextTab));
           }}
           tasks={tasksQuery.data ?? []}
-          ledger={ledgerQuery.data ?? []}
-          remoteStatus={remoteStatusQuery.data}
-          remoteError={remoteStatusQuery.error instanceof Error ? remoteStatusQuery.error : null}
-          runs={runsQuery.data ?? []}
           runningKey={runningKey}
           reconciling={reconciling}
           onRunAll={handleRunAll}
@@ -378,14 +352,12 @@ export default function App() {
           onReconcile={handleReconcile}
           onToggleTasks={handleToggleTasks}
           onPresence={handlePresence}
-          allowlist={allowlistQuery.data}
           onToggleAllow={handleToggleAllow}
           onRelogin={(uin) => {
             setLoginInitialUin(uin);
             setLoginOpen(true);
           }}
           onDelete={handleDelete}
-          onRefreshRemote={() => remoteStatusQuery.refetch()}
           onPetDirtyChange={setPetDirty}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
         />

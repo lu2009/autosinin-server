@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   Check,
@@ -25,6 +26,7 @@ import {
   TaskMetaDto,
   TaskRunDto,
 } from '../api';
+import { api } from '../api';
 import { QqAvatar } from './QqAvatar';
 const PetPanel = lazy(() => import('./PetPanel').then((m) => ({ default: m.PetPanel })));
 import { Badge, BadgeTone } from './ui/Badge';
@@ -41,10 +43,10 @@ interface AccountDetailProps {
   tab: AccountTabKey;
   onTabChange: (tab: AccountTabKey) => void;
   tasks: TaskMetaDto[];
-  ledger: LedgerEntryDto[];
-  remoteStatus: StatusTaskDto[] | undefined;
-  remoteError: Error | null;
-  runs: TaskRunDto[];
+  ledger?: LedgerEntryDto[];
+  remoteStatus?: StatusTaskDto[];
+  remoteError?: Error | null;
+  runs?: TaskRunDto[];
   runningKey: string | null;
   reconciling: boolean;
   onRunAll: (force: boolean) => void;
@@ -53,10 +55,10 @@ interface AccountDetailProps {
   onToggleTasks: (uin: string, enabled: boolean) => void;
   onPresence: (uin: string, action: 'online' | 'offline' | 'auto') => void;
   allowlist?: TaskAllowlistDto;
-  onToggleAllow: (taskKey: string, enabled: boolean) => void;
+  onToggleAllow?: (taskKey: string, enabled: boolean, nextAllowed: string[]) => void;
   onRelogin: (uin: string) => void;
   onDelete: (uin: string) => void;
-  onRefreshRemote: () => void;
+  onRefreshRemote?: () => void;
   onPetDirtyChange: (dirty: boolean) => void;
   onOpenMobileSidebar: () => void;
 }
@@ -91,10 +93,10 @@ export function AccountDetail({
   tab,
   onTabChange,
   tasks,
-  ledger,
-  remoteStatus,
-  remoteError,
-  runs,
+  ledger: propLedger,
+  remoteStatus: propRemoteStatus,
+  remoteError: propRemoteError,
+  runs: propRuns,
   runningKey,
   reconciling,
   onRunAll,
@@ -102,7 +104,7 @@ export function AccountDetail({
   onReconcile,
   onToggleTasks,
   onPresence,
-  allowlist,
+  allowlist: propAllowlist,
   onToggleAllow,
   onRelogin,
   onDelete,
@@ -110,7 +112,57 @@ export function AccountDetail({
   onPetDirtyChange,
   onOpenMobileSidebar,
 }: AccountDetailProps) {
+  const queryClient = useQueryClient();
   const [remoteExpanded, setRemoteExpanded] = useState(false);
+
+  const ledgerQuery = useQuery({
+    queryKey: ['ledger', account.uin],
+    queryFn: () => api.ledger(account.uin),
+    enabled: propLedger === undefined && tab === 'tasks',
+    refetchInterval: 12000,
+    refetchIntervalInBackground: false,
+  });
+  const remoteStatusQuery = useQuery({
+    queryKey: ['remoteStatus', account.uin],
+    queryFn: () => api.remoteStatus(account.uin),
+    enabled: propRemoteStatus === undefined && Boolean(account.online && tab === 'tasks'),
+    retry: false,
+  });
+  const allowlistQuery = useQuery({
+    queryKey: ['allowlist', account.uin],
+    queryFn: () => api.taskAllowlist(account.uin),
+    enabled: propAllowlist === undefined && tab === 'tasks',
+  });
+  const runsQuery = useQuery({
+    queryKey: ['runs', account.uin],
+    queryFn: () => api.runs(account.uin, 40),
+    enabled: propRuns === undefined && tab === 'activity',
+    refetchInterval: 12000,
+    refetchIntervalInBackground: false,
+  });
+
+  const ledger = propLedger ?? ledgerQuery.data ?? [];
+  const remoteStatus = propRemoteStatus ?? remoteStatusQuery.data;
+  const remoteError = propRemoteError !== undefined
+    ? propRemoteError
+    : (remoteStatusQuery.error instanceof Error ? remoteStatusQuery.error : null);
+  const allowlist = propAllowlist ?? allowlistQuery.data;
+  const runs = propRuns ?? runsQuery.data ?? [];
+  const handleRefreshRemote = onRefreshRemote ?? (() => { void remoteStatusQuery.refetch(); });
+  const handleToggleAllow = (taskKey: string, next: boolean) => {
+    const current = new Set(allowlist?.allowed ?? tasks.map((t) => t.key));
+    if (next) current.add(taskKey);
+    else current.delete(taskKey);
+    const nextAllowed = Array.from(current);
+    if (onToggleAllow) {
+      onToggleAllow(taskKey, next, nextAllowed);
+    } else {
+      void api.setTaskAllowlist(account.uin, nextAllowed).then(() => {
+        void queryClient.invalidateQueries({ queryKey: ['allowlist', account.uin] });
+        void queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      });
+    }
+  };
 
   const ledgerByKey = useMemo(
     () => new Map(ledger.map((entry) => [entry.taskKey, entry])),
@@ -337,7 +389,7 @@ export function AccountDetail({
                       </div>
                       <Switch
                         checked={enabled}
-                        onChange={(next) => onToggleAllow(task.key, next)}
+                        onChange={(next) => handleToggleAllow(task.key, next)}
                         ariaLabel={`${enabled ? '移出' : '加入'}每日计划：${task.title}`}
                       />
                       <Button
@@ -390,7 +442,7 @@ export function AccountDetail({
                       )
                     }
                     onClick={() => {
-                      if (!remoteExpanded) onRefreshRemote();
+                      if (!remoteExpanded) handleRefreshRemote();
                       setRemoteExpanded((v) => !v);
                     }}
                   >

@@ -6,6 +6,7 @@ import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
 /**
@@ -31,6 +32,13 @@ class DailyWindowPlanner(
     private val ledger: AccountLedger,
     private val zoneId: ZoneId = ZoneId.of("Asia/Shanghai"),
 ) {
+    private data class CachedPlan(
+        val from: Int,
+        val to: Int,
+        val plan: DailyWindowPlan,
+    )
+
+    private val cache = ConcurrentHashMap<String, CachedPlan>()
 
     fun planFor(
         uin: String,
@@ -43,6 +51,10 @@ class DailyWindowPlanner(
         val from = startRangeMinute.coerceIn(0, 1439)
         val to = endRangeMinute.coerceIn(from + 1, 1440)
 
+        cache[key]?.let { hit ->
+            if (hit.from == from && hit.to == to) return hit.plan
+        }
+
         // 只有「同一天 + 同一个候选起始范围」的计划才复用；改范围后当天自动重算
         ledger.getState(key)?.takeIf { it.isNotBlank() }?.let { raw ->
             runCatching { JSONObject(raw) }.getOrNull()?.let { j ->
@@ -50,7 +62,7 @@ class DailyWindowPlanner(
                     j.optInt("startRangeMinute", -1) == from &&
                     j.optInt("endRangeMinute", -1) == to
                 ) {
-                    return DailyWindowPlan(
+                    val restored = DailyWindowPlan(
                         uin = uin,
                         day = dayStr,
                         startAtMs = j.getLong("startAtMs"),
@@ -58,6 +70,8 @@ class DailyWindowPlanner(
                         runAtMs = j.getLong("runAtMs"),
                         durationMinutes = j.optInt("durationMinutes", DEFAULT_DURATION_MIN),
                     )
+                    putCache(key, CachedPlan(from, to, restored))
+                    return restored
                 }
             }
         }
@@ -92,7 +106,15 @@ class DailyWindowPlanner(
                 .put("endRangeMinute", to)
                 .toString(),
         )
+        putCache(key, CachedPlan(from, to, plan))
         return plan
+    }
+
+    private fun putCache(key: String, entry: CachedPlan) {
+        if (cache.size >= MAX_CACHE_ENTRIES && !cache.containsKey(key)) {
+            cache.clear()
+        }
+        cache[key] = entry
     }
 
     fun formatWindow(plan: DailyWindowPlan): String = "${formatMs(plan.startAtMs)} ~ ${formatMs(plan.endAtMs)} (${plan.durationMinutes}m)"
@@ -104,7 +126,15 @@ class DailyWindowPlanner(
 
     /** 清掉某天的计划，让下次 planFor 按新范围重算（改调度范围时用）。 */
     fun clearPlan(uin: String, date: LocalDate = LocalDate.now(zoneId)) {
-        ledger.setState(stateKey(uin, date.toString()), "")
+        val key = stateKey(uin, date.toString())
+        cache.remove(key)
+        ledger.setState(key, "")
+    }
+
+    /** 账号删除时清理该账号的窗口计划内存缓存。 */
+    fun evict(uin: String) {
+        val prefix = "window.plan.$uin."
+        cache.keys.removeIf { it.startsWith(prefix) }
     }
 
     internal fun seedFor(input: String): Long {
@@ -122,5 +152,6 @@ class DailyWindowPlanner(
         const val DEFAULT_END = "06:00"
         const val DEFAULT_START_MINUTE = 0
         const val DEFAULT_END_MINUTE = 6 * 60
+        private const val MAX_CACHE_ENTRIES = 1024
     }
 }

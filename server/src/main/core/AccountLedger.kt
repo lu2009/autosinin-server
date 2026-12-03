@@ -73,6 +73,8 @@ interface AccountLedger {
 
     fun getTaskEntry(uin: String, day: String, taskKey: String): TaskLedgerEntry?
     fun listDayEntries(uin: String, day: String): List<TaskLedgerEntry>
+    fun listDayEntriesForDay(day: String): Map<String, List<TaskLedgerEntry>> =
+        listAccounts().associate { it.uin to listDayEntries(it.uin, day) }
     fun recordTaskState(
         uin: String,
         day: String,

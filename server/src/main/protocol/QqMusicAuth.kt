@@ -2,6 +2,7 @@ package io.github.luna.autosinin.protocol
 
 import io.github.luna.autosinin.server.core.AccountLedger
 import io.github.luna.autosinin.server.core.ProtoTransport
+import io.github.luna.autosinin.server.core.HttpClients
 import io.github.luna.autosinin.server.core.ServerLog
 import io.github.luna.autosinin.server.core.TicketProvider
 import io.github.luna.autosinin.server.core.TicketRecord
@@ -123,11 +124,7 @@ class QqMusicAuth(
             186, 123, 120, 64, 242, 133, 143, 161, 121, 179,
         )
 
-        fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(12, TimeUnit.SECONDS)
-            .build()
+        fun defaultHttpClient(): OkHttpClient = HttpClients.withTimeouts(connectSec = 12, readSec = 15, writeSec = 12)
 
         internal fun buildLoginBody(uin: Long, param: JSONObject): String {
             val comm = JSONObject()

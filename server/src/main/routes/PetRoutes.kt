@@ -17,6 +17,8 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -70,7 +72,7 @@ internal fun Route.registerPetRoutes(
         if (ledger.getAccount(uin) == null) {
             return@post call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
         }
-        if (!svc.recallNow(uin)) {
+        if (!withContext(Dispatchers.IO) { svc.recallNow(uin) }) {
             return@post call.respond(HttpStatusCode.Conflict, ErrorResponse("账号离线、当前无进行中任务或召回未确认生效"))
         }
         call.respond(svc.overview(uin)!!.toDto())
@@ -82,7 +84,7 @@ internal fun Route.registerPetRoutes(
         if (ledger.getAccount(uin) == null) {
             return@post call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
         }
-        val (ok, detail) = svc.pkNow(uin)
+        val (ok, detail) = withContext(Dispatchers.IO) { svc.pkNow(uin) }
         if (!ok) {
             return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(detail))
         }
@@ -92,7 +94,7 @@ internal fun Route.registerPetRoutes(
     post("/api/accounts/{uin}/pet/catalog/refresh") {
         val svc = call.requirePetService(petService) ?: return@post
         val uin = call.parameters["uin"].orEmpty()
-        val snap = svc.refreshCatalog(uin)
+        val snap = withContext(Dispatchers.IO) { svc.refreshCatalog(uin) }
         if (snap == null) {
             call.respond(HttpStatusCode.Conflict, ErrorResponse("账号离线或还没读到目录，请先上线/巡检一次"))
         } else {
@@ -140,7 +142,7 @@ internal fun Route.registerPetRoutes(
         val svc = call.requirePetService(petService) ?: return@get
         val uin = call.parameters["uin"].orEmpty()
         val force = call.request.queryParameters["refresh"] == "1"
-        val friends = svc.friendRoster(uin, force)
+        val friends = withContext(Dispatchers.IO) { svc.friendRoster(uin, force) }
             ?: return@get call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
         call.respond(friends)
     }
@@ -154,7 +156,7 @@ internal fun Route.registerPetRoutes(
         }.getOrElse {
             return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("缺少 uins"))
         }
-        val count = svc.pokeSparkBatch(uin, targets)
+        val count = withContext(Dispatchers.IO) { svc.pokeSparkBatch(uin, targets) }
             ?: return@post call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
         call.respond(mapOf("ok" to (count > 0), "count" to count))
     }
@@ -168,7 +170,7 @@ internal fun Route.registerPetRoutes(
         if (target.isBlank()) {
             return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("缺少好友 uin"))
         }
-        if (!svc.pokeSpark(uin, target)) {
+        if (!withContext(Dispatchers.IO) { svc.pokeSpark(uin, target) }) {
             return@post call.respond(HttpStatusCode.BadGateway, ErrorResponse("补踩失败（服务器拒绝或未就绪）"))
         }
         call.respond(svc.overview(uin)!!.toDto())
@@ -226,7 +228,7 @@ internal fun Route.registerPetRoutes(
         if (ledger.getAccount(uin) == null) {
             return@get call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
         }
-        val plan = svc.dryRunPlan(uin)
+        val plan = withContext(Dispatchers.IO) { svc.dryRunPlan(uin) }
             ?: return@get call.respond(HttpStatusCode.Conflict, ErrorResponse("账号离线或目录读取失败，无法预演"))
         call.respond(plan.toDto())
     }
@@ -234,7 +236,7 @@ internal fun Route.registerPetRoutes(
     post("/api/accounts/{uin}/pet/care") {
         val svc = call.requirePetService(petService) ?: return@post
         val uin = call.parameters["uin"].orEmpty()
-        val (ok, msg) = svc.careNow(uin)
+        val (ok, msg) = withContext(Dispatchers.IO) { svc.careNow(uin) }
         if (!ok) return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(msg))
         call.respond(PetActionResponse(true, msg))
     }
@@ -258,7 +260,7 @@ internal fun Route.registerPetRoutes(
         val uin = call.parameters["uin"].orEmpty()
         val body = runCatching { Json.parseToJsonElement(call.receiveText()).jsonObject }.getOrNull()
         val petId = body?.get("petId")?.jsonPrimitive?.contentOrNull.orEmpty()
-        val (ok, msg) = svc.cancelHireNow(uin, petId)
+        val (ok, msg) = withContext(Dispatchers.IO) { svc.cancelHireNow(uin, petId) }
         if (!ok) return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(msg))
         call.respond(PetActionResponse(true, msg))
     }
@@ -268,7 +270,7 @@ internal fun Route.registerPetRoutes(
         val uin = call.parameters["uin"].orEmpty()
         val body = runCatching { Json.parseToJsonElement(call.receiveText()).jsonObject }.getOrNull()
         val force = body?.get("force")?.jsonPrimitive?.contentOrNull == "true"
-        val (ok, msg) = svc.settleNow(uin, force)
+        val (ok, msg) = withContext(Dispatchers.IO) { svc.settleNow(uin, force) }
         if (!ok) return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(msg))
         call.respond(PetActionResponse(true, msg))
     }
@@ -276,7 +278,7 @@ internal fun Route.registerPetRoutes(
     post("/api/accounts/{uin}/pet/spark/refresh") {
         val svc = call.requirePetService(petService) ?: return@post
         val uin = call.parameters["uin"].orEmpty()
-        val snaps = svc.refreshSparksNow(uin)
+        val snaps = withContext(Dispatchers.IO) { svc.refreshSparksNow(uin) }
             ?: return@post call.respond(HttpStatusCode.Conflict, ErrorResponse("账号离线或火花列表读取失败"))
         call.respond(snaps)
     }
@@ -284,7 +286,7 @@ internal fun Route.registerPetRoutes(
     post("/api/accounts/{uin}/pet/coinbag/claim") {
         val svc = call.requirePetService(petService) ?: return@post
         val uin = call.parameters["uin"].orEmpty()
-        val (ok, msg) = svc.claimCoinBagsNow(uin)
+        val (ok, msg) = withContext(Dispatchers.IO) { svc.claimCoinBagsNow(uin) }
         if (!ok) return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(msg))
         call.respond(PetActionResponse(true, msg))
     }
@@ -292,7 +294,7 @@ internal fun Route.registerPetRoutes(
     post("/api/accounts/{uin}/pet/mail/claim") {
         val svc = call.requirePetService(petService) ?: return@post
         val uin = call.parameters["uin"].orEmpty()
-        val (ok, msg) = svc.claimMailNow(uin)
+        val (ok, msg) = withContext(Dispatchers.IO) { svc.claimMailNow(uin) }
         if (!ok) return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(msg))
         call.respond(PetActionResponse(true, msg))
     }
@@ -300,7 +302,7 @@ internal fun Route.registerPetRoutes(
     post("/api/accounts/{uin}/pet/ad/gift") {
         val svc = call.requirePetService(petService) ?: return@post
         val uin = call.parameters["uin"].orEmpty()
-        val (ok, msg) = svc.claimAdGiftNow(uin)
+        val (ok, msg) = withContext(Dispatchers.IO) { svc.claimAdGiftNow(uin) }
         if (!ok) return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(msg))
         call.respond(PetActionResponse(true, msg))
     }
