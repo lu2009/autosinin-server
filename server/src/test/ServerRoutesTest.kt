@@ -112,4 +112,37 @@ class ServerRoutesTest {
         assertFalse(client.get("/api/accounts").bodyAsText().contains("555000111"))
         assertEquals(HttpStatusCode.NotFound, client.delete("/api/accounts/555000111").status)
     }
+
+    @Test
+    fun staticRootFilesServeWithProperContentTypesAndSpaFallback() = testApplication {
+        val ledger = SqliteAccountLedger(":memory:")
+        val transport = StubProtoTransport()
+        val engine = TaskEngine(ledger, transport, ledger, gapRangeMs = 0L..0L)
+        val scheduler = TaskScheduler(ledger, engine, enabled = false)
+
+        application {
+            configureAutoSininModule(ledger, transport, engine, scheduler)
+        }
+
+        val sw = client.get("/sw.js")
+        assertEquals(HttpStatusCode.OK, sw.status)
+        assertTrue(sw.contentType()?.match(ContentType.Application.JavaScript) == true)
+        assertTrue(sw.bodyAsText().contains("autosinin-shell"))
+
+        val manifest = client.get("/manifest.webmanifest")
+        assertEquals(HttpStatusCode.OK, manifest.status)
+        assertTrue(manifest.contentType()?.match(ContentType("application", "manifest+json")) == true)
+        assertTrue(manifest.bodyAsText().trimStart().startsWith("{"))
+
+        val icon = client.get("/icon.svg")
+        assertEquals(HttpStatusCode.OK, icon.status)
+        assertTrue(icon.contentType()?.match(ContentType.Image.SVG) == true)
+
+        val spa = client.get("/pet/dashboard")
+        assertEquals(HttpStatusCode.OK, spa.status)
+        assertTrue(spa.contentType()?.match(ContentType.Text.Html) == true)
+
+        val missingApi = client.get("/api/does-not-exist")
+        assertEquals(HttpStatusCode.NotFound, missingApi.status)
+    }
 }

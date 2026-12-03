@@ -95,6 +95,21 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     new Set<string>(JSON.parse(localStorage.getItem('petNotified') ?? '[]')),
   );
   const [alertDismissed, setAlertDismissed] = useState(false);
+  const dismissedErrorKey = `petDismissedError:${uin}`;
+  const [dismissedError, setDismissedError] = useState<string>(() => {
+    try {
+      return localStorage.getItem(`petDismissedError:${uin}`) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  useEffect(() => {
+    try {
+      setDismissedError(localStorage.getItem(dismissedErrorKey) ?? '');
+    } catch {
+      setDismissedError('');
+    }
+  }, [dismissedErrorKey]);
   const [settingsGroup, setSettingsGroup] = useState<string | null>(null);
   const [toast, setToast] = useState<{ id: number; text: string; tone: 'info' | 'success' | 'danger' } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -422,13 +437,20 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
       onAction: pending.hired && pet.online ? () => recallMutation.mutate() : () => setAlertDismissed(true),
       onDismiss: pending.hired && pet.online ? () => setAlertDismissed(true) : undefined,
     };
-  } else if (pet.lastError && !alertDismissed) {
+  } else if (pet.lastError && dismissedError !== pet.lastError) {
     alert = {
       tint: C.danger,
       title: '运行提示',
       body: friendlyError(pet.lastError),
       actionLabel: '关闭',
-      onAction: () => setAlertDismissed(true),
+      onAction: () => {
+        setDismissedError(pet.lastError);
+        try {
+          localStorage.setItem(dismissedErrorKey, pet.lastError);
+        } catch {
+          // ignore storage errors
+        }
+      },
     };
   }
 

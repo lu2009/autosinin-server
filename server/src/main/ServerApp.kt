@@ -14,9 +14,11 @@ import io.ktor.http.CacheControl
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.defaultForFile
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
+import io.ktor.server.http.content.LocalFileContent
 import io.ktor.server.http.content.staticFiles
 import io.ktor.server.plugins.compression.Compression
 import io.ktor.server.plugins.compression.gzip
@@ -155,17 +157,22 @@ fun Application.configureAutoSininModule(
         }
 
         if (staticDir != null) {
-            get("/{...}") {
-                val tail = call.parameters.getAll("...").orEmpty().joinToString("/")
+            val staticRoot = staticDir.canonicalPath.trimEnd(File.separatorChar) + File.separator
+            get("/{path...}") {
+                val tail = call.parameters.getAll("path").orEmpty().joinToString("/")
                 if (tail.startsWith("api/") || tail == "api" || tail.startsWith("assets/")) {
                     return@get call.respond(HttpStatusCode.NotFound, ErrorResponse("Not Found"))
                 }
                 val candidate = if (tail.isNotBlank()) File(staticDir, tail) else null
-                if (candidate != null && candidate.canonicalPath.startsWith(staticDir.canonicalPath) && candidate.isFile) {
-                    call.respondFile(candidate)
+                if (candidate != null && candidate.canonicalPath.startsWith(staticRoot) && candidate.isFile) {
+                    if (tail == "sw.js" || tail == "index.html") {
+                        call.response.header(HttpHeaders.CacheControl, "no-cache")
+                    }
+                    call.respond(LocalFileContent(candidate, contentType = contentTypeForStaticFile(candidate)))
                 } else {
                     val indexFile = File(staticDir, "index.html")
                     if (indexFile.exists()) {
+                        call.response.header(HttpHeaders.CacheControl, "no-cache")
                         call.respondFile(indexFile)
                     } else {
                         call.respond(HttpStatusCode.NotFound, ErrorResponse("Not Found"))
@@ -174,6 +181,13 @@ fun Application.configureAutoSininModule(
             }
         }
     }
+}
+
+private fun contentTypeForStaticFile(file: File): ContentType = when (file.extension.lowercase()) {
+    "webmanifest" -> ContentType("application", "manifest+json")
+    "js", "mjs" -> ContentType.Application.JavaScript
+    "svg" -> ContentType.Image.SVG
+    else -> ContentType.defaultForFile(file)
 }
 
 private fun resolveStaticDir(): File? = listOf(

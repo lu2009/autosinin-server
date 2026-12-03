@@ -249,7 +249,7 @@ class PetCycleRunner(
 
             val values = PetResult.read { apis.profile.values(withGold = true) }
                 .getOrNull() ?: throw PetGateway.PetNotReady("读取宠物面板失败")
-            state = env.observeValues(state, values, startedAt)
+            state = env.observeValues(state, values, startedAt).copy(lastError = "", consecutiveFailures = 0)
             state = env.refreshProfileDetails(apis, cfg, state, startedAt)
             state = social.refreshFriendRosterIfDue(apis, cfg, state, startedAt, actions)
 
