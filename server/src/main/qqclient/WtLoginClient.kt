@@ -120,24 +120,28 @@ class WtLoginClient(
         if (sigs.noPicSig.isEmpty() || sigs.tgtgtKey.isEmpty()) return false
         val ageMs = System.currentTimeMillis() - store.psKeyUpdatedAt
         if (store.psKeyUpdatedAt > 0L && sigs.psKey.isNotEmpty() && ageMs < maxAgeMs) return false
-        return runCatching {
-            val result = sendWtLogin(internalCmd = 0x0f, command = "wtlogin.exchange_emp") {
-                buildExchangeEmpTlv(
-                    energy = fetchEnergy(0x0f),
-                    debugXwid = fetchDebugXwid(0x0f),
-                )
-            }
-            if (result.state == 0) {
-                applyLoginSuccessTlvs(result.tlvPack)
-                ServerLog.i(TAG, "uin=${store.uin} exchange_emp 刷新 p_skey 成功 domains=${store.wloginSigs.psKey.size}")
-                true
-            } else {
-                ServerLog.w(TAG, "uin=${store.uin} exchange_emp 返回 state=${result.state}，保留现有会话")
-                false
-            }
-        }.onFailure {
-            ServerLog.w(TAG, "uin=${store.uin} exchange_emp 刷新 p_skey 异常：${it.message}")
-        }.getOrDefault(false)
+        for (cmd in intArrayOf(0x0b, 0x09)) {
+            val ok = runCatching {
+                val result = sendWtLogin(internalCmd = cmd, command = "wtlogin.exchange_emp") {
+                    buildExchangeEmpTlv(
+                        energy = fetchEnergy(cmd),
+                        debugXwid = fetchDebugXwid(cmd),
+                    )
+                }
+                if (result.state == 0) {
+                    applyLoginSuccessTlvs(result.tlvPack)
+                    ServerLog.i(TAG, "uin=${store.uin} exchange_emp(0x${cmd.toString(16)}) 刷新 p_skey 成功 domains=${store.wloginSigs.psKey.size}")
+                    true
+                } else {
+                    ServerLog.w(TAG, "uin=${store.uin} exchange_emp(0x${cmd.toString(16)}) 返回 state=${result.state}")
+                    false
+                }
+            }.onFailure {
+                ServerLog.w(TAG, "uin=${store.uin} exchange_emp(0x${cmd.toString(16)}) 异常：${it.message}")
+            }.getOrDefault(false)
+            if (ok) return true
+        }
+        return false
     }
 
     suspend fun online() {
