@@ -411,12 +411,14 @@ internal class PetScheduleResolver(
         if (encourageTarget > 0 && kindKey != "adventure") {
             val r = PetResult.write { apis.story.encourage(sid) }
             if (r.ok) {
+                val encNextAt = EncouragePlan.nextAt(encourageTarget, 1, nowMs)
                 next = next.copy(
                     pending = next.pending?.copy(
                         encouraged = true,
                         encourageDone = 1,
                         lastEncourageAtMs = nowMs,
                     ),
+                    nextWakeAtMs = if (encNextAt < Long.MAX_VALUE) minOf(next.nextWakeAtMs, encNextAt) else next.nextWakeAtMs,
                 )
                 actions += "鼓励已发送（1/$encourageTarget）"
             } else if (r is PetResult.Rejected) {

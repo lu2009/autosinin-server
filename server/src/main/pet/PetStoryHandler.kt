@@ -119,8 +119,9 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
                 }
             }
 
+            val alreadySettled = storyId in state.settledStoryIds
             var hiredConfirmed = false
-            if (!mine && kind == "work" && status.workingState) {
+            if (!mine && !alreadySettled && kind == "work" && status.workingState) {
                 val confirm = confirmHired(apis, state, status, nowMs, actions)
                 state = confirm.first
                 hiredConfirmed = confirm.second
@@ -202,7 +203,7 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
             }
 
             // —— 被雇提醒（自动召回关闭 + 被雇提醒开启 + 进度到 71%，对齐 RecallGuard.remind） ——
-            val externalSource = !mine && status.workingState && (hiredConfirmed || cfg.recallExternalOn)
+            val externalSource = !mine && !alreadySettled && status.workingState && (hiredConfirmed || cfg.recallExternalOn)
             if (externalSource && !cfg.recallEnabled && cfg.hireAlertOn && status.progress >= cfg.recallAtProgress) {
                 val pct = (status.progress * 100).toInt()
                 val text = if (hiredConfirmed) {
@@ -230,7 +231,7 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
                 nowMs = nowMs,
                 windowEndAtMs = env.windowEndAt(apis.session.uin, nowMs),
             )
-            if (reason != null && kind != "pk") {
+            if (reason != null && kind != "pk" && !alreadySettled) {
                 return recall(apis, cfg, state, pending, nowMs, reason, actions, elapsedSec = status.elapsedSeconds)
             }
 
@@ -430,7 +431,7 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
         val startedAtSec = (prev.dispatchedAtMs / 1000L).coerceAtLeast(0L)
         val prevStatus = StoryStatus(
             storyId = prev.storyId,
-            stateCode = if (prev.kind == "work") 1L else 0L,
+            stateCode = if (prev.kind == "work") StoryStatus.WORKING_STATE else 0L,
             remainingSeconds = 0L,
             durationSeconds = prev.durationSec,
             startedAt = startedAtSec,
@@ -568,7 +569,7 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
         var next = state.markSettled(pending.storyId).copy(
             pending = null,
             recallNotifiedStoryId = if (state.recallNotifiedStoryId == pending.storyId) "" else state.recallNotifiedStoryId,
-        ).bump("recall")
+        )
         if (!stale) {
             val intent = next.unconfirmedIntent
             val startMs = pending.dispatchedAtMs

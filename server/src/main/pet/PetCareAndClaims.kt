@@ -109,8 +109,10 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
                         else -> actions += "VIP 礼包领取未确认（${json.take(80)}）"
                     }
                 }
-            } else {
+            } else if (gift != null) {
                 state = state.bump("vip_gift")
+            } else {
+                actions += "VIP 礼包状态读取失败，明天再试"
             }
         }
 
@@ -327,7 +329,11 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
         values: PetValuesSnapshot,
         actions: MutableList<String>,
     ): StockResult {
-        val stock = PetResult.read { apis.care.biscuits() }.getOrNull() ?: 0L
+        val stock = PetResult.read { apis.care.biscuits() }.getOrNull()
+        if (stock == null) {
+            actions += "饼干库存读取失败，暂不补货"
+            return StockResult(false)
+        }
         if (stock > 0L) return StockResult(true)
         if (!cfg.autoBuyFood) {
             actions += "饼干缺货且自动购买关闭"
@@ -336,6 +342,10 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
         val cost = cfg.foodRestock.toLong() * cfg.biscuitPrice
         if (state.moduleSpendGold + cost > cfg.dailySpendCapGold) {
             actions += "饼干补货超出当日支出上限（需 $cost）"
+            return StockResult(false)
+        }
+        if (values.gold > 0L && values.gold - cost < cfg.reserveGold) {
+            actions += "饼干补货后将低于预留金币（需 $cost，当前 ${values.gold}，预留 ${cfg.reserveGold}）"
             return StockResult(false)
         }
         val buy = PetResult.write { apis.care.buyFood(cfg.foodRestock) }
@@ -355,7 +365,11 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
         values: PetValuesSnapshot,
         actions: MutableList<String>,
     ): StockResult {
-        val soap = PetResult.read { apis.care.soap() }.getOrNull() ?: 0L
+        val soap = PetResult.read { apis.care.soap() }.getOrNull()
+        if (soap == null) {
+            actions += "香皂库存读取失败，暂不补货"
+            return StockResult(false)
+        }
         if (soap > 0L) return StockResult(true)
         if (!cfg.autoBuyBath) {
             actions += "香皂缺货且自动购买关闭"
@@ -364,6 +378,10 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
         val cost = cfg.bathRestock.toLong() * cfg.soapPrice
         if (state.moduleSpendGold + cost > cfg.dailySpendCapGold) {
             actions += "香皂补货超出当日支出上限（需 $cost）"
+            return StockResult(false)
+        }
+        if (values.gold > 0L && values.gold - cost < cfg.reserveGold) {
+            actions += "香皂补货后将低于预留金币（需 $cost，当前 ${values.gold}，预留 ${cfg.reserveGold}）"
             return StockResult(false)
         }
         val buy = PetResult.write { apis.care.buyBathItem(PetProto.SOAP_ITEM_ID, cfg.bathRestock) }
