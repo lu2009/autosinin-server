@@ -69,8 +69,6 @@ class AcidifySessionManager(
     private val ledger: AccountLedger,
     private val sessionDir: File = File("data/sessions"),
     private val defaultSignUrl: String = "",
-    @Suppress("unused") private val defaultSignToken: String = "",
-    @Suppress("unused") private val httpProxy: String = "",
     private val protocolMode: String = "android",
     /** 启动恢复时是否允许建连（窗外不建连，进窗由调度器拉起）。 */
     private val windowGate: (String) -> Boolean = { true },
@@ -241,7 +239,6 @@ class AcidifySessionManager(
 
     fun startQrLogin(
         signUrlOverride: String? = null,
-        @Suppress("unused") signTokenOverride: String? = null,
         targetUin: String? = null,
     ): QrLoginStateDto {
         val signUrl = signUrlOverride?.takeIf { it.isNotBlank() } ?: defaultSignUrl
@@ -485,9 +482,7 @@ class AcidifySessionManager(
         )
     }
 
-    // ------------------------------------------------------------------
     // 掉线自愈 + 令牌保鲜
-    // ------------------------------------------------------------------
 
     private val recoveryJobs = ConcurrentHashMap<String, Job>()
     /** 同一 uin 的建连/恢复串行化：启动恢复与调度器进窗建连可能同时发生。 */

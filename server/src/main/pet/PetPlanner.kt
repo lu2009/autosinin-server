@@ -41,7 +41,7 @@ data class PetDecision(
 )
 
 /**
- * 开任务决策（1:1 对齐原项目 `AutoRunner.solverDecision` + `solverInput` + `DayPlanner.decide`，纯函数）。
+ * 开任务决策。
  *
  * - `usePlanner=true`：进入求解器（含「金币优先·冒险先行」、雇佣定价 `hirePriced`、不提前按体力/学费硬过滤）；
  * - `usePlanner=false`：走完整 `DayPlanner`（学工同池按等效属性/h 横比、`studyTieBreak=1.05`、跨 8h + 文案降权、学工空才由冒险兜底、全空回退 PK）。

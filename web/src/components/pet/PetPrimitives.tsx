@@ -1,9 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { ChevronLeft, X } from 'lucide-react';
 import { PetDayReportDto, PetTimelineEventDto } from '../../api';
+import { Sheet } from '../ui/Sheet';
 import { C, Mood, clock, durationMinutes, durationSeconds, kindIcon, kindLabel, kindTint, normalizeRewards, rewardTotal } from './petUtils';
-
-export const PetDrawerNavContext = createContext<ReactNode>(null);
 
 interface PetDrawerHost {
   nav: ReactNode;
@@ -52,120 +51,63 @@ export function PetSheet({
   headerActions?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const legacyNav = useContext(PetDrawerNavContext);
   const host = useContext(PetDrawerHostContext);
   const isHosted = host !== null && variant === 'drawer' && zIndexClass === 'z-50';
-  const drawerNav = isHosted ? host.nav : legacyNav;
+
   useEffect(() => {
     if (isHosted) return host.registerClose(onClose);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
   }, [host, isHosted, onClose]);
 
-  if (variant === 'modal') {
+  if (!isHosted) {
     return (
-      <div
-        className={`animate-backdrop-in fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/35 p-4`}
-        onClick={onClose}
-        role="dialog"
-        aria-modal="true"
+      <Sheet
+        open
+        title={title}
+        subtitle={subtitle}
+        variant={variant}
+        zIndexClass={zIndexClass}
+        onClose={onClose}
+        headerActions={headerActions}
       >
-        <div
-          className="aev-sheet flex max-h-[88vh] w-full max-w-[440px] flex-col overflow-hidden rounded-[20px] border border-[var(--line-subtle)] bg-[var(--bg-elevated)]"
-          style={{ boxShadow: 'var(--shadow-sheet)' }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-center justify-between gap-3 border-b border-[var(--line-subtle)] px-5 py-4">
-            <div className="min-w-0">
-              <div className="truncate text-[16px] font-semibold text-[var(--label-primary)]">
-                {title}
-              </div>
-              {subtitle && (
-                <div className="mt-0.5 truncate text-[12px] text-[var(--label-secondary)]">
-                  {subtitle}
-                </div>
-              )}
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              {headerActions}
-              <button
-                type="button"
-                onClick={onClose}
-                className="grid h-8 w-8 place-items-center rounded-full bg-[var(--bg-sunken)] text-[var(--label-secondary)] transition-colors hover:text-[var(--label-primary)]"
-                aria-label="关闭"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-          {children}
-        </div>
-      </div>
+        {children}
+      </Sheet>
     );
   }
 
-  const drawerBody = (
+  return (
     <>
       <div className="flex items-center justify-between gap-3 border-b border-[var(--line-subtle)] px-5 py-4">
         <div className="flex min-w-0 items-center gap-2.5">
-          {isHosted && host.onBack && <button type="button" onClick={host.onBack} className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--bg-sunken)] py-1 pl-1.5 pr-2.5 text-[12px] font-medium text-[var(--tint-blue)] transition-colors hover:opacity-85"><ChevronLeft className="h-3.5 w-3.5" />{host.backLabel ?? '返回'}</button>}
-          <div className="min-w-0"><div className="truncate text-[17px] font-semibold tracking-tight text-[var(--label-primary)]">{title}</div>{subtitle && <div className="mt-0.5 truncate text-[12px] text-[var(--label-secondary)]">{subtitle}</div>}</div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">{headerActions}<button type="button" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full bg-[var(--bg-sunken)] text-[var(--label-secondary)] transition-colors hover:text-[var(--label-primary)]" aria-label="关闭"><X className="h-4 w-4" /></button></div>
-      </div>
-      {drawerNav && <div className="border-b border-[var(--line-subtle)] px-5 py-2.5">{drawerNav}</div>}
-      {children}
-    </>
-  );
-  if (isHosted) return drawerBody;
-  return (
-    <div
-      className={`animate-backdrop-in fixed inset-0 ${zIndexClass} flex justify-end bg-black/30`}
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-    >
-      <div
-        className="animate-drawer-in flex h-full w-full max-w-[480px] flex-col border-l border-[var(--line-subtle)] bg-[var(--bg-elevated)]"
-        style={{
-          boxShadow: 'var(--shadow-sheet)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--line-subtle)] px-5 py-4">
-          <div className="min-w-0">
-            <div className="truncate text-[17px] font-semibold tracking-tight text-[var(--label-primary)]">
-              {title}
-            </div>
-            {subtitle && (
-              <div className="mt-0.5 truncate text-[12px] text-[var(--label-secondary)]">
-                {subtitle}
-              </div>
-            )}
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {headerActions}
+          {host.onBack && (
             <button
               type="button"
-              onClick={onClose}
-              className="grid h-8 w-8 place-items-center rounded-full bg-[var(--bg-sunken)] text-[var(--label-secondary)] transition-colors hover:text-[var(--label-primary)]"
-              aria-label="关闭"
+              onClick={host.onBack}
+              className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--bg-sunken)] py-1 pl-1.5 pr-2.5 text-[12px] font-medium text-[var(--tint-blue)] transition-colors hover:opacity-85"
             >
-              <X className="h-4 w-4" />
+              <ChevronLeft className="h-3.5 w-3.5" />
+              {host.backLabel ?? '返回'}
             </button>
+          )}
+          <div className="min-w-0">
+            <div className="truncate text-[17px] font-semibold tracking-tight text-[var(--label-primary)]">{title}</div>
+            {subtitle && <div className="mt-0.5 truncate text-[12px] text-[var(--label-secondary)]">{subtitle}</div>}
           </div>
         </div>
-        {drawerNav && (
-          <div className="border-b border-[var(--line-subtle)] px-5 py-2.5">
-            {drawerNav}
-          </div>
-        )}
-        {drawerBody}
+        <div className="flex shrink-0 items-center gap-2">
+          {headerActions}
+          <button
+            type="button"
+            onClick={onClose}
+            className="grid h-8 w-8 place-items-center rounded-full bg-[var(--bg-sunken)] text-[var(--label-secondary)] transition-colors hover:text-[var(--label-primary)]"
+            aria-label="关闭"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
-    </div>
+      {host.nav && <div className="border-b border-[var(--line-subtle)] px-5 py-2.5">{host.nav}</div>}
+      {children}
+    </>
   );
 }
 
@@ -243,17 +185,6 @@ export function Ring({ progress, tint, size = 220 }: { progress: number | null; 
   );
 }
 
-export function SectionLabel({ children, trailing }: { children: React.ReactNode; trailing?: React.ReactNode }) {
-  return (
-    <div className="flex items-end justify-between px-1 pb-2 pt-5">
-      <span className="aev-section-label" style={{ padding: 0 }}>
-        {children}
-      </span>
-      {trailing}
-    </div>
-  );
-}
-
 export function AlertStrip({
   tint,
   title,
@@ -322,17 +253,6 @@ export function AlertStrip({
         </button>
       )}
     </div>
-  );
-}
-
-export function Group({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="pt-5">
-      <div className="aev-section-label px-1 pb-2">{title}</div>
-      <div className="rounded-[20px] px-4" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
-        {children}
-      </div>
-    </section>
   );
 }
 

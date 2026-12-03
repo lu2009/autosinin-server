@@ -140,7 +140,6 @@ class YuanbaoAuthClient(
         return token.copy(ok = true, detail = "token/refresh 成功")
     }
 
-    // ---- 内部 ----
 
     private fun save(uin: String, token: Token) {
         ledger.setState(tokenKey(uin), token.token)

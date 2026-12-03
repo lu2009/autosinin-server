@@ -3,6 +3,7 @@ package io.github.luna.autosinin.server.pet
 import io.github.luna.autosinin.server.core.AccountInfo
 import io.github.luna.autosinin.server.core.AccountLedger
 import io.github.luna.autosinin.server.core.ServerLog
+import kotlinx.serialization.Serializable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,6 +14,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
+@Serializable
 data class PetSchedulerStatus(
     val enabled: Boolean,
     val running: Boolean,
@@ -24,7 +26,7 @@ data class PetSchedulerStatus(
 )
 
 /**
- * 宠物独立节拍器（对应原项目 `AlarmScheduler + TickDriver + AutoRunner.tick` 的服务端版本）。
+ * 宠物独立节拍器。
  *
  * 双轨模式：
  *  - **严格服从每日在线窗口**：窗外不发包、不拉起连接（建连由 TaskScheduler 负责）；

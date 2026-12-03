@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   ChevronRight,
   Coins,
@@ -31,19 +31,13 @@ import {
 } from './pet/petUtils';
 import {
   AlertStrip,
-  PetDrawerShell,
   PetGlyph,
   Ring,
 } from './pet/PetPrimitives';
 import { PetPerformanceCard } from './pet/PetPerformanceCard';
 import { PetTimelineSection } from './pet/PetTimelineSection';
 import { usePetActions } from './pet/usePetActions';
-const SettingsSheet = lazy(() => import('./pet/SettingsSheet').then((m) => ({ default: m.SettingsSheet })));
-const DiagnosticsSheet = lazy(() => import('./pet/DiagnosticsSheet').then((m) => ({ default: m.DiagnosticsSheet })));
-const ScheduleSheet = lazy(() => import('./pet/ScheduleSheet').then((m) => ({ default: m.ScheduleSheet })));
-const SparkSheet = lazy(() => import('./pet/SparkSheet').then((m) => ({ default: m.SparkSheet })));
-const PkSheet = lazy(() => import('./pet/PkSheet').then((m) => ({ default: m.PkSheet })));
-const FriendCacheSheet = lazy(() => import('./pet/ExtraSheets').then((m) => ({ default: m.FriendCacheSheet })));
+import { PetPanelDrawers, type ActivePetDrawer } from './pet/PetPanelDrawers';
 
 function LiveCountdown({ targetMs, tint }: { targetMs: number; tint: string }) {
   const [tick, setTick] = useState(() => Date.now());
@@ -72,12 +66,10 @@ interface PetPanelProps {
   onDirtyChange?: (dirty: boolean) => void;
 }
 
-type ActiveDrawer = null | 'settings' | 'schedule' | 'spark' | 'pk' | 'diag';
 
 export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
-  const queryClient = useQueryClient();
   const [now, setNow] = useState(Date.now());
-  const [drawer, setDrawer] = useState<ActiveDrawer>(() => {
+  const [drawer, setDrawer] = useState<ActivePetDrawer>(() => {
     const q = new URLSearchParams(window.location.search);
     if (q.get('petSettings') === '1') return 'settings';
     if (q.get('petSchedule') === '1' || q.get('petScheduleEdit') === '1') return 'schedule';
@@ -535,11 +527,9 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
         />
       )}
 
-      {/* Tier 1: Unified Status & Vitals Hero Card (No redundant top toolbar) */}
       <section className="ui-surface p-5 sm:p-6">
         <div className="grid items-center gap-6 md:grid-cols-12">
-          {/* Left 7 cols: Ring + Pet + Live Status */}
-          <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center md:col-span-7">
+            <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center md:col-span-7">
             <div className="relative flex h-[136px] w-[136px] shrink-0 items-center justify-center">
               <div
                 className="aev-glow absolute h-[144px] w-[144px] rounded-full"
@@ -593,8 +583,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
             </div>
           </div>
 
-          {/* Right 5 cols: Master Switch + Patrol + 3 Vitals + Gold/Total */}
-          <div className="space-y-3.5 border-t border-[var(--line-subtle)] pt-5 md:col-span-5 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+            <div className="space-y-3.5 border-t border-[var(--line-subtle)] pt-5 md:col-span-5 md:border-t-0 md:border-l md:pt-0 md:pl-6">
             <div className="flex items-center justify-between gap-2">
               <Switch
                 checked={cfg.enabled}
@@ -650,9 +639,7 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
         </div>
       </section>
 
-      {/* Tier 2: Strictly Symmetric Equal-Height Two-Column Row */}
       <div className="grid gap-5 md:grid-cols-2">
-        {/* Left Card: Strategy & Consolidated Inspector Entries */}
         <section className="ui-surface flex flex-col justify-between p-5">
           <div className="space-y-4">
             <div className="flex items-center justify-between">
@@ -848,7 +835,6 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
             )}
           </div>
 
-          {/* 2 Clean iOS Settings Navigation Rows (Replaces all 7 scattered buttons) */}
           <div className="mt-5 divide-y divide-[var(--line-subtle)] overflow-hidden rounded-[12px] border border-[var(--line-subtle)] bg-[var(--bg-canvas)]/50">
             <button
               type="button"
@@ -880,170 +866,48 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
           </div>
         </section>
 
-        {/* Right Card: Today's Performance Summary */}
         <PetPerformanceCard pet={pet} now={now} mode={mode} goalKey={goalKey} attr={attr} />
       </div>
 
-      {/* Tier 3: Collapsible Clean Timeline (with adjacent same-task grouping) */}
       <PetTimelineSection pet={pet} remainMs={remainMs} />
 
       {/* 2 Unified Multi-Tab Inspector Drawers（共享持久化外壳，切换页签不闪烁/不重播滑入） */}
-      {drawer !== null && (
-        <PetDrawerShell
-          onClose={() => {
-            setDrawer(null);
-            setDrawerReturnTo(null);
-          }}
-          nav={drawerNavNode}
-          backLabel={drawerReturnTo === 'settings' && isOpsDrawer ? '返回设置' : undefined}
-          onBack={
-            drawerReturnTo === 'settings' && isOpsDrawer
-              ? () => {
-                  setDrawerReturnTo(null);
-                  setDrawer('settings');
-                }
-              : undefined
-          }
-        >
-          <Suspense
-            fallback={
-              <div className="flex flex-1 items-center justify-center text-[13px] text-[var(--label-tertiary)]">
-                加载中…
-              </div>
-            }
-          >
-        {drawer === 'settings' && (
-          <SettingsSheet
-            pet={pet}
-            onClose={() => {
-              setDrawer(null);
-              setDrawerReturnTo(null);
-            }}
-            onOpenSpark={() => {
-              setDrawerReturnTo('settings');
-              setDrawer('spark');
-            }}
-            onOpenPk={() => {
-              setDrawerReturnTo('settings');
-              setDrawer('pk');
-            }}
-            saving={applyMutation.isPending}
-            onSave={(next) => {
-              applyMutation.mutate(next);
-            }}
-            onRun={() => runMutation.mutate()}
-            running={runMutation.isPending}
-            onPause={pausePet}
-            initialGroup={settingsGroup}
-            onInitialGroupConsumed={() => setSettingsGroup(null)}
-            saveError={
-              applyMutation.error instanceof Error
-                ? applyMutation.error.message
-                : applyMutation.error
-                  ? String(applyMutation.error)
-                  : undefined
-            }
-          />
-        )}
-
-        {drawer === 'schedule' && (
-          <ScheduleSheet
-            pet={pet}
-            onClose={() => setDrawer(null)}
-            startEditing={scheduleEditing}
-            onSaveSchedule={saveSchedule}
-            onRefreshCatalog={refreshCatalog}
-            onResetSchedule={resetSchedule}
-          />
-        )}
-
-        {drawer === 'spark' && (
-          <SparkSheet
-            pet={pet}
-            onClose={() => setDrawer(null)}
-            onPoke={pokeSpark}
-            onToggleBlacklist={toggleSparkBlacklist}
-            onSetBlacklist={setSparkBlacklist}
-            onChangeListMode={(sparkListMode) => apply({ sparkListMode })}
-            onUpdateConfig={apply}
-            onOpenFriendCache={() => setFriendCacheOpen(true)}
-            onPokeMany={pokeSparkMany}
-            onRefreshSparks={refreshSparks}
-          />
-        )}
-
-        {drawer === 'pk' && (
-          <PkSheet
-            pet={pet}
-            onClose={() => {
-              setDrawer(null);
-              setDrawerReturnTo(null);
-            }}
-            onUpdateConfig={apply}
-            onUnblock={unblockPk}
-            onPkNow={async () => {
-              await pkMutation.mutateAsync();
-            }}
-            pkPending={pkMutation.isPending}
-          />
-        )}
-
-        {drawer === 'diag' && (
-          <DiagnosticsSheet
-            pet={pet}
-            onClose={() => {
-              setDrawer(null);
-              setDrawerReturnTo(null);
-            }}
-            onDismissAlert={dismissAlert}
-            notifyGranted={notifyGranted}
-            onEnableNotify={enableNotify}
-          />
-        )}
-          </Suspense>
-        </PetDrawerShell>
-      )}
-
-      {friendCacheOpen && (
-        <Suspense fallback={null}>
-        <FriendCacheSheet
-          pet={pet}
-          onClose={() => setFriendCacheOpen(false)}
-          onSaved={() => queryClient.invalidateQueries({ queryKey: ['pet-friends', pet.uin] })}
-        />
-        </Suspense>
-      )}
-
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none fixed bottom-6 left-1/2 z-[70] -translate-x-1/2"
-        >
-          <div
-            className="flex items-center gap-2 rounded-full border px-4 py-2 text-[13px] font-medium shadow-lg backdrop-blur-md"
-            style={
-              toast.tone === 'danger'
-                ? { background: 'var(--tint-red)', borderColor: 'transparent', color: '#fff' }
-                : {
-                    background: 'var(--bg-elevated)',
-                    borderColor: 'var(--line-strong)',
-                    color: 'var(--label-primary)',
-                  }
-            }
-          >
-            {toast.tone !== 'danger' && (
-              <span
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{
-                  background: toast.tone === 'success' ? 'var(--tint-green)' : 'var(--tint-blue)',
-                }}
-              />
-            )}
-            <span>{toast.text}</span>
-          </div>
-        </div>
-      )}
+      <PetPanelDrawers
+        pet={pet}
+        drawer={drawer}
+        setDrawer={setDrawer}
+        drawerReturnTo={drawerReturnTo}
+        setDrawerReturnTo={setDrawerReturnTo}
+        isOpsDrawer={isOpsDrawer}
+        drawerNavNode={drawerNavNode}
+        scheduleEditing={scheduleEditing}
+        settingsGroup={settingsGroup}
+        setSettingsGroup={setSettingsGroup}
+        friendCacheOpen={friendCacheOpen}
+        setFriendCacheOpen={setFriendCacheOpen}
+        notifyGranted={notifyGranted}
+        onEnableNotify={enableNotify}
+        toast={toast}
+        actions={{
+          applyMutation,
+          runMutation,
+          recallMutation,
+          pkMutation,
+          apply,
+          saveSchedule,
+          refreshCatalog,
+          unblockPk,
+          dismissAlert,
+          claimMailFromAlert,
+          resetSchedule,
+          refreshSparks,
+          pokeSpark,
+          pausePet,
+          pokeSparkMany,
+          toggleSparkBlacklist,
+          setSparkBlacklist,
+        }}
+      />
     </div>
   );
 }

@@ -27,8 +27,6 @@ fun main() {
     val dbPath = System.getenv("AUTOSININ_DB_PATH") ?: "data/autosinin.db"
     val sessionDir = File(System.getenv("AUTOSININ_SESSION_DIR") ?: "data/sessions")
     val signUrl = System.getenv("AUTOSININ_SIGN_URL")?.trim().orEmpty()
-    val signToken = System.getenv("AUTOSININ_SIGN_TOKEN")?.trim().orEmpty()
-    val httpProxy = System.getenv("AUTOSININ_HTTP_PROXY")?.trim().orEmpty()
     val protocolMode = System.getenv("AUTOSININ_PROTOCOL_MODE")?.trim()?.lowercase() ?: "android"
     val gatewayUrl = System.getenv("AUTOSININ_GATEWAY_URL")?.trim().orEmpty()
     val gatewayToken = System.getenv("AUTOSININ_GATEWAY_TOKEN")?.trim()
@@ -45,8 +43,6 @@ fun main() {
         ledger = ledger,
         sessionDir = sessionDir,
         defaultSignUrl = signUrl,
-        defaultSignToken = signToken,
-        httpProxy = httpProxy,
         protocolMode = protocolMode,
         windowGate = { uin ->
             when (presenceStore.modeOf(uin)) {

@@ -7,7 +7,6 @@ import io.github.luna.autosinin.server.pet.PetCatalogSnapshot
 import io.github.luna.autosinin.server.pet.PetDayReport
 import io.github.luna.autosinin.server.pet.PetGoldPoint
 import io.github.luna.autosinin.server.pet.PetOverview
-import io.github.luna.autosinin.server.pet.PetDryRunResult
 import io.github.luna.autosinin.server.pet.PetLedgerRow
 import io.github.luna.autosinin.server.pet.PetPendingStory
 import io.github.luna.autosinin.server.pet.PetPkRecord
@@ -15,6 +14,7 @@ import io.github.luna.autosinin.server.pet.PetPolicyConfig
 import io.github.luna.autosinin.server.pet.PetRewardPoint
 import io.github.luna.autosinin.server.pet.PetRewardSample
 import io.github.luna.autosinin.server.pet.PetSchedulerStatus
+import io.github.luna.autosinin.server.pet.PetTimelineEvent
 import io.github.luna.autosinin.server.pet.PetSparkDay
 import io.github.luna.autosinin.server.pet.PetSparkFriendHistory
 import io.github.luna.autosinin.server.pet.PetSparkSnapshot
@@ -122,25 +122,6 @@ data class PetPendingDto(
 )
 
 @Serializable
-data class PetSchedulerDto(
-    val enabled: Boolean,
-    val running: Boolean,
-    val accountsInFlight: Int,
-    val lastCycleUin: String,
-    val lastCycleAtMs: Long,
-    val lastCycleDetail: String,
-)
-
-@Serializable
-data class PetTimelineDto(
-    val atMs: Long,
-    val kind: String,
-    val name: String,
-    val seconds: Long,
-    val note: String,
-)
-
-@Serializable
 data class PetOverviewDto(
     val uin: String,
     val nickname: String,
@@ -166,7 +147,7 @@ data class PetOverviewDto(
     val expCap: Long,
     val fatigueMinutes: Int,
     val minutes: Map<String, Int>,
-    val timeline: List<PetTimelineDto>,
+    val timeline: List<PetTimelineEvent>,
     val report: PetDayReport,
     val yesterday: PetDayReport?,
     val reports: List<PetDayReport>,
@@ -205,7 +186,7 @@ data class PetOverviewDto(
     val windowEndAtMs: Long,
     val config: PetPolicyConfig,
     val catalog: PetCatalogSnapshot,
-    val scheduler: PetSchedulerDto,
+    val scheduler: PetSchedulerStatus,
     val ledger: List<PetLedgerRow> = emptyList(),
     val hireBonusCaps: Map<String, Int> = emptyMap(),
     val fatigueTextSubs: Map<Long, String> = emptyMap(),
@@ -215,17 +196,6 @@ data class PetOverviewDto(
     val bathBanUntilMs: Long = 0,
     val catalogCacheDay: Long = -1L,
     val netStaleAtMs: Long = 0L,
-)
-
-@Serializable
-data class PetDryRunDto(
-    val kind: String,
-    val reason: String,
-    val optionName: String = "",
-    val careerType: Long = 0,
-    val costGold: Int = 0,
-    val fatigueMinutes: Int = 0,
-    val penalizedCount: Int = 0,
 )
 
 @Serializable
@@ -334,15 +304,6 @@ internal val TASK_CATALOG: List<TaskMetaDto> = listOf(
     TaskMetaDto("yuanbao_try", "去元宝体验技能", "小游戏与广告", 1052),
 )
 
-internal fun PetSchedulerStatus.toDto(): PetSchedulerDto = PetSchedulerDto(
-    enabled = enabled,
-    running = running,
-    accountsInFlight = accountsInFlight,
-    lastCycleUin = lastCycleUin,
-    lastCycleAtMs = lastCycleAtMs,
-    lastCycleDetail = lastCycleDetail,
-)
-
 internal fun PetPendingStory.toDto(): PetPendingDto = PetPendingDto(
     storyId = storyId,
     kind = kind,
@@ -387,7 +348,7 @@ internal fun PetOverview.toDto(): PetOverviewDto = PetOverviewDto(
     fatigueMinutes = state.fatigueMinutes,
     minutes = state.minutesByKind,
     timeline = state.timeline.map {
-        PetTimelineDto(it.atMs, it.kind, it.name, it.seconds, it.note)
+        PetTimelineEvent(it.atMs, it.kind, it.name, it.seconds, it.note)
     },
     report = state.report(),
     yesterday = state.yesterdayReport,
@@ -427,7 +388,7 @@ internal fun PetOverview.toDto(): PetOverviewDto = PetOverviewDto(
     windowEndAtMs = windowEndAtMs,
     config = config,
     catalog = state.catalog,
-    scheduler = scheduler.toDto(),
+    scheduler = scheduler,
     ledger = state.ledger,
     hireBonusCaps = state.hireBonusCaps,
     fatigueTextSubs = state.fatigueTextSubs,
@@ -437,14 +398,4 @@ internal fun PetOverview.toDto(): PetOverviewDto = PetOverviewDto(
     bathBanUntilMs = state.bathBanUntilMs,
     catalogCacheDay = state.catalogCache?.gameDay ?: -1L,
     netStaleAtMs = netStaleAtMs,
-)
-
-internal fun PetDryRunResult.toDto(): PetDryRunDto = PetDryRunDto(
-    kind = kind,
-    reason = reason,
-    optionName = optionName,
-    careerType = careerType,
-    costGold = costGold,
-    fatigueMinutes = fatigueMinutes,
-    penalizedCount = penalizedCount,
 )

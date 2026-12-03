@@ -1,10 +1,12 @@
 package io.github.luna.autosinin.server.pet
 
+import kotlinx.serialization.Serializable
 import io.github.luna.autosinin.protocol.pet.Attr
 import io.github.luna.autosinin.protocol.pet.SceneOption
 import io.github.luna.autosinin.protocol.pet.api.PetApis
 
 /** 只读决策预演结果（对齐 AutoRunner.dryRun）。 */
+@Serializable
 data class PetDryRunResult(
     val kind: String,
     val reason: String,

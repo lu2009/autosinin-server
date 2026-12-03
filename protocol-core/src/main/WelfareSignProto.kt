@@ -31,7 +31,6 @@ object WelfareSignProto {
     const val ACTION_MAKEUP: Int = 1
     const val ACTION_RESTART: Int = 2
 
-    // ---- 线上枚举（wire 值，0 基；scene 是 1 基） ----
 
     /** k9/f field5 */
     object CycleStatus {
@@ -69,7 +68,6 @@ object WelfareSignProto {
         const val VIP_DAYS = 4
     }
 
-    // ---- 数据模型 ----
 
     data class OidbPkg(
         val command: Int,
@@ -113,7 +111,6 @@ object WelfareSignProto {
         val canGuideAutoPay: Boolean,
     )
 
-    // ---- 编码 ----
 
     fun oidbRequest(command: Int, business: ByteArray, platform: String): ByteArray =
         PbEdit.varintField(1, command.toLong()) +
@@ -133,7 +130,6 @@ object WelfareSignProto {
     fun restartBody(scene: Int = SCENE_ACCOUNT_INFO): ByteArray =
         byteArrayOf(0x08, scene.toByte(), 0x10, ACTION_RESTART.toByte())
 
-    // ---- 解码 ----
 
     /** 解析 OIDB 包；command 缺失或结构损坏返回 null。 */
     fun parseOidb(bytes: ByteArray): OidbPkg? = runCatching {

@@ -1,7 +1,10 @@
 package io.github.luna.autosinin.server.core
 
 import okhttp3.ConnectionPool
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
 /**
@@ -30,5 +33,22 @@ object HttpClients {
     fun shutdown() {
         runCatching { shared.dispatcher.executorService.shutdown() }
         runCatching { shared.connectionPool.evictAll() }
+    }
+
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    fun postJson(
+        url: String,
+        jsonBody: String,
+        client: OkHttpClient = shared,
+    ): Pair<Int, String> {
+        val req = Request.Builder()
+            .url(url)
+            .header("Content-Type", "application/json")
+            .post(jsonBody.toRequestBody(jsonMediaType))
+            .build()
+        return client.newCall(req).execute().use { resp ->
+            resp.code to resp.body?.string().orEmpty()
+        }
     }
 }

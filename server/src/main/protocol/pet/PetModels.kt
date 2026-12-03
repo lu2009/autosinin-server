@@ -133,12 +133,6 @@ data class PKPower(
     val dominantType: Long,
 )
 
-/** 好友宠物实时数值（FRIEND_PROFILE 0x976c_0，请求用好友 UIN）。 */
-data class FriendPet(
-    val uin: String,
-    val petId: String,
-    val values: PetValues,
-)
 
 /** 开始任务回包（0x975e）：f1=storyId，f4={1:state,2:总时长秒,3:剩余秒,4:开始时间戳秒}（抓包实测 2026-10-14）。 */
 data class StartedStory(
@@ -311,4 +305,49 @@ data class StoryOutcome(
     val employerSide: Boolean get() = !hiredSide && name.contains("雇佣")
     val gold: Long get() = rewards.filter { it.name.contains("金币") }.sumOf { it.amount }.takeIf { it > 0 } ?: recallGold
     val partial: Boolean get() = notice.contains("未获得完整收益")
+}
+
+/**
+ * 服务器疲劳文案信号（2026-10-15）：目录项、开工回包、结算回包、错误 detail 里出现“疲惫/疲劳/累了/很累/太累”等字样，
+ * 就直接判该档（或全部学工）今日疲劳——**优先级高于数值**；只做子串弱匹配，记录原文。
+ *
+ * 样本情况（如实）：仓库里**没有**我方宠物疲劳文案的真机样本；唯一出处是 Cooky 参考里的
+ * “该好友今天很累了，无法继续被雇佣”——那是**好友不能再被雇**，不是我方疲劳，所以带“好友/雇佣”的句子一律排除。
+ */
+object PetFatigueText {
+    private val HIT = Regex("疲惫|疲劳|累了|很累|太累|累坏|没力气|筋疲力尽")
+    private val EXCLUDE = Regex("好友|雇佣|被雇")
+
+    /** @return 命中的原文（截 60 字）；null = 没命中。 */
+    fun detect(vararg texts: String?): String? = texts.asSequence().filterNotNull().map { it.trim() }
+        .firstOrNull { it.isNotEmpty() && HIT.containsMatchIn(it) && !EXCLUDE.containsMatchIn(it) }?.take(60)
+
+    /** 目录项的所有文本字段。 */
+    fun detect(o: SceneOption): String? = detect(o.unavailableReason, o.description, o.extra, o.reward)
+}
+
+/**
+ * “每日上限”类设置的统一口径（2026-10-15）：**-1 = 不限**，N ≥ 1 = 每天最多 N。
+ * 用户原话：有风控考虑也不应剥夺用户无限的需求 → 风控靠请求节奏（每轮上限、间隔、抖动），不靠封顶。
+ * 例外：`adv_max` 沿用 0 = 不限（用户指定存储兼容），由 [allowsZeroUnlimited] 判断。
+ */
+object PetCaps {
+    const val UNLIMITED = -1
+    const val MAX = 1_000_000L
+
+    fun allows(usedToday: Int, cap: Int): Boolean = cap < 0 || usedToday < cap
+    fun allowsZeroUnlimited(usedToday: Int, cap: Int): Boolean = cap <= 0 || usedToday < cap
+    fun label(cap: Int, unit: String = "次"): String = if (cap < 0) "不限" else "$cap $unit"
+
+    /**
+     * 迁移旧值（幂等）：旧版上限 0 的真实含义是“一次都不做”（tryAcquire 里 `0 >= 0` 恒拒）→ 改成关掉对应开关 + 上限回默认；
+     * [legacyDefault] 非空时，等于旧默认值的改成新默认（只用于默认变成“不限”的键）。
+     * @return (新上限, 是否要关开关)；无需改动返回 null。
+     */
+    fun migrate(old: Int?, newDefault: Int, legacyDefault: Int? = null): Pair<Int, Boolean>? = when {
+        old == null -> null
+        old == 0 -> newDefault to true
+        legacyDefault != null && old == legacyDefault && newDefault != legacyDefault -> newDefault to false
+        else -> null
+    }
 }

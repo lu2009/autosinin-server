@@ -1,5 +1,5 @@
 import { BookOpen, Briefcase, Compass, Heart, Sparkles } from 'lucide-react';
-import { PetAlertDto, PetCatalogSnapshotDto, PetConfigDto, PetScheduleRuleDto, PetScheduleStepDto, PetTimelineEventDto } from '../../api';
+import { PetAlertDto, PetCatalogSnapshotDto, PetConfigDto, PetScheduleStepDto, PetTimelineEventDto } from '../../api';
 
 export type Mood = 'AWAKE' | 'BUSY' | 'SLEEP' | 'WORRIED';
 
@@ -193,21 +193,6 @@ export function ruleThenText(then: string): string {
   )[then] ?? then;
 }
 
-export function ruleSentenceText(rule: PetScheduleRuleDto): string {
-  const whenText =
-    rule.cond === 'gold_below'
-      ? `金币低于 ${rule.value} 时`
-      : rule.cond === 'stamina_below'
-        ? `体力低于 ${rule.value} 时`
-        : rule.cond === 'clean_below'
-          ? `清洁低于 ${rule.value} 时`
-          : rule.cond === 'study_fee_unaffordable'
-            ? '学费不够时'
-            : rule.cond === 'step_unavailable'
-              ? '这一步做不了时'
-              : '今天学累了时';
-  return `${whenText}，${ruleThenText(rule.then)}`;
-}
 
 export function parseCsvLine(line: string): string[] {
   const out: string[] = [];

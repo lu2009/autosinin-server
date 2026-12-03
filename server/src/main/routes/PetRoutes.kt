@@ -230,7 +230,7 @@ internal fun Route.registerPetRoutes(
         }
         val plan = withContext(Dispatchers.IO) { svc.dryRunPlan(uin) }
             ?: return@get call.respond(HttpStatusCode.Conflict, ErrorResponse("账号离线或目录读取失败，无法预演"))
-        call.respond(plan.toDto())
+        call.respond(plan)
     }
 
     post("/api/accounts/{uin}/pet/care") {
@@ -339,6 +339,6 @@ internal fun Route.registerPetRoutes(
 
     get("/api/pet/scheduler") {
         val svc = call.requirePetService(petService) ?: return@get
-        call.respond(svc.schedulerStatus().toDto())
+        call.respond(svc.schedulerStatus())
     }
 }

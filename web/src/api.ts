@@ -1,19 +1,3 @@
-export interface RuntimeMetricsDto {
-  uptimeMs: number;
-  heapUsedMb: number;
-  heapMaxMb: number;
-  nonHeapUsedMb: number;
-  activeThreads: number;
-  totalAccounts: number;
-  onlineAccounts: number;
-  dbSizeKb: number;
-  walSizeKb: number;
-  petConfigCacheSize: number;
-  petStateCacheSize: number;
-  petAdSweepCacheSize: number;
-  petAdSweepRunningCount: number;
-}
-
 export interface HealthDto {
   ok: boolean;
   day: string;
@@ -652,7 +636,6 @@ async function fetchPetOverviewConditional(uin: string): Promise<PetOverviewDto>
 
 export const api = {
   health: () => request<HealthDto>('/health'),
-  runtimeMetrics: () => request<RuntimeMetricsDto>('/api/metrics/runtime'),
   signHealth: () => request<SignHealthDto>('/api/sign/health'),
   tasks: () => request<TaskMetaDto[]>('/api/tasks'),
   accounts: () => request<AccountDto[]>('/api/accounts'),
@@ -700,7 +683,6 @@ export const api = {
     request<TaskExecutionResult[]>(`/api/accounts/${encodeURIComponent(uin)}/reconcile`, {
       method: 'POST',
     }),
-  startQrLogin: () => request<QrLoginStateDto>('/api/accounts/qr/start', { method: 'POST' }),
   startAndroidLogin: (uin: string, password: string) =>
     request<QrLoginStateDto>('/api/accounts/android/login', {
       method: 'POST',
@@ -783,12 +765,6 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(petId ? { petId } : {}),
     }),
-  petSettle: (uin: string, force = false) =>
-    request<PetActionResponseDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/settle`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ force }),
-    }),
   petRefreshSparks: (uin: string) =>
     request<PetSparkSnapshotDto[]>(`/api/accounts/${encodeURIComponent(uin)}/pet/spark/refresh`, { method: 'POST' }),
   petClaimCoinBags: (uin: string) =>
@@ -807,7 +783,6 @@ export const api = {
     }),
   petAdSweepStop: (uin: string) =>
     request<PetActionResponseDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/ad/sweep/stop`, { method: 'POST' }),
-  petConfig: (uin: string) => request<PetConfigDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/config`),
   setPetConfig: (uin: string, config: PetConfigDto) =>
     request<PetConfigDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/config`, {
       method: 'PUT',

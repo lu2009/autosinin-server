@@ -3,13 +3,9 @@ package io.github.luna.autosinin.protocol
 import io.github.luna.autosinin.qqclient.AndroidAppInfo
 import io.github.luna.autosinin.server.core.HttpClients
 import io.github.luna.autosinin.server.core.ServerLog
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 
 /** 等级任务页 report/action 通用单条上报（如 task=1036）。 */
 class TaskPageAction(
@@ -52,13 +48,9 @@ class TaskPageAction(
                 .put("uin", uin).put("to_uin", 0).put("user_tag", JSONObject()))
             .put("report_infos", JSONArray().put(info))
         return runCatching {
-            val req = Request.Builder().url(URL).header("Content-Type", "application/json")
-                .post(body.toString().toRequestBody(jsonType)).build()
-            httpClient.newCall(req).execute().use { resp ->
-                val text = resp.body?.string().orEmpty()
-                ServerLog.i(TAG, "uin=$uin task=$taskId action=$actionId value=$value http=${resp.code} ${text.take(100)}")
-                resp.isSuccessful
-            }
+            val (code, text) = HttpClients.postJson(URL, body.toString(), httpClient)
+            ServerLog.i(TAG, "uin=$uin task=$taskId action=$actionId value=$value http=$code ${text.take(100)}")
+            code in 200..299
         }.getOrElse {
             ServerLog.w(TAG, "uin=$uin failed: ${it.message}")
             false
@@ -70,6 +62,5 @@ class TaskPageAction(
     companion object {
         private const val TAG = "TASKPAGE"
         private const val URL = "https://h5.qzone.qq.com/report/action?contenttype=json"
-        private val jsonType = "application/json; charset=utf-8".toMediaType()
     }
 }

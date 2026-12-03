@@ -7,7 +7,7 @@ import kotlin.math.roundToLong
 enum class AutoGoal { GOLD, POINTS, ATTR }
 
 /**
- * 数学最优调度求解器（纯函数，无 Android 依赖，可单测）。
+ * 数学最优调度求解器。
  *
  * 模型（全部参数由调用方从**实时目录 + 结算学习值**喂入，这里不写死任何单趟产出——
  * 每个人等级/进度不同、升级后目录立刻变，靠每趟结算后重解来跟上）：

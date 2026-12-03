@@ -19,7 +19,6 @@ object PetProtoCodec {
     /** 单个字段：wireType + 值（varint 为 Long，其余为 ByteArray，fixed64 也归为 ByteArray[8]）。 */
     data class WireValue(val wireType: Int, val value: Any)
 
-    // ---- 编码 ----
 
     /** LEB128；负数按 64 位无符号补码编码（与 proto.py 的 `value & (1<<64)-1` 等价，用逻辑右移实现）。 */
     fun varint(value: Long): ByteArray {
@@ -72,7 +71,6 @@ object PetProtoCodec {
         return out
     }
 
-    // ---- 解码 ----
 
     private fun readVarint(data: ByteArray, offset: Int): Pair<Long, Int> {
         var value = 0L
@@ -176,7 +174,6 @@ object PetProtoCodec {
         return Float.fromBits(bits).toDouble()
     }
 
-    // ---- 便捷：构造与遍历（业务层统一用这些，不再手拼 concat）----
 
     /** 子消息：解析 [field] 的第一个 length-delimited 值；没有就是空表。 */
     fun sub(msg: PetMsg, field: Int): PetMsg {
