@@ -353,6 +353,9 @@ export interface PetConfigDto {
   friendPoke: boolean;
   friendPat: boolean;
   coinBagEnabled: boolean;
+  adGiftOn?: boolean;
+  adCoinOn?: boolean;
+  adSweepMax?: number;
   coinBagMaxPerDay: number;
   coinBagEveryMin: number;
   likeBackEnabled: boolean;
@@ -452,6 +455,23 @@ export interface PetCatalogSnapshotDto {
   courses: PetCatalogEntryDto[];
   jobs: PetCatalogEntryDto[];
   adventures: PetCatalogEntryDto[];
+}
+
+export interface PetAdSweepProgressDto {
+  running: boolean;
+  scanned: number;
+  total: number;
+  done: number;
+  ok: number;
+  refused: number;
+  failed: number;
+  skippedDone: number;
+  pending: number;
+  scanAt: number;
+  current: string;
+  stop: string;
+  startedAt: number;
+  endedAt: number;
 }
 
 export interface PetOverviewDto {
@@ -729,6 +749,18 @@ export const api = {
     request<PetActionResponseDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/coinbag/claim`, { method: 'POST' }),
   petClaimMail: (uin: string) =>
     request<PetActionResponseDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/mail/claim`, { method: 'POST' }),
+  petClaimAdGift: (uin: string) =>
+    request<PetActionResponseDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/ad/gift`, { method: 'POST' }),
+  petAdSweepStatus: (uin: string) =>
+    request<PetAdSweepProgressDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/ad/sweep/status`),
+  petAdSweepStart: (uin: string, opts?: { max?: number; kind?: 'work' | 'all' }) =>
+    request<PetActionResponseDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/ad/sweep/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(opts ?? {}),
+    }),
+  petAdSweepStop: (uin: string) =>
+    request<PetActionResponseDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/ad/sweep/stop`, { method: 'POST' }),
   petConfig: (uin: string) => request<PetConfigDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/config`),
   setPetConfig: (uin: string, config: PetConfigDto) =>
     request<PetConfigDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/config`, {

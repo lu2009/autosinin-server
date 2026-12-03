@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.protocol
 
+import io.github.luna.autosinin.qqclient.AndroidAppInfo
 import io.github.luna.autosinin.server.core.ProtoTransport
 import io.github.luna.autosinin.server.core.ServerLog
 
@@ -32,7 +33,7 @@ class VipSign(private val transport: ProtoTransport) {
         val detail: String,
     )
 
-    fun query(uin: String, qqVersion: String = "9.3.85"): QueryOutcome {
+    fun query(uin: String, qqVersion: String = AndroidAppInfo.DEFAULT_QQ_VERSION): QueryOutcome {
         val raw = send(uin, WelfareSignProto.CMD_QUERY, CMD_QUERY, WelfareSignProto.queryBody(), qqVersion)
         if (raw.code != 0) {
             return QueryOutcome(false, raw.code, raw.msg, -1, null, raw.detail)
@@ -57,13 +58,13 @@ class VipSign(private val transport: ProtoTransport) {
         return QueryOutcome(true, raw.code, raw.msg, pkg.retcode, state, raw.detail)
     }
 
-    fun sign(uin: String, qqVersion: String = "9.3.85"): SignOutcome =
+    fun sign(uin: String, qqVersion: String = AndroidAppInfo.DEFAULT_QQ_VERSION): SignOutcome =
         submit(uin, qqVersion, WelfareSignProto.signBody(), "sign")
 
-    fun restart(uin: String, qqVersion: String = "9.3.85"): SignOutcome =
+    fun restart(uin: String, qqVersion: String = AndroidAppInfo.DEFAULT_QQ_VERSION): SignOutcome =
         submit(uin, qqVersion, WelfareSignProto.restartBody(), "restart")
 
-    fun makeup(uin: String, qqVersion: String = "9.3.85"): SignOutcome =
+    fun makeup(uin: String, qqVersion: String = AndroidAppInfo.DEFAULT_QQ_VERSION): SignOutcome =
         submit(uin, qqVersion, WelfareSignProto.makeupBody(), "makeup")
 
     private fun submit(
@@ -134,7 +135,7 @@ class VipSign(private val transport: ProtoTransport) {
         business: ByteArray,
         qqVersion: String,
     ): ProtoTransport.RawResponse {
-        val platform = if (qqVersion.isBlank()) "android 9.3.85" else "android $qqVersion"
+        val platform = if (qqVersion.isBlank()) AndroidAppInfo.DEFAULT_PLATFORM else "android $qqVersion"
         val pkg = WelfareSignProto.oidbRequest(command, business, platform)
         val trace = "${uin}_vipsign_${command.toString(16)}_${System.currentTimeMillis()}"
         return transport.sendPbRaw(uin, cmd, pkg, trace)

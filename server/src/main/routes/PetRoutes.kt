@@ -297,6 +297,44 @@ internal fun Route.registerPetRoutes(
         call.respond(PetActionResponse(true, msg))
     }
 
+    post("/api/accounts/{uin}/pet/ad/gift") {
+        val svc = call.requirePetService(petService) ?: return@post
+        val uin = call.parameters["uin"].orEmpty()
+        val (ok, msg) = svc.claimAdGiftNow(uin)
+        if (!ok) return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(msg))
+        call.respond(PetActionResponse(true, msg))
+    }
+
+    get("/api/accounts/{uin}/pet/ad/sweep/status") {
+        val svc = call.requirePetService(petService) ?: return@get
+        val uin = call.parameters["uin"].orEmpty()
+        if (ledger.getAccount(uin) == null) {
+            return@get call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+        }
+        call.respond(svc.adSweepStatus(uin))
+    }
+
+    post("/api/accounts/{uin}/pet/ad/sweep/start") {
+        val svc = call.requirePetService(petService) ?: return@post
+        val uin = call.parameters["uin"].orEmpty()
+        val raw = runCatching { call.receiveText() }.getOrDefault("")
+        val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        val maxScan = body?.get("max")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+        val kind = body?.get("kind")?.jsonPrimitive?.contentOrNull?.lowercase().orEmpty()
+        val workOnly = kind != "all"
+        val (ok, msg) = svc.startAdSweep(uin, maxScan = maxScan, workOnly = workOnly)
+        if (!ok) return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(msg))
+        call.respond(PetActionResponse(true, msg))
+    }
+
+    post("/api/accounts/{uin}/pet/ad/sweep/stop") {
+        val svc = call.requirePetService(petService) ?: return@post
+        val uin = call.parameters["uin"].orEmpty()
+        val (ok, msg) = svc.stopAdSweep(uin)
+        if (!ok) return@post call.respond(HttpStatusCode.Conflict, ErrorResponse(msg))
+        call.respond(PetActionResponse(true, msg))
+    }
+
     get("/api/pet/scheduler") {
         val svc = call.requirePetService(petService) ?: return@get
         call.respond(svc.schedulerStatus().toDto())

@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.server
 
+import io.github.luna.autosinin.qqclient.AndroidAppInfo
 import io.github.luna.autosinin.server.engine.TaskEngine
 import io.github.luna.autosinin.server.pet.PetAlert
 import io.github.luna.autosinin.server.pet.PetCatalogSnapshot
@@ -24,7 +25,7 @@ data class AccountUpsertRequest(
     val uin: String,
     val nickname: String = "",
     val enabled: Boolean = true,
-    val qqVersion: String = "9.3.85",
+    val qqVersion: String = AndroidAppInfo.DEFAULT_QQ_VERSION,
 )
 
 @Serializable

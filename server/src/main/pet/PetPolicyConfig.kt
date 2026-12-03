@@ -190,6 +190,12 @@ data class PetPolicyConfig(
     val friendPoke: Boolean = true,
     val friendPat: Boolean = true,
     val coinBagEnabled: Boolean = true,
+    /** 每日白捡：看广告领「每日广告免费福利」（rewardType 61）。默认关，由用户按需开启。 */
+    val adGiftOn: Boolean = false,
+    /** 打工结算后自动领取结算页广告金币（rewardType 60）。默认关，由用户按需开启。 */
+    val adCoinOn: Boolean = false,
+    /** 历史广告补领每次扫描《出门记录》条数（0 = 不限，默认 500，范围 0..2000）。 */
+    val adSweepMax: Int = 500,
     /** 福袋每日上限，-1=不限。 */
     val coinBagMaxPerDay: Int = -1,
     /** 福袋扫描间隔（分钟）。 */
@@ -247,6 +253,7 @@ data class PetPolicyConfig(
         sparkListMode = if (sparkListMode == "wl") "wl" else "bl",
         sparkBlacklist = sparkBlacklist.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(500),
         notifyWebhookUrl = notifyWebhookUrl.trim().take(500),
+        adSweepMax = adSweepMax.coerceIn(0, 2000),
         schedule = schedule.sanitizedSchedule(),
     )
 }

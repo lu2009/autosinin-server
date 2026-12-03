@@ -17,8 +17,7 @@ class PetApis(val session: PetSessionApi) {
     val vip = PetVipApi(session)
     val diary = PetDiaryApi(session)
     val item = PetItemApi(session)
-
-    /** 激励视频在服务端没有宿主播放能力，保留能力探测接口以显式降级。 */
+    val rewardAd = PetRewardAdApi(session)
     /** 本人 petId（读过资料后才有）。 */
     val petId: String get() = session.petId
 

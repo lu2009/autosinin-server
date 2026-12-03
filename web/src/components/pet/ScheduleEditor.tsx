@@ -1,110 +1,183 @@
-import { useState } from 'react';
-import { ArrowDown, ArrowUp, CalendarRange, Copy, GripVertical, Plus, Trash2 } from 'lucide-react';
-import { PetCatalogSnapshotDto, PetScheduleDto, PetScheduleRuleDto, PetScheduleStepDto } from '../../api';
+import { useMemo, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  GripVertical,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import {
+  PetCatalogSnapshotDto,
+  PetScheduleDto,
+  PetScheduleRuleDto,
+  PetScheduleStepDto,
+} from '../../api';
+import { SegmentedControl } from '../ui/SegmentedControl';
+import { Switch } from '../ui/Switch';
 import {
   C,
   SCHEDULE_TEMPLATES,
   durationText,
   kindLabel,
-  ruleSentenceText,
+  kindTint,
   scheduleGoalText,
   scheduleGroupText,
   scheduleItemText,
 } from './petUtils';
-import { Group, PetSheet } from './PetPrimitives';
+
+export interface ScheduleLiveProgress {
+  enabled: boolean;
+  cursor: number;
+  finished: boolean;
+  stepCount: Record<string, number>;
+  stepMinutes: Record<string, number>;
+}
+
+const VALID_KINDS = ['study', 'work', 'adventure'] as const;
+const VALID_GOALS = ['count', 'minutes', 'forever'] as const;
+const VALID_ATTRS = ['', '力量', '智力', '魅力', '随机'] as const;
+const VALID_CONDS = [
+  'gold_below',
+  'stamina_below',
+  'clean_below',
+  'study_fee_unaffordable',
+  'step_unavailable',
+  'pay_tired',
+] as const;
+const VALID_THENS = ['pause', 'work', 'study', 'adventure', 'care', 'skip_step'] as const;
+
+const COUNT_PRESETS = [1, 2, 3, 5, 10] as const;
+const MINUTE_PRESETS = [30, 60, 120, 180] as const;
+
+function clampInt(v: number, min: number, max: number, fallback: number): number {
+  const n = Number.isFinite(v) ? Math.round(v) : fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+export function normalizeScheduleSteps(
+  raw: PetScheduleStepDto[],
+  onDowngradeForever?: () => void,
+): PetScheduleStepDto[] {
+  const seen = new Set<string>();
+  let foreverDowngraded = false;
+  const out = raw.map((s, i) => {
+    let id = (s.id ?? '').trim() || `s${i}`;
+    if (seen.has(id)) {
+      let k = 2;
+      while (seen.has(`${id}-${k}`)) k++;
+      id = `${id}-${k}`;
+    }
+    seen.add(id);
+    const kind = (VALID_KINDS as readonly string[]).includes(s.kind) ? s.kind : 'study';
+    let goal = (VALID_GOALS as readonly string[]).includes(s.goal) ? s.goal : 'count';
+    if (goal === 'forever' && i !== raw.length - 1) {
+      goal = 'count';
+      foreverDowngraded = true;
+    }
+    const n =
+      goal === 'forever'
+        ? 0
+        : goal === 'minutes'
+          ? clampInt(s.n, 5, 720, 30)
+          : clampInt(s.n, 1, 99, 1);
+    const attr = (VALID_ATTRS as readonly string[]).includes(s.attr ?? '') ? (s.attr ?? '') : '';
+    return {
+      ...s,
+      id,
+      kind,
+      sub: Math.max(0, Number(s.sub ?? 0)),
+      goal,
+      n,
+      enabled: s.enabled !== false,
+      career: Math.max(0, clampInt(s.career ?? 0, 0, 9999, 0)),
+      attr,
+      dur: clampInt(s.dur ?? 0, 0, 720, 0),
+      groupName: (s.groupName ?? '').slice(0, 40),
+      itemName: (s.itemName ?? '').slice(0, 40),
+    };
+  });
+  if (foreverDowngraded && onDowngradeForever) onDowngradeForever();
+  return out;
+}
+
+export function normalizeScheduleRules(raw: PetScheduleRuleDto[]): PetScheduleRuleDto[] {
+  const seen = new Set<string>();
+  return raw.slice(0, 20).map((r, i) => {
+    let id = (r.id ?? '').trim() || `r${i}`;
+    if (seen.has(id)) {
+      let k = 2;
+      while (seen.has(`${id}-${k}`)) k++;
+      id = `${id}-${k}`;
+    }
+    seen.add(id);
+    return {
+      ...r,
+      id,
+      cond: (VALID_CONDS as readonly string[]).includes(r.cond) ? r.cond : 'step_unavailable',
+      value: clampInt(r.value ?? 0, 0, 1_000_000, 0),
+      then: (VALID_THENS as readonly string[]).includes(r.then) ? r.then : 'skip_step',
+    };
+  });
+}
 
 export function ScheduleEditor({
   schedule,
   onChange,
   catalog,
-  onRefreshCatalog,
+  liveProgress,
+  initialExpandedStep = null,
 }: {
   schedule: PetScheduleDto;
   onChange: (next: PetScheduleDto) => void;
   catalog?: PetCatalogSnapshotDto;
   onRefreshCatalog?: () => Promise<void>;
+  liveProgress?: ScheduleLiveProgress;
+  initialExpandedStep?: number | null;
 }) {
   const steps = schedule.steps ?? [];
   const rules = schedule.rules ?? [];
   const [notice, setNotice] = useState('');
-  const [editStep, setEditStep] = useState<number | null>(null);
-  const [editRule, setEditRule] = useState<number | null>(null);
+  const [expandedStep, setExpandedStep] = useState<number | null>(initialExpandedStep);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
 
-  const clampInt = (v: number, min: number, max: number, fallback: number) => {
-    const n = Number.isFinite(v) ? Math.round(v) : fallback;
-    return Math.max(min, Math.min(max, n));
-  };
-
-  const normalizeSteps = (raw: PetScheduleStepDto[]) => {
-    const seen = new Set<string>();
-    let foreverDowngraded = false;
-    const out = raw.map((s, i) => {
-      let id = (s.id ?? '').trim() || `s${i}`;
-      if (seen.has(id)) {
-        let k = 2;
-        while (seen.has(`${id}-${k}`)) k++;
-        id = `${id}-${k}`;
+  const careerOptions = useMemo(() => {
+    const allJobs = catalog?.jobs ?? [];
+    const careerMap = new Map<number, { id: number; label: string }>();
+    for (const c of catalog?.careers ?? []) {
+      if (c.career > 0 && !careerMap.has(c.career)) {
+        careerMap.set(c.career, { id: c.career, label: c.name?.trim() || `职业 ${c.career}` });
       }
-      seen.add(id);
-      const kind = ['study', 'work', 'adventure'].includes(s.kind) ? s.kind : 'study';
-      let goal = ['count', 'minutes', 'forever'].includes(s.goal) ? s.goal : 'count';
-      if (goal === 'forever' && i !== raw.length - 1) {
-        goal = 'count';
-        foreverDowngraded = true;
-      }
-      const n =
-        goal === 'forever'
-          ? 0
-          : goal === 'minutes'
-            ? clampInt(s.n, 5, 720, 30)
-            : clampInt(s.n, 1, 99, 1);
-      const attr = ['', '力量', '智力', '魅力', '随机'].includes(s.attr ?? '') ? (s.attr ?? '') : '';
-      return {
-        ...s,
-        id,
-        kind,
-        sub: Math.max(0, Number(s.sub ?? 0)),
-        goal,
-        n,
-        enabled: s.enabled !== false,
-        career: Math.max(0, clampInt(s.career ?? 0, 0, 9999, 0)),
-        attr,
-        dur: clampInt(s.dur ?? 0, 0, 720, 0),
-        groupName: (s.groupName ?? '').slice(0, 40),
-        itemName: (s.itemName ?? '').slice(0, 40),
-      };
-    });
-    if (foreverDowngraded) {
-      setNotice('只有最后一步允许「无限 forever」，已自动把前面的步骤改为按次数。');
     }
-    return out;
-  };
+    for (const j of allJobs) {
+      if (j.career <= 0 || careerMap.has(j.career)) continue;
+      const sampleNames = allJobs
+        .filter((x) => x.career === j.career)
+        .map((x) => x.name)
+        .slice(0, 2)
+        .join(' / ');
+      const label = j.careerName?.trim()
+        ? j.careerName.trim()
+        : sampleNames
+          ? `职业 ${j.career}（${sampleNames}）`
+          : `职业 ${j.career}`;
+      careerMap.set(j.career, { id: j.career, label });
+    }
+    return { map: careerMap, list: Array.from(careerMap.values()) };
+  }, [catalog?.careers, catalog?.jobs]);
 
-  const normalizeRules = (raw: PetScheduleRuleDto[]) => {
-    const conds = ['gold_below', 'stamina_below', 'clean_below', 'study_fee_unaffordable', 'step_unavailable', 'pay_tired'];
-    const thens = ['pause', 'work', 'study', 'adventure', 'care', 'skip_step'];
-    const seen = new Set<string>();
-    return raw.slice(0, 20).map((r, i) => {
-      let id = (r.id ?? '').trim() || `r${i}`;
-      if (seen.has(id)) {
-        let k = 2;
-        while (seen.has(`${id}-${k}`)) k++;
-        id = `${id}-${k}`;
-      }
-      seen.add(id);
-      return {
-        ...r,
-        id,
-        cond: conds.includes(r.cond) ? r.cond : 'step_unavailable',
-        value: clampInt(r.value ?? 0, 0, 1_000_000, 0),
-        then: thens.includes(r.then) ? r.then : 'skip_step',
-      };
+  const setSteps = (next: PetScheduleStepDto[]) =>
+    onChange({
+      ...schedule,
+      steps: normalizeScheduleSteps(next, () =>
+        setNotice('只有最后一步允许「一直循环」，已自动把前面的步骤改为按次数。'),
+      ),
     });
-  };
 
-  const setSteps = (next: PetScheduleStepDto[]) => onChange({ ...schedule, steps: normalizeSteps(next) });
-  const setRules = (next: PetScheduleRuleDto[]) => onChange({ ...schedule, rules: normalizeRules(next) });
+  const setRules = (next: PetScheduleRuleDto[]) =>
+    onChange({ ...schedule, rules: normalizeScheduleRules(next) });
 
   const updateStep = (idx: number, patch: Partial<PetScheduleStepDto>) => {
     const next = [...steps];
@@ -119,14 +192,7 @@ export function ScheduleEditor({
     const [item] = next.splice(idx, 1);
     next.splice(target, 0, item);
     setSteps(next);
-  };
-
-  const duplicateStep = (idx: number) => {
-    const src = steps[idx];
-    const copy: PetScheduleStepDto = { ...src, id: `s${Date.now().toString(36)}${steps.length}` };
-    const next = [...steps];
-    next.splice(idx + 1, 0, copy);
-    setSteps(next);
+    setExpandedStep((cur) => (cur === idx ? target : cur === target ? idx : cur));
   };
 
   const reorderStep = (from: number, to: number) => {
@@ -135,10 +201,30 @@ export function ScheduleEditor({
     const [moved] = next.splice(from, 1);
     next.splice(to, 0, moved);
     setSteps(next);
+    setExpandedStep((cur) => (cur === from ? to : cur));
+  };
+
+  const duplicateStep = (idx: number) => {
+    const src = steps[idx];
+    const copy: PetScheduleStepDto = { ...src, id: `s${Date.now().toString(36)}${steps.length}` };
+    const next = [...steps];
+    next.splice(idx + 1, 0, copy);
+    setSteps(next);
+    setExpandedStep(idx + 1);
+  };
+
+  const removeStep = (idx: number) => {
+    setSteps(steps.filter((_, i) => i !== idx));
+    setExpandedStep((cur) => {
+      if (cur === null) return null;
+      if (cur === idx) return null;
+      return cur > idx ? cur - 1 : cur;
+    });
   };
 
   const addStep = () => {
     const id = `s${Date.now().toString(36)}${steps.length}`;
+    const nextIdx = steps.length;
     setSteps([
       ...steps,
       {
@@ -155,12 +241,12 @@ export function ScheduleEditor({
         itemName: '',
       },
     ]);
-    setEditStep(steps.length);
+    setExpandedStep(nextIdx);
   };
 
   const addRule = () => {
     if (rules.length >= 20) {
-      setNotice('规则最多 20 条。');
+      setNotice('例外规则最多 20 条。');
       return;
     }
     setRules([
@@ -172,537 +258,596 @@ export function ScheduleEditor({
         then: 'care',
       },
     ]);
-    setEditRule(rules.length);
+  };
+
+  const updateRule = (idx: number, patch: Partial<PetScheduleRuleDto>) => {
+    const next = [...rules];
+    next[idx] = { ...next[idx], ...patch };
+    setRules(next);
+  };
+
+  const moveRule = (idx: number, delta: -1 | 1) => {
+    const target = idx + delta;
+    if (target < 0 || target >= rules.length) return;
+    const next = [...rules];
+    const [item] = next.splice(idx, 1);
+    next.splice(target, 0, item);
+    setRules(next);
   };
 
   return (
-    <Group title="排班">
-      <div className="flex flex-wrap items-center gap-2 border-b py-3" style={{ borderColor: C.line }}>
-        <CalendarRange className="h-4 w-4" style={{ color: C.accent }} />
-        <label className="flex items-center gap-2 text-[13px]">
-          <input
-            type="checkbox"
-            checked={schedule.enabled}
-            onChange={(e) => onChange({ ...schedule, enabled: e.target.checked })}
-          />
-          启用排班
-        </label>
-        <span className="text-[12px]" style={{ color: C.muted }}>
-          启用且至少一步启用才接管主任务
-        </span>
-        <select
-          className="aev-input ml-auto !w-[132px]"
-          value={schedule.wrap}
-          onChange={(e) => onChange({ ...schedule, wrap: e.target.value })}
-        >
-          <option value="loop">回到第一步继续</option>
-          <option value="stop">停下来等明天</option>
-        </select>
-      </div>
-
+    <div className="space-y-5">
       {notice && (
-        <div className="py-2 text-[12px]" style={{ color: C.warning }}>
+        <div
+          className="rounded-xl px-3 py-2 text-[12px]"
+          style={{ background: `color-mix(in srgb, ${C.warning} 12%, transparent)`, color: C.warning }}
+        >
           {notice}
         </div>
       )}
 
-      <div className="flex items-center justify-between py-2">
-        <span className="text-[13px] font-medium">步骤</span>
-        <button type="button" className="aev-btn aev-btn-secondary" onClick={addStep}>
-          <Plus className="mr-1 h-3.5 w-3.5" /> 添加步骤
-        </button>
-      </div>
-
-      {steps.length === 0 && (
-        <div className="pb-3">
-          <div className="text-[12px]" style={{ color: C.muted }}>
-            还没有排班。可以从模板开始，或自己添加步骤。
-          </div>
-          <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {SCHEDULE_TEMPLATES.map((tpl) => (
-              <button
-                key={tpl.name}
-                type="button"
-                onClick={() => onChange({ ...schedule, enabled: true, steps: normalizeSteps(tpl.steps), rules })}
-                className="rounded-[16px] px-3 py-2 text-left"
-                style={{ background: C.sunken, border: `1px solid ${C.line}` }}
-              >
-                <span className="block text-[13px] font-medium">{tpl.name}</span>
-                <span className="mt-0.5 block text-[12px]" style={{ color: C.muted }}>
-                  {tpl.steps
-                    .map(
-                      (s) =>
-                        `${s.kind === 'study' ? '学习' : s.kind === 'work' ? '打工' : '冒险'}${s.goal === 'forever' ? '无限' : `${s.n}${s.goal === 'minutes' ? '分' : '次'}`}`,
-                    )
-                    .join(' → ')}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {steps.map((st, idx) => (
-        <div
-          key={st.id || idx}
-          className="mt-2 rounded-[18px] px-3 py-3"
-          style={{ background: C.surface, border: `1px solid ${C.line}`, opacity: dragIndex === idx ? 0.6 : 1 }}
-          draggable
-          onDragStart={() => setDragIndex(idx)}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            if (dragIndex !== null) reorderStep(dragIndex, idx);
-            setDragIndex(null);
-          }}
-          onDragEnd={() => setDragIndex(null)}
-        >
-          <div className="flex items-start gap-2">
-            <span className="mt-0.5 cursor-grab" style={{ color: C.faint }} title="拖动排序">
-              <GripVertical className="h-4 w-4" />
+      {/* 步骤区 */}
+      <section>
+        <div className="flex items-center justify-between pb-2">
+          <div className="aev-section-label px-1">
+            {steps.length === 0 ? '步骤' : `步骤 · ${steps.length}`}
+            <span className="ml-2 font-normal" style={{ color: C.muted }}>
+              点击卡片展开修改，拖动排序
             </span>
-            <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEditStep(idx)}>
-              <div className="truncate text-[13px] font-medium">
-                {idx + 1} {kindLabel(st.kind)} · {scheduleGroupText(st)}
-              </div>
-              <div className="mt-0.5 truncate text-[12px]" style={{ color: C.muted }}>
-                {scheduleItemText(st)} · {scheduleGoalText(st)}
-              </div>
-            </button>
-            <label className="flex shrink-0 items-center gap-1 text-[12px]" style={{ color: C.muted }}>
-              <input
-                type="checkbox"
-                checked={st.enabled}
-                onChange={(e) => updateStep(idx, { enabled: e.target.checked })}
-              />
-              启用
-            </label>
           </div>
-          <div className="mt-2 flex items-center gap-1 border-t pt-2 text-[12px]" style={{ borderColor: C.line, color: C.muted }}>
-            <button type="button" className="rounded px-2 py-1" style={{ background: C.sunken }} onClick={() => moveStep(idx, -1)} disabled={idx === 0}>
-              <ArrowUp className="mr-0.5 inline h-3 w-3" />
-              上移
-            </button>
-            <button type="button" className="rounded px-2 py-1" style={{ background: C.sunken }} onClick={() => moveStep(idx, 1)} disabled={idx === steps.length - 1}>
-              <ArrowDown className="mr-0.5 inline h-3 w-3" />
-              下移
-            </button>
-            <button type="button" className="rounded px-2 py-1" style={{ background: C.sunken }} onClick={() => duplicateStep(idx)}>
-              <Copy className="mr-0.5 inline h-3 w-3" />
-              复制
-            </button>
-            <button
-              type="button"
-              className="ml-auto rounded px-2 py-1"
-              style={{ background: `color-mix(in srgb, ${C.danger} 12%, transparent)`, color: C.danger }}
-              onClick={() => {
-                setSteps(steps.filter((_, i) => i !== idx));
-                setEditStep(null);
-              }}
-            >
-              <Trash2 className="mr-0.5 inline h-3 w-3" />
-              删除
-            </button>
-          </div>
-        </div>
-      ))}
-
-      <div className="mt-3 flex items-center justify-between border-t pt-3" style={{ borderColor: C.line }}>
-        <div>
-          <div className="text-[13px] font-medium">例外规则</div>
-          <div className="text-[12px]" style={{ color: C.muted }}>
-            规则从上往下匹配，第一条命中的生效。喂食洗澡永远优先，不用写进排班。
-          </div>
-        </div>
-        <button type="button" className="aev-btn aev-btn-secondary" onClick={addRule} disabled={rules.length >= 20}>
-          <Plus className="mr-1 h-3.5 w-3.5" /> 添加规则（{rules.length}/20）
-        </button>
-      </div>
-
-      {rules.length === 0 && (
-        <div className="py-3 text-[12px]" style={{ color: C.muted }}>
-          未配置规则时，步骤做不了会默认跳过。
-        </div>
-      )}
-
-      {rules.map((r, idx) => (
-        <button
-          key={r.id || idx}
-          type="button"
-          onClick={() => setEditRule(idx)}
-          className="flex w-full items-center gap-2 border-b py-2.5 text-left text-[12px] last:border-b-0"
-          style={{ borderColor: C.line }}
-        >
-          <span className="min-w-0 flex-1">{ruleSentenceText(r)}</span>
-          <span className="shrink-0" style={{ color: C.accent }}>
-            编辑
-          </span>
-        </button>
-      ))}
-
-      {editStep !== null && steps[editStep] && (
-        <StepEditModal
-          step={steps[editStep]}
-          catalog={catalog}
-          onRefreshCatalog={onRefreshCatalog}
-          index={editStep}
-          isLast={editStep === steps.length - 1}
-          onChange={(patch) => updateStep(editStep, patch)}
-          onDelete={() => {
-            setSteps(steps.filter((_, i) => i !== editStep));
-            setEditStep(null);
-          }}
-          onClose={() => setEditStep(null)}
-        />
-      )}
-
-      {editRule !== null && rules[editRule] && (
-        <RuleEditModal
-          rule={rules[editRule]}
-          onChange={(patch) => {
-            const next = [...rules];
-            next[editRule] = { ...next[editRule], ...patch };
-            setRules(next);
-          }}
-          onDelete={() => {
-            setRules(rules.filter((_, i) => i !== editRule));
-            setEditRule(null);
-          }}
-          onClose={() => setEditRule(null)}
-        />
-      )}
-    </Group>
-  );
-}
-
-function StepEditModal({
-  step,
-  catalog,
-  onRefreshCatalog,
-  index,
-  isLast,
-  onChange,
-  onDelete,
-  onClose,
-}: {
-  step: PetScheduleStepDto;
-  catalog?: PetCatalogSnapshotDto;
-  onRefreshCatalog?: () => Promise<void>;
-  index: number;
-  isLast: boolean;
-  onChange: (patch: Partial<PetScheduleStepDto>) => void;
-  onDelete: () => void;
-  onClose: () => void;
-}) {
-  const catalogItems =
-    step.kind === 'work'
-      ? (catalog?.jobs ?? [])
-      : step.kind === 'study'
-        ? (catalog?.courses ?? [])
-        : (catalog?.adventures ?? []);
-  const items = catalogItems.filter((it) => {
-    if (step.kind === 'work' && step.career > 0 && it.career !== step.career) return false;
-    if (step.kind === 'study' && step.attr && it.attr !== step.attr) return false;
-    return true;
-  });
-  const [refreshing, setRefreshing] = useState(false);
-
-  return (
-    <PetSheet
-      variant="modal"
-      zIndexClass="z-[60]"
-      title={`第 ${index + 1} 步`}
-      subtitle="做什么，做到什么程度"
-      onClose={onClose}
-    >
-      <div className="aev-scroll flex-1 overflow-y-auto px-5 py-4">
-        <label className="block text-[12px]" style={{ color: C.muted }}>
-          做什么
-          <select
-            className="aev-input mt-1"
-            value={step.kind}
-            onChange={(e) => onChange({ kind: e.target.value, sub: 0, career: 0, attr: '', groupName: '', itemName: '' })}
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium transition-opacity hover:opacity-85"
+            style={{ background: `color-mix(in srgb, ${C.accent} 12%, transparent)`, color: C.accent }}
+            onClick={addStep}
           >
-            <option value="work">打工</option>
-            <option value="study">学习</option>
-            <option value="adventure">冒险</option>
-          </select>
-        </label>
+            <Plus className="h-3.5 w-3.5" />
+            添加步骤
+          </button>
+        </div>
 
-        {step.kind === 'work' && (() => {
-          const allJobs = catalog?.jobs ?? [];
-          const careerMap = new Map<number, { id: number; label: string }>();
-          for (const c of catalog?.careers ?? []) {
-            if (c.career > 0 && !careerMap.has(c.career)) {
-              careerMap.set(c.career, { id: c.career, label: c.name?.trim() || `职业 ${c.career}` });
-            }
-          }
-          for (const j of allJobs) {
-            if (j.career <= 0) continue;
-            if (!careerMap.has(j.career)) {
-              const sampleNames = allJobs
-                .filter((x) => x.career === j.career)
-                .map((x) => x.name)
-                .slice(0, 2)
-                .join(' / ');
-              const label = j.careerName?.trim()
-                ? j.careerName.trim()
-                : sampleNames
-                  ? `职业 ${j.career}（${sampleNames}）`
-                  : `职业 ${j.career}`;
-              careerMap.set(j.career, { id: j.career, label });
-            }
-          }
-          const careerOptions = Array.from(careerMap.values());
-          const hasCurrent = step.career > 0 && careerMap.has(step.career);
-          return (
-            <label className="mt-3 block text-[12px]" style={{ color: C.muted }}>
-              去哪打工
-              <select
-                className="aev-input mt-1"
-                value={step.career}
-                onChange={(e) => {
-                  const nextCareer = Number(e.target.value);
-                  const found = careerMap.get(nextCareer);
-                  onChange({
-                    career: nextCareer,
-                    groupName: found?.label ?? '',
-                    itemName: '',
-                    sub: 0,
-                    dur: 0,
-                  });
-                }}
-              >
-                <option value={0}>任意职业（自动选最划算）</option>
-                {!hasCurrent && step.career > 0 && (
-                  <option value={step.career}>
-                    {step.groupName || `职业 ${step.career}`}
-                  </option>
-                )}
-                {careerOptions.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-              {careerOptions.length === 0 && (
-                <span className="mt-1 block text-[12px]">
-                  尚未读到职业目录，点下方「刷新目录」后会列出全部已解锁职业。
-                </span>
-              )}
-            </label>
-          );
-        })()}
-
-        {step.kind === 'study' && (
-          <label className="mt-3 block text-[12px]" style={{ color: C.muted }}>
-            加哪个属性
-            <select className="aev-input mt-1" value={step.attr} onChange={(e) => onChange({ attr: e.target.value })}>
-              <option value="">任意属性</option>
-              <option value="力量">力量</option>
-              <option value="智力">智力</option>
-              <option value="魅力">魅力</option>
-              <option value="随机">随机</option>
-            </select>
-          </label>
-        )}
-
-        <label className="mt-3 block text-[12px]" style={{ color: C.muted }}>
-          做哪一条
-          {items.length === 0 ? (
-            <div className="mt-1 rounded-xl px-3 py-2 text-[12px]" style={{ background: C.sunken }}>
-              目录还没读到，先按「自动选最划算的」执行。
-              {onRefreshCatalog && (
+        {steps.length === 0 ? (
+          <div className="rounded-[16px] px-4 py-4" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
+            <div className="text-[14px] font-semibold">还没有排班步骤</div>
+            <div className="mt-0.5 text-[12px]" style={{ color: C.muted }}>
+              选一个模板快速开始，或点右上角「添加步骤」自由编排。
+            </div>
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {SCHEDULE_TEMPLATES.map((tpl) => (
                 <button
+                  key={tpl.name}
                   type="button"
-                  className="mt-2 block text-[12px] font-medium"
-                  style={{ color: C.accent }}
-                  disabled={refreshing}
-                  onClick={async () => {
-                    setRefreshing(true);
-                    try {
-                      await onRefreshCatalog();
-                    } finally {
-                      setRefreshing(false);
-                    }
+                  onClick={() => {
+                    onChange({
+                      ...schedule,
+                      enabled: true,
+                      steps: normalizeScheduleSteps(tpl.steps),
+                      rules,
+                    });
+                    setExpandedStep(0);
                   }}
+                  className="rounded-[12px] px-3 py-2.5 text-left transition-colors hover:opacity-90"
+                  style={{ background: C.sunken, border: `1px solid ${C.line}` }}
                 >
-                  {refreshing ? '正在刷新…' : '刷新目录'}
+                  <div className="text-[13px] font-medium">{tpl.name}</div>
+                  <div className="mt-0.5 text-[11.5px]" style={{ color: C.muted }}>
+                    {tpl.blurb}
+                  </div>
                 </button>
-              )}
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {steps.map((step, idx) => {
+              const isExpanded = expandedStep === idx;
+              const isLast = idx === steps.length - 1;
+              const tint = kindTint(step.kind);
+              const count = liveProgress?.stepCount[step.id] ?? 0;
+              const mins = liveProgress?.stepMinutes[step.id] ?? 0;
+              const active =
+                Boolean(liveProgress?.enabled) &&
+                idx === liveProgress?.cursor &&
+                !liveProgress?.finished;
+              const done = step.goal === 'minutes' ? mins : count;
+
+              const catalogItems =
+                step.kind === 'work'
+                  ? (catalog?.jobs ?? [])
+                  : step.kind === 'study'
+                    ? (catalog?.courses ?? [])
+                    : (catalog?.adventures ?? []);
+              const filteredItems = catalogItems.filter((it) => {
+                if (step.kind === 'work' && step.career > 0 && it.career !== step.career) return false;
+                if (step.kind === 'study' && step.attr && it.attr !== step.attr) return false;
+                return true;
+              });
+
+              const goalOptions = isLast
+                ? ([
+                    { value: 'count', label: '按次数' },
+                    { value: 'minutes', label: '按时长' },
+                    { value: 'forever', label: '一直循环' },
+                  ] as const)
+                : ([
+                    { value: 'count', label: '按次数' },
+                    { value: 'minutes', label: '按时长' },
+                  ] as const);
+
+              const hasCurrentCareer = step.career > 0 && careerOptions.map.has(step.career);
+
+              return (
+                <div
+                  key={step.id || idx}
+                  className="rounded-[16px] transition-colors"
+                  style={{
+                    background: C.surface,
+                    border: `1px solid ${isExpanded ? C.accent : active ? tint : C.line}`,
+                    opacity: dragIndex === idx ? 0.55 : step.enabled ? 1 : 0.58,
+                  }}
+                  draggable={!isExpanded}
+                  onDragStart={() => setDragIndex(idx)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (dragIndex !== null) reorderStep(dragIndex, idx);
+                    setDragIndex(null);
+                  }}
+                  onDragEnd={() => setDragIndex(null)}
+                >
+                  {/* 折叠态头部：进度 + 摘要 + 启用开关 */}
+                  <div className="flex items-center gap-2 px-3 py-3">
+                    <span
+                      className="cursor-grab text-[var(--label-tertiary)]"
+                      style={{ color: C.faint }}
+                      title="拖动排序"
+                    >
+                      <GripVertical className="h-4 w-4" />
+                    </span>
+
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 text-left"
+                      onClick={() => setExpandedStep(isExpanded ? null : idx)}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="aev-tnum inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
+                          style={{
+                            background: `color-mix(in srgb, ${tint} 15%, transparent)`,
+                            color: tint,
+                          }}
+                        >
+                          {idx + 1}
+                        </span>
+                        <span className="truncate text-[13px] font-medium">
+                          {kindLabel(step.kind)} · {scheduleGroupText(step)}
+                        </span>
+                        {active && (
+                          <span
+                            className="aev-pill shrink-0 !py-0.5 text-[11px]"
+                            style={{
+                              background: `color-mix(in srgb, ${tint} 14%, transparent)`,
+                              color: tint,
+                            }}
+                          >
+                            进行中
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 pl-6 text-[12px]" style={{ color: C.muted }}>
+                        <span className="truncate">
+                          {scheduleItemText(step)} · {scheduleGoalText(step)}
+                        </span>
+                        {liveProgress && (
+                          <span className="aev-tnum shrink-0" style={{ color: active ? tint : C.faint }}>
+                            {step.goal === 'forever'
+                              ? `已 ${count} 次`
+                              : step.goal === 'minutes'
+                                ? `${mins}/${step.n} 分钟`
+                                : `${count}/${step.n} 次`}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Switch
+                        checked={step.enabled}
+                        ariaLabel={`启用第 ${idx + 1} 步`}
+                        onChange={(checked) => updateStep(idx, { enabled: checked })}
+                      />
+                      <button
+                        type="button"
+                        aria-label={isExpanded ? '收起步骤' : '展开编辑步骤'}
+                        className="rounded-lg p-1 transition-colors"
+                        style={{ color: C.muted }}
+                        onClick={() => setExpandedStep(isExpanded ? null : idx)}
+                      >
+                        {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 细进度条（仅未展开且有进度时显示） */}
+                  {!isExpanded && liveProgress && step.goal !== 'forever' && step.n > 0 && (done > 0 || active) && (
+                    <div className="px-3 pb-2.5">
+                      <div className="h-1 w-full overflow-hidden rounded-full" style={{ background: C.sunken }}>
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{
+                            width: `${Math.max(0, Math.min(100, (done / step.n) * 100))}%`,
+                            background: active ? tint : C.muted,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 行内展开编辑面板 */}
+                  {isExpanded && (
+                    <div
+                      className="space-y-3 border-t px-3.5 pb-3.5 pt-3"
+                      style={{ borderColor: C.line }}
+                    >
+                      <div>
+                        <div className="mb-1.5 text-[11.5px] font-medium" style={{ color: C.muted }}>
+                          做什么
+                        </div>
+                        <SegmentedControl
+                          fullWidth
+                          value={
+                            (step.kind === 'study' || step.kind === 'adventure' ? step.kind : 'work') as
+                              | 'work'
+                              | 'study'
+                              | 'adventure'
+                          }
+                          onChange={(kind) =>
+                            updateStep(idx, {
+                              kind,
+                              sub: 0,
+                              career: 0,
+                              attr: '',
+                              groupName: '',
+                              itemName: '',
+                            })
+                          }
+                          options={[
+                            { value: 'work', label: '打工' },
+                            { value: 'study', label: '学习' },
+                            { value: 'adventure', label: '冒险' },
+                          ]}
+                        />
+                      </div>
+
+                      <div className={`grid gap-2.5 ${step.kind === 'adventure' ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
+                        {step.kind === 'work' && (
+                          <label className="block text-[11.5px]" style={{ color: C.muted }}>
+                            去哪打工
+                            <select
+                              className="aev-input mt-1"
+                              value={step.career}
+                              onChange={(e) => {
+                                const nextCareer = Number(e.target.value);
+                                const found = careerOptions.map.get(nextCareer);
+                                updateStep(idx, {
+                                  career: nextCareer,
+                                  groupName: found?.label ?? '',
+                                  itemName: '',
+                                  sub: 0,
+                                  dur: 0,
+                                });
+                              }}
+                            >
+                              <option value={0}>任意职业（自动选最划算）</option>
+                              {!hasCurrentCareer && step.career > 0 && (
+                                <option value={step.career}>
+                                  {step.groupName || `职业 ${step.career}`}
+                                </option>
+                              )}
+                              {careerOptions.list.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+
+                        {step.kind === 'study' && (
+                          <label className="block text-[11.5px]" style={{ color: C.muted }}>
+                            加哪个属性
+                            <select
+                              className="aev-input mt-1"
+                              value={step.attr}
+                              onChange={(e) => updateStep(idx, { attr: e.target.value, itemName: '', sub: 0, dur: 0 })}
+                            >
+                              <option value="">任意属性</option>
+                              <option value="力量">力量</option>
+                              <option value="智力">智力</option>
+                              <option value="魅力">魅力</option>
+                              <option value="随机">随机</option>
+                            </select>
+                          </label>
+                        )}
+
+                        <label className="block text-[11.5px]" style={{ color: C.muted }}>
+                          做哪一条
+                          {filteredItems.length === 0 ? (
+                            <div className="mt-1 rounded-xl px-3 py-2 text-[12px]" style={{ background: C.sunken }}>
+                              暂无目录，按「自动选最划算的」执行（可点顶部刷新目录）。
+                            </div>
+                          ) : (
+                            <select
+                              className="aev-input mt-1"
+                              value={filteredItems.some((it) => it.name === step.itemName) ? step.itemName : ''}
+                              onChange={(e) => {
+                                const name = e.target.value;
+                                const item = filteredItems.find((it) => it.name === name);
+                                if (!item) {
+                                  updateStep(idx, { itemName: '', sub: 0, dur: 0 });
+                                  return;
+                                }
+                                updateStep(idx, {
+                                  itemName: item.name,
+                                  sub: item.sub,
+                                  dur: item.durationMin,
+                                  ...(step.kind === 'work'
+                                    ? { career: item.career, groupName: item.careerName || step.groupName }
+                                    : {}),
+                                  ...(step.kind === 'study' ? { attr: item.attr } : {}),
+                                });
+                              }}
+                            >
+                              <option value="">自动选最划算的</option>
+                              {filteredItems.map((it) => (
+                                <option key={`${it.name}-${it.sub}`} value={it.name}>
+                                  {it.name} · {durationText(it.durationMin)}
+                                  {step.kind === 'study' && it.attr ? ` · +${it.attr}` : ''}
+                                  {step.kind === 'study' && it.fee > 0 ? ` · 学费 ${it.fee}` : ''}
+                                  {!it.canDo ? ' · 暂不可做' : ''}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </label>
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="text-[11.5px] font-medium" style={{ color: C.muted }}>
+                          做到什么程度
+                        </div>
+                        <SegmentedControl
+                          fullWidth
+                          value={
+                            (step.goal === 'minutes' || (step.goal === 'forever' && isLast)
+                              ? step.goal
+                              : 'count') as 'count' | 'minutes' | 'forever'
+                          }
+                          onChange={(goal) =>
+                            updateStep(idx, {
+                              goal,
+                              n: goal === 'forever' ? 0 : goal === 'minutes' ? 60 : 1,
+                            })
+                          }
+                          options={goalOptions}
+                        />
+
+                        {step.goal !== 'forever' && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            {(step.goal === 'minutes' ? MINUTE_PRESETS : COUNT_PRESETS).map((preset) => {
+                              const selected = step.n === preset;
+                              return (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => updateStep(idx, { n: preset })}
+                                  className="aev-tnum rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors"
+                                  style={{
+                                    background: selected
+                                      ? `color-mix(in srgb, ${C.accent} 16%, transparent)`
+                                      : C.sunken,
+                                    color: selected ? C.accent : C.muted,
+                                  }}
+                                >
+                                  {preset}
+                                  {step.goal === 'minutes' ? ' 分' : ' 次'}
+                                </button>
+                              );
+                            })}
+                            <div className="ml-auto flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                className="aev-input aev-tnum !w-[76px] !py-1 text-center"
+                                min={step.goal === 'minutes' ? 5 : 1}
+                                max={step.goal === 'minutes' ? 720 : 99}
+                                value={step.n}
+                                onChange={(e) => updateStep(idx, { n: Number(e.target.value) })}
+                              />
+                              <span className="text-[12px]" style={{ color: C.muted }}>
+                                {step.goal === 'minutes' ? '分钟' : '次'}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div
+                        className="flex flex-wrap items-center gap-1.5 border-t pt-2.5 text-[12px]"
+                        style={{ borderColor: C.line, color: C.muted }}
+                      >
+                        <button
+                          type="button"
+                          className="rounded-lg px-2 py-1 disabled:opacity-40"
+                          style={{ background: C.sunken }}
+                          onClick={() => moveStep(idx, -1)}
+                          disabled={idx === 0}
+                        >
+                          <ArrowUp className="mr-0.5 inline h-3 w-3" />
+                          上移
+                        </button>
+                        <button
+                          type="button"
+                          className="rounded-lg px-2 py-1 disabled:opacity-40"
+                          style={{ background: C.sunken }}
+                          onClick={() => moveStep(idx, 1)}
+                          disabled={isLast}
+                        >
+                          <ArrowDown className="mr-0.5 inline h-3 w-3" />
+                          下移
+                        </button>
+                        <button
+                          type="button"
+                          className="rounded-lg px-2 py-1"
+                          style={{ background: C.sunken }}
+                          onClick={() => duplicateStep(idx)}
+                        >
+                          <Copy className="mr-0.5 inline h-3 w-3" />
+                          复制
+                        </button>
+                        <button
+                          type="button"
+                          className="ml-auto rounded-lg px-2 py-1"
+                          style={{
+                            background: `color-mix(in srgb, ${C.danger} 12%, transparent)`,
+                            color: C.danger,
+                          }}
+                          onClick={() => removeStep(idx)}
+                        >
+                          <Trash2 className="mr-0.5 inline h-3 w-3" />
+                          删除
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 例外规则区（行内一句话编辑，无二级弹窗） */}
+      <section>
+        <div className="flex items-center justify-between pb-2">
+          <div className="aev-section-label px-1">
+            例外规则{rules.length > 0 ? ` · ${rules.length}/20` : ''}
+          </div>
+          <button
+            type="button"
+            disabled={rules.length >= 20}
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium disabled:opacity-40"
+            style={{ background: `color-mix(in srgb, ${C.accent} 12%, transparent)`, color: C.accent }}
+            onClick={addRule}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            添加规则
+          </button>
+        </div>
+
+        <div className="rounded-[16px] px-3.5 py-2" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
+          {rules.length === 0 ? (
+            <div className="py-2 text-[12px]" style={{ color: C.muted }}>
+              未配置规则时，当前步骤做不了会默认跳到下一步。
             </div>
           ) : (
-            <select
-              className="aev-input mt-1"
-              value={items.some((it) => it.name === step.itemName) ? step.itemName : ''}
-              onChange={(e) => {
-                const name = e.target.value;
-                const item = items.find((it) => it.name === name);
-                if (!item) {
-                  onChange({ itemName: '', sub: 0, dur: 0 });
-                  return;
-                }
-                onChange({
-                  itemName: item.name,
-                  sub: item.sub,
-                  dur: item.durationMin,
-                  ...(step.kind === 'work' ? { career: item.career, groupName: item.careerName || step.groupName } : {}),
-                  ...(step.kind === 'study' ? { attr: item.attr } : {}),
-                });
-              }}
-            >
-              <option value="">自动选最划算的</option>
-              {items.map((it) => (
-                <option key={`${it.name}-${it.sub}`} value={it.name}>
-                  {it.name} · {durationText(it.durationMin)}
-                  {step.kind === 'study' && it.attr ? ` · +${it.attr}` : ''}
-                  {step.kind === 'study' && it.fee > 0 ? ` · 学费 ${it.fee}` : ''}
-                  {!it.canDo ? ' · 当前暂不可做' : ''}
-                </option>
-              ))}
-            </select>
+            <div className="divide-y" style={{ borderColor: C.line }}>
+              {rules.map((r, idx) => {
+                const numeric = ['gold_below', 'stamina_below', 'clean_below'].includes(r.cond);
+                return (
+                  <div key={r.id || idx} className="flex flex-wrap items-center gap-1.5 py-2.5 text-[12px]">
+                    <span style={{ color: C.muted }}>当</span>
+                    <select
+                      className="aev-input !w-auto !py-1 text-[12px]"
+                      value={r.cond}
+                      onChange={(e) => {
+                        const cond = e.target.value;
+                        updateRule(idx, {
+                          cond,
+                          value:
+                            cond === 'gold_below'
+                              ? 500
+                              : ['stamina_below', 'clean_below'].includes(cond)
+                                ? 30
+                                : 0,
+                        });
+                      }}
+                    >
+                      <option value="gold_below">金币低于</option>
+                      <option value="stamina_below">体力低于</option>
+                      <option value="clean_below">清洁低于</option>
+                      <option value="study_fee_unaffordable">学费不够</option>
+                      <option value="step_unavailable">这步做不了</option>
+                      <option value="pay_tired">今日已判疲劳</option>
+                    </select>
+
+                    {numeric && (
+                      <input
+                        type="number"
+                        className="aev-input aev-tnum !w-[74px] !py-1 text-center text-[12px]"
+                        min={0}
+                        max={r.cond === 'gold_below' ? 100000 : 100}
+                        value={r.value}
+                        onChange={(e) => updateRule(idx, { value: Number(e.target.value) })}
+                      />
+                    )}
+
+                    <span style={{ color: C.muted }}>→</span>
+
+                    <select
+                      className="aev-input !w-auto !py-1 text-[12px]"
+                      value={r.then}
+                      onChange={(e) => updateRule(idx, { then: e.target.value })}
+                    >
+                      <option value="skip_step">跳过这步</option>
+                      <option value="pause">停下来</option>
+                      <option value="work">去打工</option>
+                      <option value="study">去学习</option>
+                      <option value="adventure">去冒险</option>
+                      <option value="care">先照顾</option>
+                    </select>
+
+                    <div className="ml-auto flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label="规则上移"
+                        disabled={idx === 0}
+                        className="rounded p-1 disabled:opacity-30"
+                        style={{ color: C.muted }}
+                        onClick={() => moveRule(idx, -1)}
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="规则下移"
+                        disabled={idx === rules.length - 1}
+                        className="rounded p-1 disabled:opacity-30"
+                        style={{ color: C.muted }}
+                        onClick={() => moveRule(idx, 1)}
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="删除规则"
+                        className="rounded p-1"
+                        style={{ color: C.danger }}
+                        onClick={() => setRules(rules.filter((_, i) => i !== idx))}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           )}
-          {onRefreshCatalog && (
-            <button
-              type="button"
-              className="mt-1 text-[12px]"
-              style={{ color: C.accent }}
-              disabled={refreshing}
-              onClick={async () => {
-                setRefreshing(true);
-                try {
-                  await onRefreshCatalog();
-                } finally {
-                  setRefreshing(false);
-                }
-              }}
-            >
-              {refreshing ? '正在刷新…' : '刷新目录'}
-            </button>
-          )}
-        </label>
-
-        <label className="mt-3 block text-[12px]" style={{ color: C.muted }}>
-          做到什么程度
-          <select
-            className="aev-input mt-1"
-            value={step.goal}
-            onChange={(e) => {
-              const goal = e.target.value;
-              onChange({ goal, n: goal === 'forever' ? 0 : goal === 'minutes' ? 30 : 1 });
-            }}
-          >
-            <option value="count">做够次数</option>
-            <option value="minutes">做够时长</option>
-            {isLast && <option value="forever">一直循环</option>}
-          </select>
-        </label>
-
-        {step.goal !== 'forever' && (
-          <label className="mt-3 block text-[12px]" style={{ color: C.muted }}>
-            {step.goal === 'minutes' ? '做多久（分钟）' : '做几次'}
-            <input
-              type="number"
-              className="aev-input aev-tnum mt-1"
-              min={step.goal === 'minutes' ? 5 : 1}
-              max={step.goal === 'minutes' ? 720 : 99}
-              value={step.n}
-              onChange={(e) => onChange({ n: Number(e.target.value) })}
-            />
-          </label>
-        )}
-
-        <div className="mt-4 flex gap-2 border-t pt-3" style={{ borderColor: C.line }}>
-          <button type="button" className="aev-btn aev-btn-secondary" onClick={onDelete} style={{ color: C.danger }}>
-            删除这一步
-          </button>
-          <button type="button" className="aev-btn aev-btn-primary flex-1" onClick={onClose}>
-            完成
-          </button>
         </div>
-      </div>
-    </PetSheet>
-  );
-}
-
-function RuleEditModal({
-  rule,
-  onChange,
-  onDelete,
-  onClose,
-}: {
-  rule: PetScheduleRuleDto;
-  onChange: (patch: Partial<PetScheduleRuleDto>) => void;
-  onDelete: () => void;
-  onClose: () => void;
-}) {
-  const numeric = ['gold_below', 'stamina_below', 'clean_below'].includes(rule.cond);
-  return (
-    <PetSheet
-      variant="modal"
-      zIndexClass="z-[60]"
-      title="例外规则"
-      subtitle="什么时候，怎么办"
-      onClose={onClose}
-    >
-      <div className="aev-scroll flex-1 overflow-y-auto px-5 py-4">
-        <label className="block text-[12px]" style={{ color: C.muted }}>
-          什么时候
-          <select
-            className="aev-input mt-1"
-            value={rule.cond}
-            onChange={(e) => {
-              const cond = e.target.value;
-              onChange({
-                cond,
-                value: cond === 'gold_below' ? 500 : ['stamina_below', 'clean_below'].includes(cond) ? 30 : 0,
-              });
-            }}
-          >
-            <option value="gold_below">金币低于</option>
-            <option value="stamina_below">体力低于</option>
-            <option value="clean_below">清洁低于</option>
-            <option value="study_fee_unaffordable">学费不够</option>
-            <option value="step_unavailable">这一步当前做不了</option>
-            <option value="pay_tired">今日已判疲劳</option>
-          </select>
-        </label>
-
-        {numeric && (
-          <label className="mt-3 block text-[12px]" style={{ color: C.muted }}>
-            低于多少
-            <input
-              type="number"
-              className="aev-input aev-tnum mt-1"
-              min={0}
-              max={rule.cond === 'gold_below' ? 100000 : 100}
-              value={rule.value}
-              onChange={(e) => onChange({ value: Number(e.target.value) })}
-            />
-          </label>
-        )}
-
-        <label className="mt-3 block text-[12px]" style={{ color: C.muted }}>
-          怎么办
-          <select className="aev-input mt-1" value={rule.then} onChange={(e) => onChange({ then: e.target.value })}>
-            <option value="skip_step">跳过这一步</option>
-            <option value="pause">停下来</option>
-            <option value="work">去打工</option>
-            <option value="study">去学习</option>
-            <option value="adventure">去冒险</option>
-            <option value="care">先照顾</option>
-          </select>
-        </label>
-
-        <div className="mt-4 flex gap-2 border-t pt-3" style={{ borderColor: C.line }}>
-          <button type="button" className="aev-btn aev-btn-secondary" onClick={onDelete} style={{ color: C.danger }}>
-            删除规则
-          </button>
-          <button type="button" className="aev-btn aev-btn-primary flex-1" onClick={onClose}>
-            完成
-          </button>
+        <div className="mt-1.5 px-1 text-[11.5px]" style={{ color: C.muted }}>
+          规则从上往下匹配，第一条命中的生效。喂食洗澡永远优先，不用写进排班。
         </div>
-      </div>
-    </PetSheet>
+      </section>
+    </div>
   );
 }

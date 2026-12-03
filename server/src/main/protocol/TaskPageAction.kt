@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.protocol
 
+import io.github.luna.autosinin.qqclient.AndroidAppInfo
 import io.github.luna.autosinin.server.core.ServerLog
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -46,11 +47,11 @@ class TaskPageAction(
             .put("to_uin", 0)
         val body = JSONObject().put("type", 1)
             .put("user_comm_report", JSONObject()
-                .put("app_version", "9.3.85").put("client_type", "qq")
+                .put("app_version", AndroidAppInfo.DEFAULT_QQ_VERSION).put("client_type", "qq")
                 .put("platform", "android").put("mobile_type", "android")
                 .put("os_version", "14").put("network_type", "WIFI")
                 .put("qimei", "be9741c6cffd0a340d99c75610001751a904")
-                .put("qua", "V1_AND_SQ_9.3.85_16920_YYB_D")
+                .put("qua", AndroidAppInfo.DEFAULT_QUA)
                 .put("uin", uin).put("to_uin", 0).put("user_tag", JSONObject()))
             .put("report_infos", JSONArray().put(info))
         return runCatching {

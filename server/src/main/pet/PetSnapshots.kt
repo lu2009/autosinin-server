@@ -332,3 +332,21 @@ data class PetCatalogCache(
     val lastRejectAtMs: Long = 0L,
 )
 
+/** 历史结算广告补领进度快照（1:1 对齐原项目 AdSweepState.Progress）。 */
+@Serializable
+data class PetAdSweepProgress(
+    val running: Boolean = false,
+    val scanned: Int = 0,
+    val total: Int = 0,
+    val done: Int = 0,
+    val ok: Int = 0,
+    val refused: Int = 0,
+    val failed: Int = 0,
+    val skippedDone: Int = 0,
+    val pending: Int = 0,
+    val scanAt: Long = 0L,
+    val current: String = "",
+    val stop: String = "",
+    val startedAt: Long = 0L,
+    val endedAt: Long = 0L,
+)

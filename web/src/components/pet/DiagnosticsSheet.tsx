@@ -120,6 +120,13 @@ export function DiagnosticsSheet({
     queryFn: () => api.runs(pet.uin, 60),
     staleTime: 5000,
   });
+  const adSweepQuery = useQuery({
+    queryKey: ['pet-ad-sweep', pet.uin],
+    queryFn: () => api.petAdSweepStatus(pet.uin),
+    refetchInterval: (q) => (q.state.data?.running ? 2000 : false),
+    retry: false,
+  });
+  const adSweep = adSweepQuery.data;
   const petRuns = (runsQuery.data ?? []).filter((r) => r.taskKey.startsWith('pet'));
   const diagText = [
     `[AutoSinin 宠物诊断快照]`,
@@ -513,6 +520,15 @@ export function DiagnosticsSheet({
               >
                 刷新火花
               </button>
+              <button
+                type="button"
+                disabled={opsBusy || !pet.online}
+                className="aev-pill cursor-pointer disabled:opacity-45"
+                style={{ background: C.sunken, color: C.ink }}
+                onClick={() => runOp('每日广告福利', async () => (await api.petClaimAdGift(pet.uin)).message)}
+              >
+                领每日广告福利
+              </button>
             </div>
             {dryRun && (
               <div className="mt-2.5 rounded-xl px-3 py-2 text-[12px]" style={{ background: C.sunken, color: C.ink }}>
@@ -522,6 +538,96 @@ export function DiagnosticsSheet({
             {opsMsg && (
               <div className="mt-2 text-[12px]" style={{ color: C.muted }}>
                 {opsMsg}
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="pt-5">
+          <div className="aev-section-label px-1 pb-2">历史结算广告补领（rewardType 60）</div>
+          <div className="rounded-[22px] px-4 py-3 text-[13px]" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[12px]" style={{ color: C.muted }}>
+                {adSweep?.running
+                  ? adSweep.current || '正在扫描并补领历史结算广告…'
+                  : adSweep?.stop
+                    ? `上次结果：${adSweep.stop}`
+                    : '从《出门记录》断点续扫未领取的结算广告奖励（纯协议直发）'}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {adSweep?.running ? (
+                  <button
+                    type="button"
+                    className="aev-pill cursor-pointer"
+                    style={{ background: C.danger, color: '#fff' }}
+                    onClick={() =>
+                      runOp('停止历史广告补领', async () => {
+                        const r = await api.petAdSweepStop(pet.uin);
+                        void adSweepQuery.refetch();
+                        return r.message;
+                      })
+                    }
+                  >
+                    停止补领
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={opsBusy || !pet.online}
+                      className="aev-pill cursor-pointer disabled:opacity-45"
+                      style={{ background: C.sunken, color: C.accent }}
+                      onClick={() =>
+                        runOp('历史广告补领（打工）', async () => {
+                          const r = await api.petAdSweepStart(pet.uin, { kind: 'work' });
+                          void adSweepQuery.refetch();
+                          return r.message;
+                        })
+                      }
+                    >
+                      补领历史打工广告
+                    </button>
+                    <button
+                      type="button"
+                      disabled={opsBusy || !pet.online}
+                      className="aev-pill cursor-pointer disabled:opacity-45"
+                      style={{ background: C.sunken, color: C.ink }}
+                      onClick={() =>
+                        runOp('历史广告补领（全部）', async () => {
+                          const r = await api.petAdSweepStart(pet.uin, { kind: 'all' });
+                          void adSweepQuery.refetch();
+                          return r.message;
+                        })
+                      }
+                    >
+                      扫描全部记录
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+            {adSweep && (adSweep.running || adSweep.scanned > 0 || adSweep.done > 0 || adSweep.pending > 0) && (
+              <div className="mt-2.5 space-y-1.5">
+                {adSweep.total > 0 && (
+                  <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ background: C.sunken }}>
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${Math.min(100, Math.round((adSweep.done / Math.max(1, adSweep.total)) * 100))}%`,
+                        background: C.accent,
+                      }}
+                    />
+                  </div>
+                )}
+                <div className="tabular-nums flex flex-wrap gap-x-3 gap-y-1 text-[12px]" style={{ color: C.muted }}>
+                  <span>已扫描 {adSweep.scanned}</span>
+                  <span>进度 {adSweep.done}/{adSweep.total}</span>
+                  <span style={{ color: C.accent }}>成功 {adSweep.ok}</span>
+                  <span>已领过/被拒 {adSweep.refused}</span>
+                  <span>跳过 {adSweep.skippedDone}</span>
+                  {adSweep.failed > 0 && <span style={{ color: C.danger }}>失败 {adSweep.failed}</span>}
+                  {adSweep.pending > 0 && <span>待补 {adSweep.pending}</span>}
+                </div>
               </div>
             )}
           </div>
@@ -555,6 +661,8 @@ export function DiagnosticsSheet({
               daily_item: '每日道具',
               diary_like_try: '日志点赞',
               vip_gift: '会员礼包',
+              ad_gift: '每日广告福利',
+              ad_coin: '结算广告金币',
               friend_visit: '拜访好友',
               friend_poke: '好友踩踩',
               friend_pat: '摸摸好友',

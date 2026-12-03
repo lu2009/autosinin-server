@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.protocol
 
+import io.github.luna.autosinin.qqclient.AndroidAppInfo
 import io.github.luna.autosinin.server.core.DeviceInfo
 import io.github.luna.autosinin.server.core.ProtoTransport
 import io.github.luna.autosinin.server.core.ServerLog
@@ -36,7 +37,7 @@ class YuanbaoAttributionTask(
         val params: Params? = null,
     )
 
-    fun run(uin: String, jumpUrl: String, qqVersion: String = "9.3.85"): Outcome {
+    fun run(uin: String, jumpUrl: String, qqVersion: String = AndroidAppInfo.DEFAULT_QQ_VERSION): Outcome {
         val p = parseJump(jumpUrl)
             ?: return Outcome(false, "jumpUrl 缺少 chid/trid/openid：${jumpUrl.take(160)}")
         val dev = deviceInfo(uin) ?: return Outcome(false, "读不到 androidId/qimei36", p)
@@ -68,7 +69,7 @@ class YuanbaoAttributionTask(
     }
 
     /** 0x9ae4：取 encryptedUin（base64 字符串）。 */
-    fun encryptedUin(uin: String, qqVersion: String = "9.3.85"): String? {
+    fun encryptedUin(uin: String, qqVersion: String = AndroidAppInfo.DEFAULT_QQ_VERSION): String? {
         val raw = transport.sendOidb(
             uin = uin,
             cmd = CMD_ENCRYPT_UIN,

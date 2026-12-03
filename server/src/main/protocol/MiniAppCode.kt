@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.protocol
 
+import io.github.luna.autosinin.qqclient.AndroidAppInfo
 import io.github.luna.autosinin.server.core.ProtoTransport
 import io.github.luna.autosinin.server.core.ServerLog
 import java.io.ByteArrayOutputStream
@@ -30,7 +31,7 @@ class MiniAppCode(private val transport: ProtoTransport) {
         private const val TAG = "MINIAPP"
         const val CMD = "LightAppSvc.mini_program_auth.GetCode"
         const val DEFAULT_FARM_APPID = "1112386029"
-        private const val QUA = "V1_AND_SQ_9.3.85_16920_YYB_D"
+        private val QUA get() = AndroidAppInfo.DEFAULT_QUA
 
         internal fun buildGetCodeReq(appId: String, reqSeq: Long = 1L): ByteArray {
             val busi = PbEdit.bytes(1, appId.toByteArray(Charsets.UTF_8))

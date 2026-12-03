@@ -172,6 +172,24 @@ class PetCycleRunner(
             true to (actions.joinToString("；").ifBlank { "当前没有可领取的福袋" })
         }
 
+    fun claimAdGiftNow(uin: String): Pair<Boolean, String> =
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock {
+            val apis = runtime.apis(uin)
+            val state = store.loadState(uin)
+            apis.session.adoptPetId(state.petId, state.petName)
+            val petId = runCatching { apis.ensurePetId() }.getOrDefault("")
+            if (petId.isEmpty()) return@withLock false to "还没读到 petId，请先在线巡检一次"
+            val r = apis.rewardAd.watchDailyGift(petId)
+            if (r.ok) {
+                store.saveState(uin, state.bump("ad_gift").bump("ad_gift_try"))
+                true to "已领取每日广告免费福利"
+            } else {
+                false to "每日广告福利未领取：${r.message}"
+            }
+        }
+
+    internal fun runtimeApis(uin: String) = runtime.apis(uin)
+
     fun claimMailNow(uin: String): Pair<Boolean, String> =
         uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock {
             val apis = runtime.apis(uin)

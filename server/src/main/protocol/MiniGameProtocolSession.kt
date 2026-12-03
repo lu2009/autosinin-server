@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.protocol
 
+import io.github.luna.autosinin.qqclient.AndroidAppInfo
 import io.github.luna.autosinin.server.core.ProtoTransport
 import io.github.luna.autosinin.server.core.ServerLog
 import java.io.ByteArrayOutputStream
@@ -71,7 +72,7 @@ class MiniGameProtocolSession(private val transport: ProtoTransport) {
         private const val SVC_LAUNCH_CALLBACK = 85
         private const val CMD_JUDGE_TIMING = "miniapp.trpc.wxgame.user_grow_guard.UserGrowGuard.JudgeTiming"
         private const val HOST_SCENE_LEVEL_TASK = 1037L
-        private const val QUA = "V1_AND_SQ_9.3.85_16920_YYB_D"
+        private val QUA get() = AndroidAppInfo.DEFAULT_QUA
 
         internal fun buildLaunchCallbackBody(appId: String, timestampMs: Long): ByteArray {
             val ctx = PbEdit.bytes(1, appId.toByteArray(Charsets.UTF_8))

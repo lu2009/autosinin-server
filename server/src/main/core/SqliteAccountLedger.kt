@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.server.core
 
+import io.github.luna.autosinin.qqclient.AndroidAppInfo
 import java.io.File
 import java.sql.Connection
 import java.sql.DriverManager
@@ -31,13 +32,23 @@ class SqliteAccountLedger(private val dbPath: String) : AccountLedger, TicketPro
                         nickname TEXT NOT NULL DEFAULT '',
                         enabled INTEGER NOT NULL DEFAULT 1,
                         tasks_enabled INTEGER NOT NULL DEFAULT 1,
-                        qq_version TEXT NOT NULL DEFAULT '9.3.85',
+                        qq_version TEXT NOT NULL DEFAULT '${AndroidAppInfo.DEFAULT_QQ_VERSION}',
                         updated_at INTEGER NOT NULL
                     );
                     """.trimIndent(),
                 )
                 runCatching {
                     st.execute("ALTER TABLE accounts ADD COLUMN tasks_enabled INTEGER NOT NULL DEFAULT 1")
+                }
+                conn.prepareStatement(
+                    "UPDATE accounts SET qq_version = ? WHERE qq_version != ?",
+                ).use { ps ->
+                    ps.setString(1, AndroidAppInfo.DEFAULT_QQ_VERSION)
+                    ps.setString(2, AndroidAppInfo.DEFAULT_QQ_VERSION)
+                    val migrated = ps.executeUpdate()
+                    if (migrated > 0) {
+                        ServerLog.i("LEDGER", "已自动将 $migrated 个账号的 qq_version 同步为 ${AndroidAppInfo.DEFAULT_QQ_VERSION}")
+                    }
                 }
                 st.execute(
                     """

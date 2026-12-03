@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.protocol.pet
 
+import io.github.luna.autosinin.server.core.ProtoTransport
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -26,6 +27,10 @@ class PetSessionApi(
         private set
 
     fun selfUin(): String = uin
+
+    /** 直发非 OIDB 原始 Protobuf 协议包（供激励视频广告等独立命令使用）。 */
+    fun sendRaw(cmd: String, body: ByteArray, trace: String): ProtoTransport.RawResponse =
+        gateway.sendRaw(uin, cmd, body, trace)
 
     /** 用持久化状态里的 petId 预热，省掉每次进程重启后的第一次资料读包。 */
     fun adoptPetId(id: String, name: String = "") {

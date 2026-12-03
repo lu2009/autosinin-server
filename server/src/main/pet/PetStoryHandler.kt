@@ -615,6 +615,18 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
         } else {
             actions += "结算 ${pending.storyId.take(24)}（$writeDesc）"
         }
+        if (cfg.adCoinOn && !stale && pending.kind == "work") {
+            val petId = runCatching { apis.ensurePetId() }.getOrDefault(next.petId)
+            if (petId.isNotEmpty()) {
+                val adRes = apis.rewardAd.watchStoryCoin(petId, pending.storyId)
+                if (adRes.ok) {
+                    next = next.bump("ad_coin")
+                    actions += "结算广告金币已领"
+                } else {
+                    env.log(PetRunnerEnv.TAG, "uin=${apis.session.uin} 结算广告(${pending.storyId})：${adRes.message}")
+                }
+            }
+        }
         val wakeAt = PetTaskGapWake.atMillis(nowMs, cfg.taskGapSeconds) ?: (nowMs + 5_000L)
         return next.copy(lastTaskEndAtMs = nowMs, nextWakeAtMs = wakeAt)
     }

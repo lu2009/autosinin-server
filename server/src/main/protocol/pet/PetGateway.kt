@@ -37,6 +37,10 @@ class PetGateway(
         val responseBody: ByteArray? = null,
     ) : PetProtocolException("code=$code: $message")
 
+    /** 直发非 OIDB 协议包（如 MobileAdv.AdvGet / MobileAdv.AdvReport）。 */
+    fun sendRaw(uin: String, cmd: String, body: ByteArray, trace: String): ProtoTransport.RawResponse =
+        transport.sendPbRaw(uin, cmd, body, trace)
+
     fun read(uin: String, oidb: PetOidb, body: ByteArray): ByteArray {
         var lastErr: Throwable? = null
         val attempts = readRetries.coerceAtLeast(1)

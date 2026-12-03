@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.protocol
 
+import io.github.luna.autosinin.qqclient.AndroidAppInfo
 import io.github.luna.autosinin.server.core.ProtoTransport
 import io.github.luna.autosinin.server.core.ServerLog
 
@@ -33,7 +34,7 @@ class VisitReport(private val transport: ProtoTransport) {
     companion object {
         private const val TAG = "FEED"
         const val CMD = "QzoneV4Service.trpc.qzone.client_report.VisitReporter.ReportVisit"
-        private const val QUA = "V1_AND_SQ_9.3.85_16920_YYB_D"
+        private val QUA get() = AndroidAppInfo.DEFAULT_QUA
         private const val CLIENT_INFO =
             "i=be9741c6cffd0a340d99c75610001751a904&imsi=be9741c6cffd0a340d99c75610001751a904&mac=02:00:00:00:00:00&m=22041211AC&o=14&a=34&sd=0&c64=1&sc=1&p=1080*2280&aid=be9741c6cffd0a340d99c75610001751a904&f=Xiaomi&mm=7478&cf=1953&cc=8&qimei=be9741c6cffd0a340d99c75610001751a904&qimei36=be9741c6cffd0a340d99c75610001751a904&sharpP=1&n=wifi&support_xsj_live=true&client_mod=default&qimei=be9741c6cffd0a340d99c75610001751a904&longitude=&latitude=&coordtype=0&timezone=+8,id:Asia/Shanghai&is_teenager_mod=0&is_care_mod=0&feeds_new_style=1&is_feed_pro=1&is_pad_device=2&is_fold_device=2&feed_in_tab=0"
 

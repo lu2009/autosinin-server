@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.server.core
 
+import io.github.luna.autosinin.qqclient.AndroidAppInfo
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -15,7 +16,7 @@ data class AccountInfo(
     val nickname: String = "",
     val enabled: Boolean = true,
     val tasksEnabled: Boolean = true,
-    val qqVersion: String = "9.3.85",
+    val qqVersion: String = AndroidAppInfo.DEFAULT_QQ_VERSION,
     val updatedAt: Long = System.currentTimeMillis(),
 )
 

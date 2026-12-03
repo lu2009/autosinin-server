@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.server.routes
 
+import io.github.luna.autosinin.qqclient.AndroidAppInfo
 import io.github.luna.autosinin.server.AccountDto
 import io.github.luna.autosinin.server.AccountUpsertRequest
 import io.github.luna.autosinin.server.AndroidLoginRequest
@@ -132,7 +133,7 @@ internal fun Route.registerAccountRoutes(
             nickname = req.nickname.trim().ifBlank { existing?.nickname.orEmpty() },
             enabled = req.enabled,
             tasksEnabled = existing?.tasksEnabled ?: true,
-            qqVersion = req.qqVersion.ifBlank { "9.3.85" },
+            qqVersion = req.qqVersion.ifBlank { AndroidAppInfo.DEFAULT_QQ_VERSION },
         )
         ledger.upsertAccount(info)
         call.respond(

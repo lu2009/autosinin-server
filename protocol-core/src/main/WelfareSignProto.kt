@@ -10,7 +10,7 @@ package io.github.luna.autosinin.protocol
  *   field2 = serviceType（0）
  *   field3 = retcode（请求恒 0）
  *   field4 = 业务 protobuf
- *   field6 = platform（"android 9.3.85"）
+ *   field6 = platform（"android 9.3.90"）
  *
  * 业务消息：
  *   0x9e99 请求 `k9/e {1: scene}`

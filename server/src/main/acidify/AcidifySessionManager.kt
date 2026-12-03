@@ -155,7 +155,7 @@ class AcidifySessionManager(
                 nickname = nickname.ifBlank { existing?.nickname.orEmpty() },
                 enabled = true,
                 tasksEnabled = existing?.tasksEnabled ?: true,
-                qqVersion = existing?.qqVersion ?: "9.3.85",
+                qqVersion = existing?.qqVersion ?: AndroidAppInfo.DEFAULT_QQ_VERSION,
             ),
         )
     }
@@ -802,7 +802,7 @@ class AcidifySessionManager(
     }
 
     private fun resolveAndroidAppInfo(): AndroidAppInfo =
-        if (protocolMode == "android_phone") AndroidAppInfo.ANDROID_PHONE_9_3_85 else AndroidAppInfo.ANDROID_PAD_9_3_85
+        if (protocolMode == "android_phone") AndroidAppInfo.DEFAULT_PHONE else AndroidAppInfo.DEFAULT_PAD
 
     companion object {
         private const val TAG = "SSO_MGR"

@@ -1079,6 +1079,51 @@ export function buildSettingsItems({
       />
     ),
   },
+  {
+    id: 'adGiftOn',
+    group: '每日白捡',
+    searchText: '每日广告福利 广告 gg fl',
+    render: (d) => (
+      <SettingSwitchRow
+        label="每日广告福利"
+        onHint="每天自动通过协议领取一次每日广告免费福利（rewardType 61）。"
+        offHint="不自动领取每日广告免费福利。"
+        checked={Boolean(d.adGiftOn)}
+        onChange={(v) => set('adGiftOn', v)}
+      />
+    ),
+  },
+  {
+    id: 'adCoinOn',
+    group: '每日白捡',
+    searchText: '结算广告金币 广告 gg jb',
+    render: (d) => (
+      <SettingSwitchRow
+        label="结算广告金币"
+        onHint="打工结算后自动领取结算页的广告金币（rewardType 60）。"
+        offHint="打工结算后不自动领取结算广告金币。"
+        checked={Boolean(d.adCoinOn)}
+        onChange={(v) => set('adCoinOn', v)}
+      />
+    ),
+  },
+  {
+    id: 'adSweepMax',
+    group: '每日白捡',
+    searchText: '历史广告补领 每次扫描条数 广告 gg bl',
+    render: (d) => (
+      <SettingNumberRow
+        label="历史广告补领每次扫描条数"
+        hint="每次在「诊断与 PK」启动历史广告补领时最多扫描多少条《出门记录》，0 = 不限（一直扫到最早一条），默认 500。"
+        value={d.adSweepMax ?? 500}
+        min={0}
+        max={2000}
+        unit="条"
+        presets={[0, 200, 500, 1000]}
+        onChange={(v) => set('adSweepMax', v)}
+      />
+    ),
+  },
 
   // 8. 火花（开关、上限、提醒与名单均在火花页集中管理，与原版 Autoqqpet 一致不重复放）
   {

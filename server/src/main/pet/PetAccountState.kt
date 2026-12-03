@@ -148,6 +148,14 @@ data class PetAccountState(
     val payFirstRateX100: Map<String, Int> = emptyMap(),
     /** 当日命中服务器疲劳文案的档位（subEventType -> 原文）。 */
     val fatigueTextSubs: Map<Long, String> = emptyMap(),
+    /** 历史结算广告已处理 storyId（已领/服务器已拒），防重复补领。 */
+    val adSweepDoneIds: List<String> = emptyList(),
+    /** 历史结算广告待补 storyId 队列（断点续扫）。 */
+    val adSweepPendingIds: List<String> = emptyList(),
+    /** 历史广告扫描《出门记录》时间戳游标（ms）。 */
+    val adSweepCursorMs: Long = 0L,
+    /** 上一段历史广告扫描是否已扫完。 */
+    val adSweepScanDone: Boolean = false,
     /** 开工被服务器拒绝的同码连续计数（30s→60s→120s→300s→600s 退避）。 */
     val startRejectCode: Int = 0,
     val startRejectStreak: Int = 0,
@@ -701,7 +709,9 @@ data class PetAccountState(
                 sparkLastPokedDay.size <= MAX_SPARK_LAST_POKED &&
                 sparkHistory.size <= MAX_SPARK_HISTORY &&
                 sparkFriendHistory.size <= MAX_SPARK_FRIEND_HISTORY &&
-                reportHistory.size <= MAX_REPORT_HISTORY
+                reportHistory.size <= MAX_REPORT_HISTORY &&
+                adSweepDoneIds.size <= MAX_AD_SWEEP_DONE &&
+                adSweepPendingIds.size <= MAX_AD_SWEEP_PENDING
         if (withinBounds) return this
         return copy(
             settledStoryIds = settledStoryIds.takeLast(MAX_SETTLED_IDS),
@@ -725,6 +735,8 @@ data class PetAccountState(
             sparkHistory = sparkHistory.takeLast(MAX_SPARK_HISTORY),
             sparkFriendHistory = sparkFriendHistory.takeLast(MAX_SPARK_FRIEND_HISTORY),
             reportHistory = reportHistory.takeLast(MAX_REPORT_HISTORY),
+            adSweepDoneIds = adSweepDoneIds.takeLast(MAX_AD_SWEEP_DONE),
+            adSweepPendingIds = adSweepPendingIds.takeLast(MAX_AD_SWEEP_PENDING),
         )
     }
 
@@ -750,5 +762,7 @@ data class PetAccountState(
         const val MAX_SPARK_HISTORY = 60
         const val MAX_SPARK_FRIEND_HISTORY = 500
         const val MAX_REPORT_HISTORY = 30
+        const val MAX_AD_SWEEP_DONE = 1500
+        const val MAX_AD_SWEEP_PENDING = 2000
     }
 }

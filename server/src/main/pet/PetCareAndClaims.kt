@@ -114,6 +114,19 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
             }
         }
 
+        if (cfg.adGiftOn && state.count("ad_gift_try") == 0 && state.count("ad_gift") == 0) {
+            state = state.bump("ad_gift_try")
+            val petId = runCatching { apis.ensurePetId() }.getOrDefault(state.petId)
+            if (petId.isNotEmpty()) {
+                val r = apis.rewardAd.watchDailyGift(petId)
+                if (r.ok) {
+                    state = state.bump("ad_gift")
+                    actions += "看广告领福利"
+                } else {
+                    env.log(PetRunnerEnv.TAG, "uin=${apis.session.uin} 每日广告福利未领取：${r.message}")
+                }
+            }
+        }
         val coinBagDue = cfg.coinBagEnabled &&
             (state.lastCoinBagScanAtMs <= 0L ||
                 nowMs - state.lastCoinBagScanAtMs >= cfg.coinBagEveryMin.coerceAtLeast(1) * 60_000L)

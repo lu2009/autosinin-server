@@ -88,6 +88,41 @@ data class AndroidAppInfo(
         val ANDROID_PHONE_9_3_85 = ANDROID_PAD_9_3_85.copy(
             subAppId = 537402551,
         )
+
+        const val DEFAULT_QQ_VERSION = "9.3.90"
+        const val DEFAULT_APP_CLIENT_VERSION = 17090
+        const val DEFAULT_QUA = "V1_AND_SQ_9.3.90_17090_YYB_D"
+        const val DEFAULT_PLATFORM = "android $DEFAULT_QQ_VERSION"
+        const val DEFAULT_SUB_APP_ID = 537407191
+
+        val ANDROID_PAD_9_3_90 = AndroidAppInfo(
+            os = "Android",
+            kernel = "Linux",
+            vendorOs = "android",
+            qua = DEFAULT_QUA,
+            currentVersion = "9.3.90.109e7a20",
+            ptVersion = DEFAULT_QQ_VERSION,
+            ssoVersion = 22,
+            packageName = "com.tencent.mobileqq",
+            apkSignatureMd5 = APK_SIG_MD5,
+            sdkInfo = WtLoginSdkInfo(
+                sdkBuildTime = 1757058014L,
+                sdkVersion = "6.0.0.2591",
+                miscBitMap = 150470524L,
+                subSigMap = 66560L,
+                mainSigMap = 16724722L,
+            ),
+            appId = 16,
+            subAppId = DEFAULT_SUB_APP_ID,
+            appClientVersion = DEFAULT_APP_CLIENT_VERSION,
+        )
+
+        val ANDROID_PHONE_9_3_90 = ANDROID_PAD_9_3_90.copy(
+            subAppId = System.getenv("AUTOSININ_PHONE_SUB_APP_ID")?.trim()?.toIntOrNull() ?: DEFAULT_SUB_APP_ID,
+        )
+
+        val DEFAULT_PAD: AndroidAppInfo get() = ANDROID_PAD_9_3_90
+        val DEFAULT_PHONE: AndroidAppInfo get() = ANDROID_PHONE_9_3_90
     }
 }
 

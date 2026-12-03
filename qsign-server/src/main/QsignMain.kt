@@ -194,7 +194,9 @@ fun main() {
     if (!fekitFile.exists()) {
         System.err.println("[QSIGN] ERROR: missing ${fekitFile.absolutePath}; please place libfekit.so and libQSec.so in data/qsign/")
     }
-    val emulator = if (fekitFile.exists()) FekitEmulator(fekitFile, qsecFile) else null
+    val qqVersion = System.getenv("QSIGN_QQ_VERSION")?.trim()?.ifBlank { null } ?: FekitEmulator.DEFAULT_QQ_VERSION
+    val qua = System.getenv("QSIGN_QUA")?.trim()?.ifBlank { null } ?: FekitEmulator.DEFAULT_QUA
+    val emulator = if (fekitFile.exists()) FekitEmulator(fekitFile, qsecFile, qqVersion = qqVersion, qua = qua) else null
 
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
         qsignModule(emulator, fekitFile.exists())

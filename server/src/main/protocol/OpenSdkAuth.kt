@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.protocol
 
+import io.github.luna.autosinin.qqclient.AndroidAppInfo
 import io.github.luna.autosinin.server.core.ProtoTransport
 import io.github.luna.autosinin.server.core.ServerLog
 import java.io.ByteArrayOutputStream
@@ -26,7 +27,7 @@ class OpenSdkAuth(private val transport: ProtoTransport) {
         signMd5Lower: String,
         pkgName: String,
         openApis: List<Long> = listOf(1010L, 1030L),
-        qqVersion: String = "9.3.85",
+        qqVersion: String = AndroidAppInfo.DEFAULT_QQ_VERSION,
     ): AuthResult {
         val body = buildAuthorizeRequest(
             appId = appId,

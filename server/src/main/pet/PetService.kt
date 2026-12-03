@@ -5,11 +5,13 @@ import io.github.luna.autosinin.server.core.ServerLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** 控制台/API 用的宠物快照。 */
 data class PetOverview(
@@ -52,6 +54,9 @@ class PetService(
     private val log: (String) -> Unit = { ServerLog.i(TAG, it) },
 ) {
     private val manualInFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val adSweepJobs = ConcurrentHashMap<String, Job>()
+    private val adSweepCancel = ConcurrentHashMap<String, AtomicBoolean>()
+    private val adSweepProgress = ConcurrentHashMap<String, PetAdSweepProgress>()
 
     /**
      * 计算轻量级 Overview ETag（不序列化 PetAccountState），用于 GET /api/accounts/{uin}/pet 条件缓存（304）。
@@ -245,6 +250,69 @@ class PetService(
     }
 
     /** 手动触发信箱一键领取。 */
+    fun claimAdGiftNow(uin: String): Pair<Boolean, String> {
+        if (ledger.getAccount(uin) == null) return false to "账号不存在"
+        if (!isOnline(uin)) return false to "账号当前离线"
+        return runner.claimAdGiftNow(uin)
+    }
+
+    fun adSweepStatus(uin: String): PetAdSweepProgress =
+        adSweepProgress[uin] ?: PetAdSweepProgress()
+
+    fun startAdSweep(uin: String, maxScan: Int? = null, workOnly: Boolean = true): Pair<Boolean, String> {
+        if (ledger.getAccount(uin) == null) return false to "账号不存在"
+        if (!isOnline(uin)) return false to "账号当前离线"
+        val activeJob = adSweepJobs[uin]
+        if (activeJob != null && activeJob.isActive) {
+            return false to "该账号已有历史广告补领正在运行"
+        }
+        val cfg = store.loadConfig(uin)
+        val scanLimit = (maxScan ?: cfg.adSweepMax).coerceIn(0, 2000)
+        val cancelFlag = AtomicBoolean(false)
+        adSweepCancel[uin] = cancelFlag
+        adSweepProgress[uin] = PetAdSweepProgress(running = true, current = "准备扫描《出门记录》", startedAt = clock())
+        val job = scope.launch {
+            try {
+                val sweeper = PetAdHistorySweeper(
+                    store = store,
+                    clock = clock,
+                    log = { msg -> log(msg) },
+                    onProgress = { prog -> adSweepProgress[uin] = prog },
+                )
+                val out = sweeper.sweep(
+                    uin = uin,
+                    apis = runner.runtimeApis(uin),
+                    maxScan = scanLimit,
+                    workOnly = workOnly,
+                    cancelled = { cancelFlag.get() },
+                )
+                log("uin=$uin 历史广告补领结束：${out.describe()}")
+            } catch (e: Throwable) {
+                val cur = adSweepProgress[uin] ?: PetAdSweepProgress()
+                adSweepProgress[uin] = cur.copy(
+                    running = false,
+                    stop = "异常中止：${e.message ?: e.javaClass.simpleName}",
+                    endedAt = clock(),
+                )
+                log("uin=$uin 历史广告补领异常：${e.javaClass.simpleName}: ${e.message}")
+            } finally {
+                adSweepJobs.remove(uin)
+            }
+        }
+        adSweepJobs[uin] = job
+        return true to "已启动历史广告补领（扫描上限 ${if (scanLimit == 0) "不限" else "$scanLimit 条"}）"
+    }
+
+    fun stopAdSweep(uin: String): Pair<Boolean, String> {
+        val flag = adSweepCancel[uin]
+        val job = adSweepJobs[uin]
+        if (flag == null || job == null || !job.isActive) {
+            return false to "当前没有正在运行的历史广告补领"
+        }
+        flag.set(true)
+        return true to "已请求停止，当前这条广告处理完就停"
+    }
+
     fun claimMailNow(uin: String): Pair<Boolean, String> {
         if (ledger.getAccount(uin) == null) return false to "账号不存在"
         if (!isOnline(uin)) return false to "账号离线"

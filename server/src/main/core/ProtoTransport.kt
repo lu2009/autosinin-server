@@ -1,5 +1,6 @@
 package io.github.luna.autosinin.server.core
 
+import io.github.luna.autosinin.qqclient.AndroidAppInfo
 import io.github.luna.autosinin.protocol.PbEdit
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -30,7 +31,7 @@ interface ProtoTransport {
         serviceType: Int,
         body: ByteArray,
         trace: String,
-        platform: String = "android 9.3.85",
+        platform: String = AndroidAppInfo.DEFAULT_PLATFORM,
     ): RawResponse {
         val pkg = PbEdit.varintField(1, cmd.toLong()) +
             PbEdit.varintField(2, serviceType.toLong()) +

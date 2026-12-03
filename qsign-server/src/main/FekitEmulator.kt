@@ -30,14 +30,14 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * 基于 Unidbg Android64 模拟执行 QQ Android libfekit.so (9.3.85)。
+ * 基于 Unidbg Android64 模拟执行 QQ Android libfekit.so (9.3.90)。
  */
 class FekitEmulator(
     private val fekitSo: File,
     private val qsecSo: File? = null,
     private val rootDir: File = File("data/qsign/rootfs"),
-    private val qqVersion: String = "9.3.85",
-    private val qua: String = "V1_AND_SQ_9.3.85_16920_YYB_D",
+    private val qqVersion: String = DEFAULT_QQ_VERSION,
+    private val qua: String = DEFAULT_QUA,
 ) : AbstractJni() {
 
     data class SignOutput(
@@ -283,7 +283,7 @@ class FekitEmulator(
                 DvmByteArray(vm, feBoundTransform(type, input))
             }
             "com/tencent/mobileqq/dt/app/Dtc->getAppVersionName(Ljava/lang/String;)Ljava/lang/String;" -> {
-                StringObject(vm, "9.3.85")
+                StringObject(vm, qqVersion)
             }
             "com/tencent/mobileqq/dt/app/Dtc->getAndroidID(Ljava/lang/String;)Ljava/lang/String;" -> {
                 StringObject(vm, REAL_ANDROID_ID)
@@ -389,6 +389,9 @@ class FekitEmulator(
     }
 
     companion object {
+        const val DEFAULT_QQ_VERSION = "9.3.90"
+        const val DEFAULT_QUA = "V1_AND_SQ_9.3.90_17090_YYB_D"
+
         private const val REAL_ANDROID_ID = "82925c0e28a82a89"
         private const val REAL_DENSITY = "2.625"
         private const val REAL_SCREEN_SIZE = "1080x2400"
