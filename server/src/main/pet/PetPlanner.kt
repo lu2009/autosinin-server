@@ -312,13 +312,11 @@ object PetPlanner {
             PetOptimalPlanner.ActKind.STUDY -> matchedCourse?.let { optionOf(it) }
             PetOptimalPlanner.ActKind.WORK -> matchedJob?.let { optionOf(it) }
             PetOptimalPlanner.ActKind.ADVENTURE -> matchedAdv?.let { optionOf(it) }
-            else -> null
         } ?: return null
         val kind = when (act.kind) {
             PetOptimalPlanner.ActKind.STUDY -> PetActionKind.START_STUDY
             PetOptimalPlanner.ActKind.WORK -> PetActionKind.START_WORK
             PetOptimalPlanner.ActKind.ADVENTURE -> PetActionKind.START_ADVENTURE
-            else -> return null
         }
         return PetDecision(
             kind = kind,

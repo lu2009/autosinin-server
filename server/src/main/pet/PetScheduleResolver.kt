@@ -206,10 +206,10 @@ internal class PetScheduleResolver(
                 durationSec = plannedDurationSec,
             ),
         )
-        var started: PetResult<StartedStory>? = null
+        val startResult: PetResult<StartedStory>
         var hiredUsed: PetHireRef? = null
         if (kindKey != "work" || hireCandidates.isEmpty()) {
-            started = when (kindKey) {
+            startResult = when (kindKey) {
                 "study" -> PetResult.write { apis.story.startSchool(option) }
                 "work" -> PetResult.write { apis.story.startWork(option, null) }
                 else -> PetResult.write { apis.story.startAdventure(option) }
@@ -219,7 +219,7 @@ internal class PetScheduleResolver(
             val tried = HashSet<String>()
             var queue: List<PetHireRef> = hireCandidates
             var idx = 0
-            var freshLoaded = state.activeHire == null || hireCandidates.firstOrNull()?.uin != state.activeHire?.uin
+            var freshLoaded = state.activeHire == null || hireCandidates.firstOrNull()?.uin != state.activeHire.uin
             while (true) {
                 val candidate: PetHireRef? = when {
                     idx < queue.size -> queue[idx++]
@@ -244,12 +244,11 @@ internal class PetScheduleResolver(
                     actions += "雇佣 ${candidate.name.ifBlank { candidate.uin }} 开工被拒（${r.describe()}），换下一位"
                     continue
                 }
-                started = r
+                startResult = r
                 hiredUsed = candidate
                 break
             }
         }
-        val startResult = started ?: return claimed.copy(nextWakeAtMs = nowMs + PetRunnerEnv.FAIL_BACKOFF_MS)
         val story = startResult.getOrNull()
         var sid = story?.storyId.orEmpty()
         var effDurationSec = story?.durationSeconds?.takeIf { it > 0L } ?: plannedDurationSec
