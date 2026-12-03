@@ -276,7 +276,8 @@ class PetService(
             return false to "该账号已有历史广告补领正在运行"
         }
         val cfg = store.loadConfig(uin)
-        val scanLimit = (maxScan ?: cfg.adSweepMax).coerceIn(0, 2000)
+        val rawLimit = (maxScan ?: cfg.adSweepMax).coerceIn(0, 2000)
+        val scanLimit = if (rawLimit == 0) 0 else rawLimit.coerceAtLeast(10)
         val cancelFlag = AtomicBoolean(false)
         adSweepCancel[uin] = cancelFlag
         adSweepProgress[uin] = PetAdSweepProgress(running = true, current = "准备扫描《出门记录》", startedAt = clock())

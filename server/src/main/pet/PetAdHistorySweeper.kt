@@ -13,8 +13,11 @@ import kotlin.random.Random
 /**
  * 历史结算广告奖励补领（rewardType 60，1:1 移植自原项目 `optimizer/AdHistorySweeper.kt`）。
  *
- * 读《出门记录》0x9876_1（游标 = 上一页最后一条时间戳），挑已完成的打工（或全部），
+ * 读《出门记录》0x9876_1（游标 = 上一页最后一条时间戳），挑已完成的打工（或全部可领记录：打工/冒险，跳过学习/PK），
  * 跳过已处理集合，逐条走 [PetApis.rewardAd] 领取结算页广告奖励。
+ *
+ * 同一条 story 只发一次奖；已领过的 report 会回 remoteCode=1000360，计入“已领过”并落盘，
+ * 下一轮不再碰。加载阶段失败的条目不落盘，留到下次再试；连续 [FAIL_STREAK_LIMIT] 条失败就停手。
  * 断点（已处理 ID、待补 ID、游标、本段扫描完成标记）持久化到 [PetAccountState]。
  */
 class PetAdHistorySweeper(
@@ -103,7 +106,11 @@ class PetAdHistorySweeper(
 
         val sweepState = store.loadAdSweepState(uin)
         val done = sweepState.doneIds.toMutableSet()
-        val pending = sweepState.pendingIds.toMutableSet().apply { removeAll { it in done } }
+        // 学习(6100)/PK(6900) 结算页没有视频广告可领，直接从历史遗留队列中清理，避免报 1000002 参数错误。
+        val pending = sweepState.pendingIds.toMutableSet().apply {
+            removeAll { it in done || !isAdEligible(OutingKind.ofStoryId(it)) }
+        }
+        val resumablePending = pending.filter { matchesMode(OutingKind.ofStoryId(it), workOnly) }
         var cursor = sweepState.cursorMs
         var scanDone = sweepState.scanDone
         var lastPersistAt = startedAt
@@ -139,11 +146,11 @@ class PetAdHistorySweeper(
         var reachedEnd = false
         var lastScannedAt = 0L
 
-        if (scanDone && pending.isNotEmpty()) {
-            log("uin=$uin 上一段已扫描完，接着补 ${pending.size} 条")
-            pending.forEach { candidates += OutingRecord(it, it, 1, "") }
+        if (scanDone && resumablePending.isNotEmpty()) {
+            log("uin=$uin 上一段已扫描完，接着补 ${resumablePending.size} 条")
+            resumablePending.forEach { candidates += OutingRecord(it, it, 1, "") }
         } else {
-            if (pending.isNotEmpty()) log("uin=$uin 继续上次没扫完的那段（已有 ${pending.size} 条待补），扫完一起补")
+            if (resumablePending.isNotEmpty()) log("uin=$uin 继续上次没扫完的那段（已有 ${resumablePending.size} 条待补），扫完一起补")
             log(
                 "uin=$uin 扫描起点：" + if (resumedFrom > 0L) "接着上次的位置（${stamp(resumedFrom)} 之前的记录）"
                 else "从最新记录开始",
@@ -159,7 +166,7 @@ class PetAdHistorySweeper(
                     if (!seen.add(r.storyId)) continue
                     scanned++
                     if (r.atMs > 0) lastScannedAt = r.atMs
-                    if (workOnly && r.kind != OutingKind.WORK) continue
+                    if (!matchesMode(r.kind, workOnly)) continue
                     work++
                     if (r.result <= 0) continue
                     if (r.storyId in done) { skippedDone++; continue }
@@ -184,6 +191,16 @@ class PetAdHistorySweeper(
                 if (lastScannedAt > 0L) cursor = lastScannedAt
             }
             scanDone = reachedEnd || hitScanLimit
+            if (scanDone && resumablePending.isNotEmpty()) {
+                val existingIds = candidates.mapTo(HashSet(candidates.size)) { it.storyId }
+                val merged = ArrayList<OutingRecord>(resumablePending.size + candidates.size)
+                resumablePending.forEach { id -> if (id !in existingIds) merged += OutingRecord(id, id, 1, "") }
+                merged += candidates
+                candidates.clear()
+                candidates += merged
+            } else if (!scanDone) {
+                candidates.clear()
+            }
             persistSweepState(force = true)
         }
 
@@ -201,7 +218,8 @@ class PetAdHistorySweeper(
             current = "",
         )
         try {
-        for (r in candidates) {
+        for (idx in candidates.indices) {
+            val r = candidates[idx]
             if (cancelled()) { stop = "已取消"; break }
             while (apis.rewardAd.hasHighPriorityWaiter() && !cancelled()) {
                 sleeper(200L)
@@ -238,7 +256,7 @@ class PetAdHistorySweeper(
                 current = r.title,
                 stop = "",
             )
-            if (betweenItemsDelayMs > 0L) {
+            if (betweenItemsDelayMs > 0L && idx + 1 < candidates.size && !cancelled()) {
                 sleeper(betweenItemsDelayMs + Random.nextLong(600L))
             }
         }
@@ -277,5 +295,11 @@ class PetAdHistorySweeper(
         private const val PERSIST_INTERVAL_MS = 15_000L
         const val DEFAULT_MAX_SCAN = 500
         private val FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
+
+        internal fun isAdEligible(kind: OutingKind): Boolean =
+            kind == OutingKind.WORK || kind == OutingKind.ADVENTURE
+
+        internal fun matchesMode(kind: OutingKind, workOnly: Boolean): Boolean =
+            if (workOnly) kind == OutingKind.WORK else isAdEligible(kind)
     }
 }
