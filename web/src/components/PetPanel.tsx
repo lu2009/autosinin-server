@@ -1,11 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  BookOpen,
-  Briefcase,
   ChevronRight,
   Coins,
-  Compass,
   Droplets,
   Flame,
   RefreshCw,
@@ -14,12 +11,10 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import { api, PetConfigDto, PetOverviewDto, PetScheduleDto } from '../api';
+import { api } from '../api';
 import {
   C,
   Mood,
-  STATUS_REWARD_NAMES,
-  attrTotal,
   buildCareerOptions,
   clock,
   countdown,
@@ -27,14 +22,11 @@ import {
   employedSubtitle,
   friendlyError,
   greeting,
-  groupTimeline,
   isNarrative,
   kindDoing,
   kindLabel,
   metric,
-  normalizeRewards,
   resolveAlertActions,
-  rewardTotal,
   type AlertActionBtn,
 } from './pet/petUtils';
 import {
@@ -42,8 +34,10 @@ import {
   PetDrawerNavContext,
   PetGlyph,
   Ring,
-  TimelineRow,
 } from './pet/PetPrimitives';
+import { PetPerformanceCard } from './pet/PetPerformanceCard';
+import { PetTimelineSection } from './pet/PetTimelineSection';
+import { usePetActions } from './pet/usePetActions';
 const SettingsSheet = lazy(() => import('./pet/SettingsSheet').then((m) => ({ default: m.SettingsSheet })));
 const DiagnosticsSheet = lazy(() => import('./pet/DiagnosticsSheet').then((m) => ({ default: m.DiagnosticsSheet })));
 const ScheduleSheet = lazy(() => import('./pet/ScheduleSheet').then((m) => ({ default: m.ScheduleSheet })));
@@ -69,7 +63,6 @@ function LiveCountdown({ targetMs, tint }: { targetMs: number; tint: string }) {
 }
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
-import { GroupedList } from './ui/GroupedList';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { Switch } from './ui/Switch';
 
@@ -95,7 +88,6 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     () => new URLSearchParams(window.location.search).get('petScheduleEdit') === '1',
   );
   const [friendCacheOpen, setFriendCacheOpen] = useState(false);
-  const [timelineExpanded, setTimelineExpanded] = useState(false);
   const [notifyGranted, setNotifyGranted] = useState(
     () => typeof Notification !== 'undefined' && Notification.permission === 'granted',
   );
@@ -138,7 +130,6 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     setDrawer(null);
     setScheduleEditing(false);
     setFriendCacheOpen(false);
-    setTimelineExpanded(false);
     setAlertDismissed(false);
     setSettingsGroup(null);
     onDirtyChange?.(false);
@@ -154,74 +145,32 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     retry: false,
   });
 
-  const applyMutation = useMutation({
-    mutationFn: (config: PetConfigDto) => api.setPetConfig(uin, config),
-    onMutate: async (config) => {
-      await queryClient.cancelQueries({ queryKey: ['pet', uin] });
-      const prev = queryClient.getQueryData<PetOverviewDto>(['pet', uin]);
-      if (prev) queryClient.setQueryData(['pet', uin], { ...prev, config });
-      return { prev };
-    },
-    onSuccess: (saved) => {
-      queryClient.setQueryData<PetOverviewDto>(['pet', uin], (prev) =>
-        prev ? { ...prev, config: saved } : prev,
-      );
-      onDirtyChange?.(false);
-    },
-    onError: (_err, _config, ctx) => {
-      if (ctx?.prev) queryClient.setQueryData(['pet', uin], ctx.prev);
-    },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['pet', uin] }),
-  });
-
-  const runMutation = useMutation({
-    mutationFn: () => api.petRun(uin),
-    onSuccess: (res) => {
-      showToast(res.message || '已触发巡检', 'success');
-      const key = ['pet', uin];
-      const before = queryClient.getQueryData<PetOverviewDto>(key)?.lastCycleAtMs ?? 0;
-      void queryClient.invalidateQueries({ queryKey: key });
-      const retry = (delay: number) => {
-        window.setTimeout(async () => {
-          const current = queryClient.getQueryData<PetOverviewDto>(key)?.lastCycleAtMs ?? 0;
-          if (current === before) {
-            await queryClient.invalidateQueries({ queryKey: key });
-          }
-        }, delay);
-      };
-      retry(1500);
-      retry(4000);
-    },
-    onError: (err) => {
-      showToast(`巡检失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
-    },
-  });
-
-  const recallMutation = useMutation({
-    mutationFn: () => api.petRecall(uin),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(['pet', uin], updated);
-      void queryClient.invalidateQueries({ queryKey: ['pet', uin] });
-      showToast('已发送召回指令', 'success');
-    },
-    onError: (err) => {
-      showToast(`召回失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
-    },
-  });
-
-  const pkMutation = useMutation({
-    mutationFn: () => api.petPk(uin),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(['pet', uin], updated);
-      void queryClient.invalidateQueries({ queryKey: ['pet', uin] });
-      showToast('已触发 PK', 'success');
-    },
-    onError: (err) => {
-      showToast(`PK 失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
-    },
-  });
-
   const pet = petQuery.data;
+
+  const {
+    applyMutation,
+    runMutation,
+    recallMutation,
+    pkMutation,
+    apply,
+    saveSchedule,
+    refreshCatalog,
+    unblockPk,
+    dismissAlert,
+    claimMailFromAlert,
+    resetSchedule,
+    refreshSparks,
+    pokeSpark,
+    pausePet,
+    pokeSparkMany,
+    toggleSparkBlacklist,
+    setSparkBlacklist,
+  } = usePetActions({
+    uin,
+    pet,
+    onDirtyChange,
+    showToast,
+  });
 
   const look = useMemo(() => {
     if (!pet) return null;
@@ -395,98 +344,10 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
   const remainMs = pending ? Math.max(0, pending.expectedEndAtMs - now) : 0;
   const hasSnapshot = pet.petId !== '';
 
-  const apply = (patch: Partial<PetConfigDto>) => {
-    applyMutation.mutate({ ...cfg, ...patch });
-  };
-  const saveSchedule = async (next: PetScheduleDto) => {
-    await applyMutation.mutateAsync({ ...pet.config, schedule: next });
-  };
-  const refreshCatalog = async () => {
-    await api.petRefreshCatalog(pet.uin);
-    await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
-  };
   const enableNotify = async () => {
     if (typeof Notification === 'undefined') return;
     const p = await Notification.requestPermission();
     setNotifyGranted(p === 'granted');
-  };
-  const unblockPk = async (target?: string) => {
-    await api.petUnblockPk(pet.uin, target);
-    await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
-  };
-  const dismissAlert = async (id: string) => {
-    try {
-      const updated = await api.petDismissAlert(pet.uin, id);
-      queryClient.setQueryData(['pet', pet.uin], updated);
-      await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
-    } catch (err) {
-      showToast(`关闭提醒失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
-    }
-  };
-  const claimMailFromAlert = async (alertId: string) => {
-    try {
-      const res = await api.petClaimMail(pet.uin);
-      showToast(res.message || '已触发领邮件', res.ok ? 'success' : 'info');
-      await dismissAlert(alertId);
-    } catch (err) {
-      showToast(`领邮件失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
-    }
-  };
-  const resetSchedule = async () => {
-    const updated = await api.petResetSchedule(pet.uin);
-    queryClient.setQueryData(['pet', pet.uin], updated);
-    await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
-    showToast('已重置排班游标', 'success');
-  };
-  const refreshSparks = async () => {
-    try {
-      const list = await api.petRefreshSparks(pet.uin);
-      await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
-      showToast(`已刷新火花名单（${list.length} 人）`, 'success');
-    } catch (err) {
-      showToast(`刷新火花失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
-    }
-  };
-  const pokeSpark = async (target: string) => {
-    try {
-      await api.petPokeSpark(pet.uin, target);
-      await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
-      showToast('已补踩火花', 'success');
-    } catch (err) {
-      showToast(`补踩失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
-    }
-  };
-  const pausePet = async (minutes: number) => {
-    try {
-      await api.petPause(pet.uin, minutes, minutes === 0 ? '' : '手动暂停');
-      await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
-      showToast(minutes === 0 ? '已恢复托管' : `已暂停 ${minutes} 分钟`, 'success');
-    } catch (err) {
-      showToast(`操作失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
-    }
-  };
-  const pokeSparkMany = async (uins: string[]) => {
-    if (uins.length === 0) return;
-    try {
-      const res = await api.petPokeSparkBatch(pet.uin, uins);
-      await queryClient.invalidateQueries({ queryKey: ['pet', pet.uin] });
-      showToast(`已批量补踩 ${res.count} 位好友`, 'success');
-    } catch (err) {
-      showToast(`批量补踩失败：${err instanceof Error ? err.message : String(err)}`, 'danger');
-    }
-  };
-  const toggleSparkBlacklist = (targetUin: string, blocked: boolean) => {
-    const list = pet.config.sparkBlacklist ?? [];
-    apply({
-      sparkBlacklist: blocked
-        ? [...new Set([...list, targetUin])]
-        : list.filter((u) => u !== targetUin),
-    });
-  };
-  const setSparkBlacklist = (list: string[]) => {
-    apply({
-      sparkBlacklist: [...new Set(list.map((x) => x.trim()).filter(Boolean))].slice(0, 500),
-    });
   };
 
   const sparkUnpoked = (pet.sparkRoster ?? []).filter(
@@ -577,39 +438,6 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     { key: 'feel', label: '心情', value: pet.feel, tint: C.care, Icon: Smile },
   ] as const;
 
-  const studyWorkMin = (pet.minutes.study ?? 0) + (pet.minutes.work ?? 0);
-  const adventureMin = pet.minutes.adventure ?? 0;
-  const busyTotal = Math.max(1, studyWorkMin + adventureMin);
-  const rewards = normalizeRewards(pet.rewards);
-  const goldDelta =
-    pet.goldDelta !== undefined
-      ? pet.goldDelta
-      : pet.goldStart >= 0
-        ? Math.round(pet.gold - pet.goldStart)
-        : 0;
-  const earningsMode: 'gold' | 'points' | 'attr' = mode === 'auto' ? goalKey : 'gold';
-  const earningsHero =
-    earningsMode === 'gold'
-      ? goldDelta
-      : earningsMode === 'points'
-        ? rewardTotal(rewards, '工分')
-        : attrTotal(rewards, attr);
-  const heroLabel =
-    earningsMode === 'gold'
-      ? '金币'
-      : earningsMode === 'points'
-        ? '工分'
-        : attr === '均衡' || attr === '任意' || !attr
-          ? '属性'
-          : attr;
-  const heroTint =
-    earningsMode === 'gold'
-      ? goldDelta >= 0
-        ? 'var(--tint-green-text)'
-        : 'var(--tint-red-text)'
-      : 'var(--tint-green-text)';
-  const rewardChips = rewards.filter(([k, v]) => v !== 0 && !STATUS_REWARD_NAMES.has(k));
-  const goldCurve = pet.goldCurve ?? [];
   const adventureCatalog = pet.catalog?.adventures ?? [];
   const careerOptions = buildCareerOptions(pet.catalog);
   const modeDetail =
@@ -624,9 +452,6 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
       : goalKey === 'points'
         ? '今天以攒工分为主，但最终金币不能比早上少；按当时折扣算净亏钱的工不排。'
         : '今天以练属性为主，但最终金币不能比早上少。';
-
-  const groupedTimeline = groupTimeline([...pet.timeline].reverse()).slice(0, 30);
-  const visibleTimeline = timelineExpanded ? groupedTimeline : groupedTimeline.slice(0, 8);
 
   // Unified multi-tab navigation bars injected into the 2 consolidated Inspector drawers
   const isConfigDrawer = drawer === 'settings' || drawer === 'schedule';
@@ -1026,232 +851,11 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
         </section>
 
         {/* Right Card: Today's Performance Summary */}
-        <section className="ui-surface flex flex-col justify-between p-5">
-          <div>
-            <div className="flex items-baseline justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h3 className="text-[14px] font-semibold text-[var(--label-primary)]">今日战绩</h3>
-                {pet.fatigueMinutes >= 480 && <Badge tone="warning">学工已疲劳</Badge>}
-              </div>
-              <div
-                className="tabular-nums text-[22px] font-semibold leading-none tracking-tight"
-                style={{ color: heroTint }}
-              >
-                {earningsHero >= 0 ? '+' : '−'}
-                {Math.abs(earningsHero)}{' '}
-                <span className="text-[12px] font-normal text-[var(--label-secondary)]">
-                  {heroLabel}
-                </span>
-              </div>
-            </div>
-            <p className="mt-1 text-[12px] text-[var(--label-secondary)]">
-              {earningsMode !== 'gold' && `今日金币 ${goldDelta >= 0 ? '+' : '−'}${Math.abs(goldDelta)} · `}
-              {pet.goldStart >= 0 ? `今早 ${Math.round(pet.goldStart)} 起步` : '从今日首次巡检起算'}
-              {pet.windowEndAtMs > now ? ` · 窗口至 ${clock(pet.windowEndAtMs)}` : ''}
-            </p>
-            {earningsMode === 'gold' && goldCurve.length >= 2 && (() => {
-              const t0 = goldCurve[0].atMs;
-              const t1 = Math.max(t0 + 1, goldCurve[goldCurve.length - 1].atMs);
-              const golds = goldCurve.map((p) => p.gold);
-              const g0 = Math.min(...golds);
-              const g1 = Math.max(g0 + 1, ...golds);
-              const w = 240;
-              const h = 44;
-              const pad = 4;
-              const pts = goldCurve.map((p) => ({
-                x: pad + ((w - 2 * pad) * (p.atMs - t0)) / (t1 - t0),
-                y: pad + (h - 2 * pad) * (1 - (p.gold - g0) / (g1 - g0)),
-              }));
-              const d = pts.reduce((acc, p, i) => {
-                if (i === 0) return `M ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
-                const prev = pts[i - 1];
-                const mx = ((prev.x + p.x) / 2).toFixed(1);
-                return `${acc} C ${mx} ${prev.y.toFixed(1)}, ${mx} ${p.y.toFixed(1)}, ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
-              }, '');
-              return (
-                <div className="mt-2.5">
-                  <svg
-                    viewBox={`0 0 ${w} ${h}`}
-                    className="h-11 w-full overflow-visible"
-                    aria-label={`今日金币曲线，从 ${goldCurve[0].gold} 到 ${goldCurve[goldCurve.length - 1].gold}`}
-                  >
-                    <path d={d} fill="none" stroke={heroTint} strokeWidth="2" strokeLinecap="round" />
-                  </svg>
-                  <div className="mt-0.5 flex justify-between text-[11px] text-[var(--label-tertiary)]">
-                    <span>{clock(t0)}</span>
-                    <span>{clock(t1)}</span>
-                  </div>
-                </div>
-              );
-            })()}
-            {rewardChips.length > 0 && (
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {rewardChips.slice(0, 8).map(([k, v]) => (
-                  <span
-                    key={k}
-                    className="tabular-nums rounded-full bg-[var(--bg-sunken)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--label-primary)]"
-                  >
-                    {k} {v >= 0 ? `+${v}` : v}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            <div className="mt-4 grid grid-cols-3 gap-2.5">
-              {(
-                [
-                  { label: '学习', value: pet.todayStudy, tint: C.study, Icon: BookOpen },
-                  { label: '打工', value: pet.todayWork, tint: C.work, Icon: Briefcase },
-                  { label: '冒险', value: pet.todayAdventure, tint: C.adventure, Icon: Compass },
-                ] as const
-              ).map(({ label, value, tint, Icon }) => (
-                <div key={label} className="rounded-[11px] bg-[var(--bg-sunken)] px-3 py-2.5">
-                  <div className="flex items-center gap-1.5 text-[12px] text-[var(--label-secondary)]">
-                    <Icon className="h-3.5 w-3.5" style={{ color: tint }} />
-                    {label}
-                  </div>
-                  <div className="tabular-nums mt-1 text-[19px] font-semibold text-[var(--label-primary)]">
-                    {value}
-                    <span className="ml-0.5 text-[12px] font-normal text-[var(--label-secondary)]">
-                      次
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {(studyWorkMin > 0 || adventureMin > 0) && (
-              <div className="mt-3.5">
-                <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-sunken)]">
-                  {studyWorkMin > 0 && (
-                    <div
-                      style={{
-                        width: `${(studyWorkMin / busyTotal) * 100}%`,
-                        backgroundColor: C.accent,
-                      }}
-                    />
-                  )}
-                  {adventureMin > 0 && (
-                    <div
-                      style={{
-                        width: `${(adventureMin / busyTotal) * 100}%`,
-                        backgroundColor: C.adventure,
-                      }}
-                    />
-                  )}
-                </div>
-                <div className="mt-1.5 flex justify-between text-[12px] text-[var(--label-secondary)]">
-                  <span>学工 {durationMinutes(studyWorkMin)}</span>
-                  <span>冒险 {durationMinutes(adventureMin)}</span>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="mt-4 space-y-2.5 border-t border-[var(--line-subtle)] pt-3.5 text-[12px] text-[var(--label-secondary)]">
-            {(pet.strength > 0 || pet.intel > 0 || pet.charm > 0) && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  力量 <strong className="tabular-nums text-[var(--label-primary)]">{pet.strength}</strong>
-                  {' · '}智力 <strong className="tabular-nums text-[var(--label-primary)]">{pet.intel}</strong>
-                  {' · '}魅力 <strong className="tabular-nums text-[var(--label-primary)]">{pet.charm}</strong>
-                </span>
-                {pet.expCap > 0 && (
-                  <span className="tabular-nums">
-                    经验 {pet.expToday}/{pet.expCap}
-                  </span>
-                )}
-              </div>
-            )}
-
-            {pet.yesterday && (() => {
-              const yr = pet.yesterday;
-              const yRw = normalizeRewards(yr.rewards ?? {});
-              const yCharm = rewardTotal(yRw, '魅力');
-              const yIntel = rewardTotal(yRw, '智力');
-              const yStr = rewardTotal(yRw, '力量');
-              const yPts = rewardTotal(yRw, '工分');
-              return (
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span>
-                      昨日（{yr.day}）学{yr.study} · 打{yr.work} · 冒{yr.adventure}
-                      {yr.pk > 0 ? ` · PK ${yr.pkWin}胜${yr.pkLoss}负` : ''}
-                    </span>
-                    <span
-                      className="tabular-nums font-semibold"
-                      style={{
-                        color: yr.goldDelta >= 0 ? 'var(--tint-green-text)' : 'var(--tint-red-text)',
-                      }}
-                    >
-                      {yr.goldDelta >= 0 ? '+' : '−'}
-                      {Math.abs(yr.goldDelta)} 金币
-                    </span>
-                  </div>
-                  <div className="tabular-nums flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11px] text-[var(--label-tertiary)]">
-                    <span>魅力 +{yCharm}</span>
-                    <span>智力 +{yIntel}</span>
-                    <span>力量 +{yStr}</span>
-                    <span>工分 +{yPts}</span>
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
-        </section>
+        <PetPerformanceCard pet={pet} now={now} mode={mode} goalKey={goalKey} attr={attr} />
       </div>
 
       {/* Tier 3: Collapsible Clean Timeline (with adjacent same-task grouping) */}
-      <GroupedList
-        title="今日动态"
-        subtitle={
-          pet.timeline.length > 0
-            ? groupedTimeline.length < pet.timeline.length
-              ? `共 ${pet.timeline.length} 条（已合并为 ${groupedTimeline.length} 组）`
-              : `共 ${pet.timeline.length} 条记录`
-            : undefined
-        }
-        trailing={
-          groupedTimeline.length > 8 ? (
-            <button
-              type="button"
-              onClick={() => setTimelineExpanded((v) => !v)}
-              className="text-[12px] font-medium text-[var(--tint-blue)] hover:underline"
-            >
-              {timelineExpanded ? '收起' : `展开全部 (${groupedTimeline.length})`}
-            </button>
-          ) : undefined
-        }
-      >
-        {visibleTimeline.length === 0 ? (
-          <div className="px-5 py-8 text-center text-[13px] text-[var(--label-tertiary)]">
-            今天还没有动态记录
-          </div>
-        ) : (
-          <div className="py-1.5">
-            {visibleTimeline.map((g, i) => {
-              const e = g.head;
-              const live =
-                i === 0 &&
-                pending != null &&
-                pending.kind === e.kind &&
-                (!e.name || e.name === pending.name) &&
-                remainMs > 0;
-              return (
-                <TimelineRow
-                  key={`${e.atMs}-${i}`}
-                  event={e}
-                  count={g.count}
-                  totalSeconds={g.totalSeconds}
-                  tailAtMs={g.tail.atMs}
-                  live={live}
-                  last={i === visibleTimeline.length - 1}
-                />
-              );
-            })}
-          </div>
-        )}
-      </GroupedList>
+      <PetTimelineSection pet={pet} remainMs={remainMs} />
 
       {/* 2 Unified Multi-Tab Inspector Drawers */}
       <PetDrawerNavContext.Provider value={drawerNavNode}>
