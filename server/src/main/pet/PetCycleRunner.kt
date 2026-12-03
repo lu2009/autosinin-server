@@ -340,13 +340,15 @@ class PetCycleRunner(
         } catch (e: PetGateway.PetNotReady) {
             fatal = e
             state = state.bump("error").copy(lastError = e.message.orEmpty().take(300), consecutiveFailures = state.consecutiveFailures + 1)
-            nextWake = startedAt + env.backoffMs(state.consecutiveFailures)
-            log(PetRunnerEnv.TAG, "uin=$uin 传输未就绪: ${e.message}")
+            val delay = env.netRetryMs(state.consecutiveFailures)
+            nextWake = startedAt + delay
+            log(PetRunnerEnv.TAG, "uin=$uin 传输未就绪（${delay / 1000}s 后重试）: ${e.message}")
         } catch (e: Throwable) {
             fatal = e
             state = state.bump("error").copy(lastError = "${e.javaClass.simpleName}: ${e.message}".take(300), consecutiveFailures = state.consecutiveFailures + 1)
-            nextWake = startedAt + env.backoffMs(state.consecutiveFailures)
-            log(PetRunnerEnv.TAG, "uin=$uin 巡检异常: ${e.javaClass.simpleName}: ${e.message}")
+            val delay = env.netRetryMs(state.consecutiveFailures)
+            nextWake = startedAt + delay
+            log(PetRunnerEnv.TAG, "uin=$uin 巡检异常（${delay / 1000}s 后重试）: ${e.javaClass.simpleName}: ${e.message}")
         }
 
         val finishedAt = clock()

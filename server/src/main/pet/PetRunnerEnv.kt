@@ -111,6 +111,9 @@ internal class PetRunnerEnv(
         return minOf(FAIL_BACKOFF_MS shl (n - 1), 30 * 60_000L)
     }
 
+    /** 瞬时网络/传输抖动快重试：前 2 次 8s → 15s，第 3 次起回落到标准指数退避。 */
+    fun netRetryMs(failures: Int): Long = netRetryDelayMs(failures)
+
     fun clockText(ms: Long): String =
         java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA).format(java.util.Date(ms))
 
@@ -121,6 +124,12 @@ internal class PetRunnerEnv(
     }
 
     companion object {
+        internal fun netRetryDelayMs(failures: Int): Long = when (failures) {
+            1 -> 8_000L
+            2 -> 15_000L
+            else -> minOf(FAIL_BACKOFF_MS shl (failures.coerceIn(1, 6) - 1), 30 * 60_000L)
+        }
+
         const val TAG = "PET_RUN"
         const val MAIL_CHECK_INTERVAL_MS = 6 * 60 * 60_000L
         const val FRIEND_CARE_INTERVAL_MS = 30 * 60_000L

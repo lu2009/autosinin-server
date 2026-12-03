@@ -156,6 +156,12 @@ data class PetAccountState(
     val adSweepCursorMs: Long = 0L,
     /** 上一段历史广告扫描是否已扫完。 */
     val adSweepScanDone: Boolean = false,
+    /** 金币袋当日触发上限/限流熔断标记（跨日自动清零）。 */
+    val coinBagBlockedToday: Boolean = false,
+    /** 普通好友互动单人连续失败 3 次后当日自动跳过名单。 */
+    val friendAutoSkipToday: List<String> = emptyList(),
+    /** 普通好友互动当日连续失败计数（uin -> fails）。 */
+    val friendFailCounts: Map<String, Int> = emptyMap(),
     /** 开工被服务器拒绝的同码连续计数（30s→60s→120s→300s→600s 退避）。 */
     val startRejectCode: Int = 0,
     val startRejectStreak: Int = 0,
@@ -635,6 +641,9 @@ data class PetAccountState(
             sparkRoster = emptyList(),
             sparkPokedToday = emptyList(),
             sparkSkipToday = emptyList(),
+            coinBagBlockedToday = false,
+            friendAutoSkipToday = emptyList(),
+            friendFailCounts = emptyMap(),
             patToday = emptyList(),
             lastPatAtMs = 0,
             ledger = emptyList(),
@@ -711,7 +720,9 @@ data class PetAccountState(
                 sparkFriendHistory.size <= MAX_SPARK_FRIEND_HISTORY &&
                 reportHistory.size <= MAX_REPORT_HISTORY &&
                 adSweepDoneIds.size <= MAX_AD_SWEEP_DONE &&
-                adSweepPendingIds.size <= MAX_AD_SWEEP_PENDING
+                adSweepPendingIds.size <= MAX_AD_SWEEP_PENDING &&
+                friendAutoSkipToday.size <= MAX_FRIEND_AUTO_SKIP &&
+                friendFailCounts.size <= MAX_FRIEND_FAIL_COUNTS
         if (withinBounds) return this
         return copy(
             settledStoryIds = settledStoryIds.takeLast(MAX_SETTLED_IDS),
@@ -737,6 +748,10 @@ data class PetAccountState(
             reportHistory = reportHistory.takeLast(MAX_REPORT_HISTORY),
             adSweepDoneIds = adSweepDoneIds.takeLast(MAX_AD_SWEEP_DONE),
             adSweepPendingIds = adSweepPendingIds.takeLast(MAX_AD_SWEEP_PENDING),
+            friendAutoSkipToday = friendAutoSkipToday.takeLast(MAX_FRIEND_AUTO_SKIP),
+            friendFailCounts = if (friendFailCounts.size > MAX_FRIEND_FAIL_COUNTS) {
+                friendFailCounts.entries.toList().takeLast(MAX_FRIEND_FAIL_COUNTS).associate { it.key to it.value }
+            } else friendFailCounts,
         )
     }
 
@@ -764,5 +779,7 @@ data class PetAccountState(
         const val MAX_REPORT_HISTORY = 30
         const val MAX_AD_SWEEP_DONE = 1500
         const val MAX_AD_SWEEP_PENDING = 2000
+        const val MAX_FRIEND_AUTO_SKIP = 500
+        const val MAX_FRIEND_FAIL_COUNTS = 500
     }
 }

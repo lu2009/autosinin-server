@@ -127,7 +127,7 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
                 }
             }
         }
-        val coinBagDue = cfg.coinBagEnabled &&
+        val coinBagDue = cfg.coinBagEnabled && !state.coinBagBlockedToday &&
             (state.lastCoinBagScanAtMs <= 0L ||
                 nowMs - state.lastCoinBagScanAtMs >= cfg.coinBagEveryMin.coerceAtLeast(1) * 60_000L)
         if (coinBagDue) {
@@ -150,10 +150,11 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
                 var opened = 0
                 var ownOpened = 0
                 var friendOpened = 0
+                var rejectStreak = 0
                 var goldRef: Long? = null
                 var goldGained = 0L
                 fun claim(ownerPetId: String, bagId: String): Boolean {
-                    if (opened >= perRoundBudget || bagId in state.claimedCoinBags) return false
+                    if (state.coinBagBlockedToday || opened >= perRoundBudget || bagId in state.claimedCoinBags) return false
                     // 对齐 FriendManager.coinBagRound：先查 0x9d71 详情，再 0x9d70 领取，按领前后余额差计 coinbag_gold
                     PetResult.read { apis.friend.coinBagInfo(bagId) }
                     env.sleepQuietly(env.random.nextLong(500L, 1_000L))
@@ -171,17 +172,28 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
                     state = state.copy(
                         claimedCoinBags = (state.claimedCoinBags + bagId).takeLast(PetAccountState.MAX_CLAIMED_BAGS),
                     )
-                    if (!r.ok) return false
+                    if (!r.ok) {
+                        if (r is PetResult.Rejected) {
+                            rejectStreak++
+                            val limitHit = r.message.contains("上限") || r.message.contains("频繁") || r.message.contains("明日")
+                            if (limitHit || rejectStreak >= 3) {
+                                state = state.copy(coinBagBlockedToday = true)
+                                actions += "金币袋触发今日上限/限流（${r.describe()}），本日停止扫描"
+                            }
+                        }
+                        return false
+                    }
+                    rejectStreak = 0
                     opened++
                     env.sleepQuietly(env.random.nextLong(1_500L, 4_000L))
                     return true
                 }
                 for (bag in ownIds.filter { it !in friendBags }) {
-                    if (opened >= perRoundBudget) break
+                    if (state.coinBagBlockedToday || opened >= perRoundBudget) break
                     if (claim(state.petId, bag)) ownOpened++
                 }
                 for ((bag, friend) in friendBags) {
-                    if (opened >= perRoundBudget) break
+                    if (state.coinBagBlockedToday || opened >= perRoundBudget) break
                     if (claim(friend.petId, bag)) friendOpened++
                 }
                 if (opened > 0) {
@@ -200,7 +212,7 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
     }
 
     fun coinBagNextAtMs(cfg: PetPolicyConfig, state: PetAccountState): Long? {
-        if (!cfg.coinBagEnabled) return null
+        if (!cfg.coinBagEnabled || state.coinBagBlockedToday) return null
         if (cfg.coinBagMaxPerDay >= 0 && state.count("coin_bag") >= cfg.coinBagMaxPerDay) return null
         if (state.lastCoinBagScanAtMs <= 0L) return null
         return state.lastCoinBagScanAtMs + cfg.coinBagEveryMin.coerceIn(1, 60) * 60_000L

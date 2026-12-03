@@ -289,27 +289,59 @@ internal class PetSocialRunner(
         var visited = 0
         var poked = 0
         var patted = 0
+        val failCounts = state.friendFailCounts.toMutableMap()
+        val autoSkip = state.friendAutoSkipToday.toMutableList()
         for (friend in pool.filter {
             it.uin != apis.selfUin() &&
                 FriendLists.allows(it.uin, cfg.friendList, cfg.friendListMode) &&
                 it.uin !in stateIn.pkExcludedUins &&
+                it.uin !in autoSkip &&
                 (!cfg.patSparkOnly || stateIn.sparkRoster.any { s -> s.uin == it.uin })
         }.shuffled(env.random).take(cfg.friendMaxPerCycle)) {
+            var friendOk = false
+            var friendFailed = false
             if (cfg.friendVisit) {
                 val r = PetResult.write { apis.friend.visit(friend.uin, friend.petId) }
-                if (r.ok) { visited++; state = state.bump("friend_visit") }
+                if (r.ok) {
+                    visited++
+                    friendOk = true
+                    state = state.bump("friend_visit")
+                } else {
+                    friendFailed = true
+                }
                 env.jitter()
             }
             if (cfg.friendPoke) {
                 val r = PetResult.write { apis.friend.poke(friend.uin) }
                 when {
-                    r.ok -> { poked++; state = state.bump("friend_poke") }
-                    r is PetResult.Rejected && r.code == PetProto.CODE_POKE_REPEAT -> Unit
+                    r.ok -> {
+                        poked++
+                        friendOk = true
+                        state = state.bump("friend_poke")
+                    }
+                    r is PetResult.Rejected && r.code == PetProto.CODE_POKE_REPEAT -> friendOk = true
+                    else -> friendFailed = true
                 }
                 env.jitter()
             }
+            if (friendOk) {
+                failCounts.remove(friend.uin)
+            } else if (friendFailed) {
+                val fails = (failCounts[friend.uin] ?: 0) + 1
+                if (fails >= 3) {
+                    failCounts.remove(friend.uin)
+                    if (friend.uin !in autoSkip) autoSkip += friend.uin
+                    actions += "好友 ${friend.displayName} 连续失败 $fails 次，今日自动跳过"
+                } else {
+                    failCounts[friend.uin] = fails
+                }
+            }
             // 摸好友已拆出为独立 maybePat()（每 5 分钟、按人每日去重）；福袋统一由 PetCareAndClaims 领取
         }
+        state = state.copy(
+            friendAutoSkipToday = autoSkip.takeLast(PetAccountState.MAX_FRIEND_AUTO_SKIP),
+            friendFailCounts = failCounts,
+        )
         if (cfg.likeBackEnabled) {
             val visitors = PetResult.read { apis.friend.likeVisitors() }.getOrNull().orEmpty()
             for (v in visitors.filter {
