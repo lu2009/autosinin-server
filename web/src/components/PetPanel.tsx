@@ -148,7 +148,9 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
     queryKey: ['pet', uin],
     queryFn: () => api.petOverview(uin),
     enabled: Boolean(uin),
-    refetchInterval: 15000,
+    staleTime: 5000,
+    refetchInterval: drawerOpen ? 30000 : 15000,
+    refetchIntervalInBackground: false,
     retry: false,
   });
 

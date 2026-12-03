@@ -545,6 +545,46 @@ export interface SchedulerDto {
   lastSummary: string;
 }
 
+
+const petOverviewCache = new Map<string, { etag: string; data: PetOverviewDto }>();
+
+async function fetchPetOverviewConditional(uin: string): Promise<PetOverviewDto> {
+  const path = `/api/accounts/${encodeURIComponent(uin)}/pet`;
+  const cached = petOverviewCache.get(uin);
+  const headers: Record<string, string> = {};
+  if (cached?.etag) {
+    headers['If-None-Match'] = cached.etag;
+  }
+  const res = await fetch(path, { headers, cache: 'no-store' });
+  if (res.status === 304 && cached) {
+    return cached.data;
+  }
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
+  }
+  if (!res.ok) {
+    const msg =
+      typeof data === 'object' && data && 'error' in data
+        ? String((data as { error: unknown }).error)
+        : `HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+  const dto = data as PetOverviewDto;
+  const etag = res.headers.get('ETag');
+  if (etag) {
+    if (petOverviewCache.size >= 32 && !petOverviewCache.has(uin)) {
+      const oldest = petOverviewCache.keys().next().value;
+      if (oldest !== undefined) petOverviewCache.delete(oldest);
+    }
+    petOverviewCache.set(uin, { etag, data: dto });
+  }
+  return dto;
+}
+
 export const api = {
   health: () => request<HealthDto>('/health'),
   signHealth: () => request<SignHealthDto>('/api/sign/health'),
@@ -609,7 +649,7 @@ export const api = {
     }),
   pollLoginState: (loginId: string) =>
     request<QrLoginStateDto>(`/api/accounts/qr/${encodeURIComponent(loginId)}`),
-  petOverview: (uin: string) => request<PetOverviewDto>(`/api/accounts/${encodeURIComponent(uin)}/pet`),
+  petOverview: (uin: string) => fetchPetOverviewConditional(uin),
   petRun: (uin: string) =>
     request<RunAcceptedDto>(`/api/accounts/${encodeURIComponent(uin)}/pet/run`, {
       method: 'POST',

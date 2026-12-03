@@ -4,6 +4,8 @@ import io.github.luna.autosinin.server.core.AccountInfo
 import io.github.luna.autosinin.server.core.ProtoTransport
 import io.github.luna.autosinin.server.core.SqliteAccountLedger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -67,5 +69,25 @@ class PetServiceConfigTest {
         val ledger = SqliteAccountLedger(":memory:")
         val (svc, _) = service(ledger)
         assertEquals(null, svc.overview("99999"))
+    }
+
+    @Test
+    fun overviewEtagStableAcrossNoopAndChangesOnStateOrConfigUpdate() {
+        val ledger = SqliteAccountLedger(":memory:")
+        val (svc, store) = service(ledger)
+        assertNull(svc.overviewEtag("missing"))
+
+        ledger.upsertAccount(AccountInfo("10099", "nick1", enabled = true))
+        val e1 = svc.overviewEtag("10099")
+        val e2 = svc.overviewEtag("10099")
+        assertEquals(e1, e2)
+
+        store.saveState("10099", PetAccountState(lastAction = "changed"))
+        val e3 = svc.overviewEtag("10099")
+        assertNotEquals(e1, e3)
+
+        svc.updateConfig("10099", PetPolicyConfig(enabled = true, goal = PetGoal.POINTS))
+        val e4 = svc.overviewEtag("10099")
+        assertNotEquals(e3, e4)
     }
 }

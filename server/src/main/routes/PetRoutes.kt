@@ -8,6 +8,7 @@ import io.github.luna.autosinin.server.pet.PetFriendRef
 import io.github.luna.autosinin.server.pet.PetPolicyConfig
 import io.github.luna.autosinin.server.pet.PetService
 import io.github.luna.autosinin.server.toDto
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receiveText
@@ -37,6 +38,14 @@ internal fun Route.registerPetRoutes(
     get("/api/accounts/{uin}/pet") {
         val svc = call.requirePetService(petService) ?: return@get
         val uin = call.parameters["uin"].orEmpty()
+        val etag = svc.overviewEtag(uin)
+            ?: return@get call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
+        call.response.headers.append(HttpHeaders.ETag, etag)
+        call.response.headers.append(HttpHeaders.CacheControl, "no-cache")
+        val ifNoneMatch = call.request.headers[HttpHeaders.IfNoneMatch]
+        if (ifNoneMatch != null && ifNoneMatch.split(',').any { it.trim() == etag || it.trim() == "*" }) {
+            return@get call.respond(HttpStatusCode.NotModified)
+        }
         val overview = svc.overview(uin)
             ?: return@get call.respond(HttpStatusCode.NotFound, ErrorResponse("账号不存在"))
         call.respond(overview.toDto())

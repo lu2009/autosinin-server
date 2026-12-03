@@ -6,6 +6,7 @@ import io.github.luna.autosinin.server.core.TaskRunRecord
 import io.github.luna.autosinin.server.core.TaskState
 import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 宠物状态/配置持久化（替代原项目 SharedPreferences + PrefsXml + 文件锁）。
@@ -14,6 +15,11 @@ import java.util.concurrent.ConcurrentHashMap
  *  - `pet.config.<uin>`：策略 JSON（[PetPolicyConfig]）；
  *  - `pet.state.<uin>`：当日状态 + 长期身份（[PetAccountState]，跨天由 `day` 字段滚动）；
  *  - 任务流水仍走 `task_runs`，taskKey 形如 `pet_cycle` / `pet_claim` / `pet_friend`。
+ *
+ * 性能优化：
+ *  - 写入去重：新值与已持久化快照一致时跳过 JSON 序列化与 SQLite 写入；
+ *  - 周期合批：[withStateBatch] 内多次 [saveState] 仅更新内存缓存，退出时统一落盘 1 次；
+ *  - 版本号：[stateVersion]/[configVersion] 仅在实质变更时递增，供前端/接口做条件缓存。
  */
 class PetLedgerStore(
     private val ledger: AccountLedger,
@@ -29,33 +35,83 @@ class PetLedgerStore(
     fun stateKey(uin: String): String = "pet.state.$uin"
 
     private val configCache = ConcurrentHashMap<String, PetPolicyConfig>()
+    private val persistedConfig = ConcurrentHashMap<String, PetPolicyConfig>()
     private val stateCache = ConcurrentHashMap<String, PetAccountState>()
+    private val persistedState = ConcurrentHashMap<String, PetAccountState>()
+    private val batchDepth = ConcurrentHashMap<String, AtomicInteger>()
+    private val configVersions = ConcurrentHashMap<String, Long>()
+    private val stateVersions = ConcurrentHashMap<String, Long>()
+
+    fun configVersion(uin: String): Long = configVersions[uin] ?: 0L
+
+    fun stateVersion(uin: String): Long = stateVersions[uin] ?: 0L
 
     fun loadConfig(uin: String): PetPolicyConfig = configCache.computeIfAbsent(uin) {
         val raw = ledger.getState(configKey(uin)) ?: return@computeIfAbsent PetPolicyConfig()
-        runCatching { json.decodeFromString(PetPolicyConfig.serializer(), raw) }
+        val decoded = runCatching { json.decodeFromString(PetPolicyConfig.serializer(), raw) }
             .onFailure { ServerLog.w(TAG, "uin=$uin 宠物配置解析失败，回退默认：${it.message}") }
             .getOrDefault(PetPolicyConfig())
             .sanitized()
+        persistedConfig[uin] = decoded
+        decoded
     }
 
     fun saveConfig(uin: String, config: PetPolicyConfig) {
         val clean = config.sanitized()
-        configCache[uin] = clean
+        val prev = configCache.put(uin, clean)
+        if (prev != clean) {
+            configVersions.compute(uin) { _, v -> (v ?: 0L) + 1L }
+        }
+        if (persistedConfig[uin] == clean) return
         ledger.setState(configKey(uin), json.encodeToString(PetPolicyConfig.serializer(), clean))
+        persistedConfig[uin] = clean
     }
 
     fun loadState(uin: String): PetAccountState = stateCache.computeIfAbsent(uin) {
         val raw = ledger.getState(stateKey(uin)) ?: return@computeIfAbsent PetAccountState()
-        runCatching { json.decodeFromString(PetAccountState.serializer(), raw) }
+        val decoded = runCatching { json.decodeFromString(PetAccountState.serializer(), raw) }
             .onFailure { ServerLog.w(TAG, "uin=$uin 宠物状态解析失败，重置：${it.message}") }
             .getOrDefault(PetAccountState())
             .migrated()
+            .compacted()
+        persistedState[uin] = decoded
+        decoded
     }
 
     fun saveState(uin: String, state: PetAccountState) {
-        stateCache[uin] = state
-        ledger.setState(stateKey(uin), json.encodeToString(PetAccountState.serializer(), state))
+        val prev = stateCache.put(uin, state)
+        if (prev != state) {
+            stateVersions.compute(uin) { _, v -> (v ?: 0L) + 1L }
+        }
+        if ((batchDepth[uin]?.get() ?: 0) > 0) return
+        flushState(uin)
+    }
+
+    /**
+     * 按 uin 合并本批次内的多次 [saveState]，仅在退出最外层批次时落盘一次 SQLite。
+     * 期间 [loadState] 始终读取最新内存状态，且抛异常也会在 finally 中刷盘防丢状态。
+     */
+    fun <T> withStateBatch(uin: String, block: () -> T): T {
+        val depth = batchDepth.computeIfAbsent(uin) { AtomicInteger(0) }
+        depth.incrementAndGet()
+        return try {
+            block()
+        } finally {
+            if (depth.decrementAndGet() <= 0) {
+                batchDepth.remove(uin, depth)
+                flushState(uin)
+            }
+        }
+    }
+
+    /** 将 [uin] 当前内存态刷盘（若与上次落盘态一致则跳过）。 */
+    fun flushState(uin: String) {
+        val latest = stateCache[uin] ?: return
+        if (persistedState[uin] == latest) return
+        val t0 = System.nanoTime()
+        ledger.setState(stateKey(uin), json.encodeToString(PetAccountState.serializer(), latest))
+        persistedState[uin] = latest
+        PetPerfStats.recordStateWrite((System.nanoTime() - t0) / 1_000_000L)
     }
 
     /** 记一条宠物执行流水（控制台「活动与日志」直接可见）。 */

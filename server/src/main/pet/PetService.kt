@@ -53,6 +53,25 @@ class PetService(
 ) {
     private val manualInFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /**
+     * 计算轻量级 Overview ETag（不序列化 PetAccountState），用于 GET /api/accounts/{uin}/pet 条件缓存（304）。
+     * 刻意排除每 3 秒跳动的 scheduler.lastTickAtMs，确保状态未变时 ETag 稳定。
+     */
+    fun overviewEtag(uin: String): String? {
+        val account = ledger.getAccount(uin) ?: return null
+        val (stage, window) = windowStage(uin)
+        val sched = scheduler.status()
+        val sv = store.stateVersion(uin)
+        val cv = store.configVersion(uin)
+        val on = if (isOnline(uin)) 1 else 0
+        val winEnd = windowEndAt(uin)
+        val stale = runner.netStaleAt(uin)
+        val nickHash = account.nickname.hashCode()
+        val winHash = (stage.hashCode() * 31 + window.hashCode())
+        val schedHash = listOf(sched.enabled, sched.running, sched.lastCycleUin, sched.lastCycleAtMs, sched.accountsInFlight).hashCode()
+        return "W/\"pet-$uin-s$sv-c$cv-o$on-w$winHash-e$winEnd-n$stale-k$nickHash-d$schedHash\""
+    }
+
     fun overview(uin: String): PetOverview? {
         val account = ledger.getAccount(uin) ?: return null
         val cfg = store.loadConfig(uin)

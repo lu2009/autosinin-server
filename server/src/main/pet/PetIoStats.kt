@@ -63,3 +63,51 @@ class PetNetHealth(private val threshold: Int = 2) {
 
     fun staleAt(uin: String): Long = staleAtByUin[uin]?.get() ?: 0L
 }
+
+/**
+ * 宠物性能可观测计数器（DP 求解命中/耗时 + SQLite 状态写盘次数/耗时），
+ * 支持在单轮巡检前后做快照差值，零侵入输出到任务流水日志。
+ */
+object PetPerfStats {
+    data class Snap(
+        val dpCacheHits: Long = 0L,
+        val dpCacheMisses: Long = 0L,
+        val dpSolveMs: Long = 0L,
+        val stateWrites: Long = 0L,
+        val stateWriteMs: Long = 0L,
+    ) {
+        operator fun minus(o: Snap): Snap = Snap(
+            dpCacheHits = (dpCacheHits - o.dpCacheHits).coerceAtLeast(0L),
+            dpCacheMisses = (dpCacheMisses - o.dpCacheMisses).coerceAtLeast(0L),
+            dpSolveMs = (dpSolveMs - o.dpSolveMs).coerceAtLeast(0L),
+            stateWrites = (stateWrites - o.stateWrites).coerceAtLeast(0L),
+            stateWriteMs = (stateWriteMs - o.stateWriteMs).coerceAtLeast(0L),
+        )
+    }
+
+    private val dpCacheHits = AtomicLong(0L)
+    private val dpCacheMisses = AtomicLong(0L)
+    private val dpSolveMs = AtomicLong(0L)
+    private val stateWrites = AtomicLong(0L)
+    private val stateWriteMs = AtomicLong(0L)
+
+    fun recordDpHit() { dpCacheHits.incrementAndGet() }
+
+    fun recordDpSolve(elapsedMs: Long) {
+        dpCacheMisses.incrementAndGet()
+        dpSolveMs.addAndGet(elapsedMs.coerceAtLeast(0L))
+    }
+
+    fun recordStateWrite(elapsedMs: Long) {
+        stateWrites.incrementAndGet()
+        stateWriteMs.addAndGet(elapsedMs.coerceAtLeast(0L))
+    }
+
+    fun snap(): Snap = Snap(
+        dpCacheHits = dpCacheHits.get(),
+        dpCacheMisses = dpCacheMisses.get(),
+        dpSolveMs = dpSolveMs.get(),
+        stateWrites = stateWrites.get(),
+        stateWriteMs = stateWriteMs.get(),
+    )
+}

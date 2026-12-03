@@ -6,6 +6,7 @@ import io.github.luna.autosinin.protocol.pet.PetProto
 import io.github.luna.autosinin.protocol.pet.SceneOption
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.Semaphore
 
 /** 当前账号本次读数下的可选目录（全部来自服务器实时读数，不落盘）。 */
 data class PetCatalog(
@@ -48,6 +49,68 @@ data class PetDecision(
 object PetPlanner {
 
     const val STUDY_TIE_BREAK = 1.05
+
+    private const val SOLVE_CACHE_MAX_SIZE = 64
+    private const val SOLVE_CACHE_TTL_MS = 5 * 60_000L
+
+    /** 限制重 CPU DP 求解器同时并发数，防止多账号同时到期打满 CPU 与 IO 线程池。 */
+    private val solveSemaphore = Semaphore(2, true)
+
+    private data class CachedPlan(
+        val plan: PetOptimalPlanner.Plan,
+        val cachedAtMs: Long,
+    )
+
+    private val solveCacheLock = Any()
+    private val solveCache = object : LinkedHashMap<PetOptimalPlanner.Input, CachedPlan>(
+        SOLVE_CACHE_MAX_SIZE + 1,
+        0.75f,
+        true,
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<PetOptimalPlanner.Input, CachedPlan>?): Boolean =
+            size > SOLVE_CACHE_MAX_SIZE
+    }
+
+    internal fun clearSolveCache() {
+        synchronized(solveCacheLock) { solveCache.clear() }
+    }
+
+    internal fun solveCacheSize(): Int = synchronized(solveCacheLock) { solveCache.size }
+
+    private fun solveCached(
+        input: PetOptimalPlanner.Input,
+        nowMs: Long,
+        timeBudgetMs: Long = 3000L,
+    ): PetOptimalPlanner.Plan? {
+        synchronized(solveCacheLock) {
+            val hit = solveCache[input]
+            if (hit != null && nowMs >= hit.cachedAtMs && nowMs - hit.cachedAtMs <= SOLVE_CACHE_TTL_MS) {
+                PetPerfStats.recordDpHit()
+                return hit.plan
+            }
+        }
+        solveSemaphore.acquire()
+        try {
+            synchronized(solveCacheLock) {
+                val hit = solveCache[input]
+                if (hit != null && nowMs >= hit.cachedAtMs && nowMs - hit.cachedAtMs <= SOLVE_CACHE_TTL_MS) {
+                    PetPerfStats.recordDpHit()
+                    return hit.plan
+                }
+            }
+            val t0 = System.nanoTime()
+            val solved = PetOptimalPlanner.solve(input, timeBudgetMs = timeBudgetMs)
+            PetPerfStats.recordDpSolve((System.nanoTime() - t0) / 1_000_000L)
+            if (solved != null) {
+                synchronized(solveCacheLock) {
+                    solveCache[input] = CachedPlan(solved, nowMs)
+                }
+            }
+            return solved
+        } finally {
+            solveSemaphore.release()
+        }
+    }
 
     fun choose(
         cfg: PetPolicyConfig,
@@ -210,7 +273,7 @@ object PetPlanner {
             soapPrice = cfg.soapPrice,
             endMin = endMin,
         )
-        val plan = runCatching { PetOptimalPlanner.solve(input, timeBudgetMs = 3000) }.getOrNull() ?: return null
+        val plan = runCatching { solveCached(input, nowMs = nowMs, timeBudgetMs = 3000L) }.getOrNull() ?: return null
         val act = plan.first ?: return PetDecision(PetActionKind.IDLE, "最优调度：今天没有划算的可行安排")
 
         val matchedCourse = if (act.kind == PetOptimalPlanner.ActKind.STUDY) {

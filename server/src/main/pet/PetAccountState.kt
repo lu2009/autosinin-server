@@ -1251,6 +1251,59 @@ data class PetAccountState(
             windowWrappedDay = "",
             consecutiveFailures = 0,
             lastAction = "跨天重置 ${this.day}→$day @$nowMs",
+        ).compacted()
+    }
+
+    /**
+     * 长期运行容量兜底裁剪：将所有集合字段收敛到安全硬上限，防止单账号 JSON 体积无限膨胀。
+     * 若全部字段已在上限内则直接返回 this（零分配）。
+     */
+    fun compacted(): PetAccountState {
+        val withinBounds =
+            settledStoryIds.size <= MAX_SETTLED_IDS &&
+                startedStoryIds.size <= MAX_STARTED_IDS &&
+                countedStoryIds.size <= MAX_COUNTED_IDS &&
+                claimedCoinBags.size <= MAX_CLAIMED_BAGS &&
+                timeline.size <= MAX_TIMELINE &&
+                goldCurve.size <= MAX_GOLD_CURVE_POINTS &&
+                ledger.size <= MAX_LEDGER_ROWS &&
+                pkHistory.size <= MAX_PK_HISTORY &&
+                pkExcludedUins.size <= MAX_PK_EXCLUDED &&
+                alerts.size <= MAX_ALERTS &&
+                dismissedAlerts.size <= MAX_DISMISSED_ALERTS &&
+                rewardSamples.size <= MAX_REWARD_SAMPLES &&
+                rewardHistory.size <= MAX_REWARD_HISTORY &&
+                advTripSamples.size <= MAX_ADV_TRIP_SAMPLES &&
+                friendRoster.size <= MAX_FRIEND_ROSTER &&
+                friendMeta.size <= MAX_FRIEND_META &&
+                sparkRoster.size <= MAX_SPARK_ROSTER &&
+                sparkLastPokedDay.size <= MAX_SPARK_LAST_POKED &&
+                sparkHistory.size <= MAX_SPARK_HISTORY &&
+                sparkFriendHistory.size <= MAX_SPARK_FRIEND_HISTORY &&
+                reportHistory.size <= MAX_REPORT_HISTORY
+        if (withinBounds) return this
+        return copy(
+            settledStoryIds = settledStoryIds.takeLast(MAX_SETTLED_IDS),
+            startedStoryIds = startedStoryIds.takeLast(MAX_STARTED_IDS),
+            countedStoryIds = countedStoryIds.takeLast(MAX_COUNTED_IDS),
+            claimedCoinBags = claimedCoinBags.takeLast(MAX_CLAIMED_BAGS),
+            timeline = timeline.takeLast(MAX_TIMELINE),
+            goldCurve = goldCurve.takeLast(MAX_GOLD_CURVE_POINTS),
+            ledger = ledger.takeLast(MAX_LEDGER_ROWS),
+            pkHistory = pkHistory.takeLast(MAX_PK_HISTORY),
+            pkExcludedUins = pkExcludedUins.takeLast(MAX_PK_EXCLUDED),
+            alerts = alerts.takeLast(MAX_ALERTS),
+            dismissedAlerts = dismissedAlerts.takeLast(MAX_DISMISSED_ALERTS),
+            rewardSamples = if (rewardSamples.size <= MAX_REWARD_SAMPLES) rewardSamples else rewardSamples.entries.toList().takeLast(MAX_REWARD_SAMPLES).associate { it.key to it.value },
+            rewardHistory = rewardHistory.takeLast(MAX_REWARD_HISTORY),
+            advTripSamples = if (advTripSamples.size <= MAX_ADV_TRIP_SAMPLES) advTripSamples else advTripSamples.entries.toList().takeLast(MAX_ADV_TRIP_SAMPLES).associate { it.key to it.value },
+            friendRoster = friendRoster.take(MAX_FRIEND_ROSTER),
+            friendMeta = if (friendMeta.size <= MAX_FRIEND_META) friendMeta else friendMeta.entries.toList().takeLast(MAX_FRIEND_META).associate { it.key to it.value },
+            sparkRoster = sparkRoster.take(MAX_SPARK_ROSTER),
+            sparkLastPokedDay = if (sparkLastPokedDay.size <= MAX_SPARK_LAST_POKED) sparkLastPokedDay else sparkLastPokedDay.entries.toList().takeLast(MAX_SPARK_LAST_POKED).associate { it.key to it.value },
+            sparkHistory = sparkHistory.takeLast(MAX_SPARK_HISTORY),
+            sparkFriendHistory = sparkFriendHistory.takeLast(MAX_SPARK_FRIEND_HISTORY),
+            reportHistory = reportHistory.takeLast(MAX_REPORT_HISTORY),
         )
     }
 
@@ -1262,5 +1315,19 @@ data class PetAccountState(
         const val MAX_COUNTED_IDS = 100
         const val MAX_GOLD_CURVE_POINTS = 160
         const val MAX_LEDGER_ROWS = 300
+        const val MAX_PK_HISTORY = 50
+        const val MAX_PK_EXCLUDED = 500
+        const val MAX_ALERTS = 20
+        const val MAX_DISMISSED_ALERTS = 200
+        const val MAX_REWARD_SAMPLES = 128
+        const val MAX_REWARD_HISTORY = 200
+        const val MAX_ADV_TRIP_SAMPLES = 96
+        const val MAX_FRIEND_ROSTER = 2000
+        const val MAX_FRIEND_META = 2000
+        const val MAX_SPARK_ROSTER = 1000
+        const val MAX_SPARK_LAST_POKED = 1000
+        const val MAX_SPARK_HISTORY = 60
+        const val MAX_SPARK_FRIEND_HISTORY = 500
+        const val MAX_REPORT_HISTORY = 30
     }
 }

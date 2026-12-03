@@ -60,7 +60,9 @@ class PetCycleRunner(
     fun netStaleAt(uin: String): Long = netHealth.staleAt(uin)
 
     override fun runOnce(uin: String, trigger: String): PetCycleOutcome =
-        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock { runOnceLocked(uin, trigger) }
+        uinLocks.computeIfAbsent(uin) { ReentrantLock() }.withLock {
+            store.withStateBatch(uin) { runOnceLocked(uin, trigger) }
+        }
 
     fun refreshCatalogNow(uin: String): PetCatalogSnapshot? = scheduleResolver.refreshCatalogNow(uin)
 
@@ -209,6 +211,8 @@ class PetCycleRunner(
 
     private fun runOnceLocked(uin: String, trigger: String): PetCycleOutcome {
         val startedAt = clock()
+        val ioBefore = PetIoStats.snap()
+        val perfBefore = PetPerfStats.snap()
         val cfg = store.loadConfig(uin)
         if (!cfg.enabled && trigger != "manual") {
             return PetCycleOutcome(uin, ok = true, skipped = true, detail = "宠物托管未开启（配置 enabled=false）", durationMs = 0)
@@ -336,6 +340,29 @@ class PetCycleRunner(
             lastAction = meaningful.lastOrNull()?.take(200) ?: state.lastAction,
         )
         store.saveState(uin, state)
+        store.flushState(uin)
+        val ioDelta = PetIoStats.snap() - ioBefore
+        val perfDelta = PetPerfStats.snap() - perfBefore
+        val perfTag = buildString {
+            append("[io=R")
+            append(ioDelta.readOk + ioDelta.readFail)
+            append("/W")
+            append(ioDelta.writeOk + ioDelta.writeEmpty + ioDelta.writeTimeout)
+            if (perfDelta.dpCacheHits > 0L || perfDelta.dpCacheMisses > 0L) {
+                append(" dp=")
+                append(perfDelta.dpSolveMs)
+                append("ms(")
+                append(perfDelta.dpCacheHits)
+                append("h/")
+                append(perfDelta.dpCacheMisses)
+                append("m)")
+            }
+            append(" save=")
+            append(perfDelta.stateWrites)
+            append("/")
+            append(perfDelta.stateWriteMs)
+            append("ms]")
+        }
         if (cfg.notifyWebhookEnabled && cfg.notifyWebhookUrl.isNotBlank()) {
             state.alerts
                 .filter { "${it.id}|${it.incident}" !in initialAlertKeys }
@@ -343,7 +370,9 @@ class PetCycleRunner(
         }
         val detail = buildString {
             append(if (fatal == null) "ok" else "failed: ${fatal.message?.take(120)}")
-            if (actions.isNotEmpty()) append(" | ").append(actions.joinToString(" → ").take(420))
+            if (actions.isNotEmpty()) append(" | ").append(actions.joinToString(" → ").take(360))
+            append(" ")
+            append(perfTag)
         }
         store.recordRun(
             uin = uin,

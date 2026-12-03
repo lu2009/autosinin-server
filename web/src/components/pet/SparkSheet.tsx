@@ -136,10 +136,20 @@ export function SparkSheet({
     });
   }, [roster, friendsQuery.data, listMode, listSet, pokedSet]);
 
-  const litCount = rows.filter((r) => r.stage === 'LIT' && !r.blocked).length;
-  const rekindleCount = rows.filter((r) => r.stage === 'REKINDLE' && !r.blocked).length;
-  const targetRows = rows.filter((r) => !r.blocked);
-  const pokedTargetCount = targetRows.filter((r) => r.pokedToday).length;
+  const { litCount, rekindleCount, targetRows, pokedTargetCount } = useMemo(() => {
+    let lit = 0;
+    let rekindle = 0;
+    let poked = 0;
+    const targets: SparkRowModel[] = [];
+    for (const r of rows) {
+      if (r.blocked) continue;
+      targets.push(r);
+      if (r.stage === 'LIT') lit++;
+      else if (r.stage === 'REKINDLE') rekindle++;
+      if (r.pokedToday) poked++;
+    }
+    return { litCount: lit, rekindleCount: rekindle, targetRows: targets, pokedTargetCount: poked };
+  }, [rows]);
 
   const attention = useMemo(() => {
     const rekindles = rows
@@ -172,24 +182,33 @@ export function SparkSheet({
     return [...base].sort((a, b) => b.days - a.days || a.nick.localeCompare(b.nick));
   }, [rows, allQuery, allChip, allSort]);
 
-  const groups = [...new Set((friendsQuery.data ?? []).map((f) => f.group).filter(Boolean))];
   const [groupFilter, setGroupFilter] = useState('');
-  const groupFriends = (friendsQuery.data ?? []).filter((f) => groupFilter !== '' && f.group === groupFilter);
-  const groupPokeTargets = groupFriends
-    .filter((f) => {
-      const inList = listSet.has(f.uin);
-      const blocked = listMode === 'wl' ? !inList : inList;
-      return !blocked && !pokedSet.has(f.uin);
-    })
-    .map((f) => f.uin);
+  const groups = useMemo(
+    () => [...new Set((friendsQuery.data ?? []).map((f) => f.group).filter(Boolean))],
+    [friendsQuery.data],
+  );
+  const groupFriends = useMemo(
+    () => (friendsQuery.data ?? []).filter((f) => groupFilter !== '' && f.group === groupFilter),
+    [friendsQuery.data, groupFilter],
+  );
+  const groupPokeTargets = useMemo(
+    () =>
+      groupFriends
+        .filter((f) => {
+          const inList = listSet.has(f.uin);
+          const blocked = listMode === 'wl' ? !inList : inList;
+          return !blocked && !pokedSet.has(f.uin);
+        })
+        .map((f) => f.uin),
+    [groupFriends, listSet, listMode, pokedSet],
+  );
 
-  const historyRows = (pet.sparkFriendHistory ?? [])
-    .filter((h) => !historyOnlyRisk || h.atRisk)
-    .filter((h) => {
-      const q = historyQuery.trim().toLowerCase();
-      return q === '' || h.nick.toLowerCase().includes(q) || h.uin.includes(q);
-    })
-    .reverse();
+  const historyRows = useMemo(() => {
+    const q = historyQuery.trim().toLowerCase();
+    return (pet.sparkFriendHistory ?? [])
+      .filter((h) => (!historyOnlyRisk || h.atRisk) && (q === '' || h.nick.toLowerCase().includes(q) || h.uin.includes(q)))
+      .reverse();
+  }, [pet.sparkFriendHistory, historyOnlyRisk, historyQuery]);
 
   const renderRow = (r: SparkRowModel) => {
     const tint = stageTint(r);
