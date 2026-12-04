@@ -91,13 +91,19 @@ export function saveApiToken(token: string): void {
   }
 }
 
-export function authHeaders(existing?: HeadersInit): Headers {
-  const headers = new Headers(existing);
-  const token = readApiToken();
-  if (token && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${token}`);
+export function authHeaders(existing?: HeadersInit): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (existing) {
+    new Headers(existing).forEach((value, key) => {
+      result[key] = value;
+    });
   }
-  return headers;
+  const token = readApiToken();
+  const hasAuth = Object.keys(result).some((k) => k.toLowerCase() === 'authorization');
+  if (token && !hasAuth) {
+    result.Authorization = `Bearer ${token}`;
+  }
+  return result;
 }
 
 export function extractErrorMessage(data: unknown, status: number): string {

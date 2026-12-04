@@ -87,14 +87,13 @@ export function ServerConfigDialog({
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
     try {
-      const headers = new Headers();
+      const headers: Record<string, string> = {};
       if (trimmedToken) {
-        headers.set('Authorization', `Bearer ${trimmedToken}`);
+        headers.Authorization = `Bearer ${trimmedToken}`;
       }
       const res = await fetch(`${normalized}/health`, {
         headers,
         signal: controller.signal,
-        cache: 'no-store',
       });
       if (res.status === 401 || res.status === 403) {
         setError('鉴权失败（401/403），请检查 API Token');

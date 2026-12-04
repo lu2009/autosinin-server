@@ -86,9 +86,13 @@ export function useAppNavigation(accounts: AccountDto[]) {
     } else if (activeAccount?.uin) {
       params.set('uin', activeAccount.uin);
     }
-    const qs = params.toString();
-    const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
-    window.history.replaceState(null, '', nextUrl);
+    try {
+      const qs = params.toString();
+      const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+      window.history.replaceState(null, '', nextUrl);
+    } catch {
+      // ignore history errors in restricted WebView / file: protocol
+    }
   }, [activeTab, activeAccount?.uin]);
 
   return {

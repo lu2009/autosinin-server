@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api, type AccountDto, type HealthDto, type SchedulerDto, type SignHealthDto } from '../api';
 import type { AccountTabKey } from '../hooks/useAppNavigation';
+import { copyText } from '../lib/clipboard';
 import { queryKeys } from '../lib/queryKeys';
 import { QqAvatar } from './QqAvatar';
 import { Badge } from './ui/Badge';
@@ -471,12 +472,10 @@ export function GlobalOverview({
                 size="sm"
                 icon={copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(logs.slice(-40).join('\n'));
+                  const ok = await copyText(logs.slice(-40).join('\n'));
+                  if (ok) {
                     setCopied(true);
-                    setTimeout(() => setCopied(false), 1800);
-                  } catch {
-                    // ignore
+                    window.setTimeout(() => setCopied(false), 1800);
                   }
                 }}
               >

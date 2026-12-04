@@ -171,8 +171,12 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
 
   const enableNotify = async () => {
     if (typeof Notification === 'undefined') return;
-    const res = await Notification.requestPermission();
-    setNotifyGranted(res === 'granted');
+    try {
+      const res = await Notification.requestPermission();
+      setNotifyGranted(res === 'granted');
+    } catch {
+      // ignore unsupported Notification permission in WebView
+    }
   };
 
   const sparkUnpoked = (pet.sparkRoster ?? []).filter(

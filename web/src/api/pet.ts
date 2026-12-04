@@ -33,7 +33,7 @@ async function fetchPetOverviewConditional(uin: string): Promise<PetOverviewDto>
   const cached = petOverviewCache.get(uin);
   const headers = authHeaders();
   if (cached?.etag) {
-    headers.set('If-None-Match', cached.etag);
+    headers['If-None-Match'] = cached.etag;
   }
   try {
     const res = await fetch(resolveApiUrl(path), { headers, cache: 'no-store' });

@@ -3,8 +3,12 @@ import { useCallback, useEffect, useState } from 'react';
 export type ThemeMode = 'light' | 'dark';
 
 function readInitialTheme(): ThemeMode {
-  const saved = localStorage.getItem('autosinin-theme');
-  if (saved === 'light' || saved === 'dark') return saved;
+  try {
+    const saved = localStorage.getItem('autosinin-theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // ignore storage errors
+  }
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
@@ -13,7 +17,11 @@ export function useTheme() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem('autosinin-theme', theme);
+    try {
+      localStorage.setItem('autosinin-theme', theme);
+    } catch {
+      // ignore storage errors
+    }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
       meta.setAttribute('content', theme === 'dark' ? '#000000' : '#f5f5f7');
