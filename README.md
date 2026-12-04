@@ -1,6 +1,12 @@
-# autosinin-server
+<p align="center">
+  <img src="web/public/icon-512.png" alt="AutoSinin Icon" width="112" height="112" />
+</p>
 
-基于 Kotlin、Ktor 与 SQLite 的 QQ 自动化任务服务，提供账号登录与会话管理、定时任务、QQ 宠物托管以及 Web 管理台。服务端通过独立签名服务建立 QQ 会话，不依赖 Android 真机或 Xposed 宿主。
+<h1 align="center">autosinin-server</h1>
+
+<p align="center">
+  基于 Kotlin、Ktor 与 SQLite 的 QQ 自动化任务服务，提供账号登录与会话管理、定时任务、QQ 宠物托管以及液态玻璃风格 Web / PWA / 移动端管理台。服务端通过独立签名服务建立 QQ 会话，不依赖 Android 真机或 Xposed 宿主。
+</p>
 
 ## 功能概览
 
