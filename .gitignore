@@ -1,10 +1,20 @@
+# Gradle & JVM
 .gradle/
 build/
 .idea/
 *.iml
+
+# Frontend & Node
+node_modules/
 dist/
-.DS_Store
+*.tsbuildinfo
+.vite/
+
+# Environment & Local Data
 .env
+.env.*
+!.env.example
+*.local
 *.db
 *.sqlite
 *.log
@@ -12,7 +22,28 @@ dist/
 data/*
 !data/qsign/
 *.session.json
-node_modules/
 
-# TypeScript 增量编译缓存（tsc -b 生成）
-*.tsbuildinfo
+# Capacitor / Native App (Android & iOS)
+# 若需把自定义原生代码纳入版本控制，可注释掉以下两行
+web/android/
+web/ios/
+dist-app/
+*.apk
+*.aab
+*.ipa
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+local.properties
+Pods/
+DerivedData/
+xcuserdata/
+
+# Tauri
+src-tauri/target/
+
+# OS & Temp Patches
+.DS_Store
+Thumbs.db
+*.patch

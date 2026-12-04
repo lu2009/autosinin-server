@@ -1,4 +1,64 @@
 const API_TOKEN_STORAGE_KEY = 'autosinin-api-token';
+const API_BASE_STORAGE_KEY = 'autosinin-api-base';
+
+export function isNativeShell(): boolean {
+  try {
+    const w = window as unknown as {
+      Capacitor?: { isNativePlatform?: () => boolean };
+      __TAURI_INTERNALS__?: unknown;
+      __TAURI__?: unknown;
+    };
+    if (w.Capacitor?.isNativePlatform?.() || w.Capacitor) return true;
+    if (w.__TAURI_INTERNALS__ || w.__TAURI__) return true;
+    const proto = window.location.protocol;
+    return proto === 'capacitor:' || proto === 'tauri:' || proto === 'file:';
+  } catch {
+    return false;
+  }
+}
+
+function normalizeBaseUrl(raw: string): string {
+  return raw.trim().replace(/\/+$/, '');
+}
+
+export function readApiBaseUrl(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('server')?.trim();
+    if (fromUrl) {
+      const normalized = normalizeBaseUrl(fromUrl);
+      localStorage.setItem(API_BASE_STORAGE_KEY, normalized);
+      params.delete('server');
+      const qs = params.toString();
+      const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+      window.history.replaceState(null, '', nextUrl);
+      return normalized;
+    }
+    return normalizeBaseUrl(localStorage.getItem(API_BASE_STORAGE_KEY) ?? '');
+  } catch {
+    return '';
+  }
+}
+
+export function saveApiBaseUrl(url: string): void {
+  try {
+    const normalized = normalizeBaseUrl(url);
+    if (normalized) {
+      localStorage.setItem(API_BASE_STORAGE_KEY, normalized);
+    } else {
+      localStorage.removeItem(API_BASE_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function resolveApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = readApiBaseUrl();
+  if (!base) return path;
+  return `${base}${path.startsWith('/') ? path : `/${path}`}`;
+}
 
 export function readApiToken(): string {
   try {
@@ -15,6 +75,19 @@ export function readApiToken(): string {
     return localStorage.getItem(API_TOKEN_STORAGE_KEY)?.trim() ?? '';
   } catch {
     return '';
+  }
+}
+
+export function saveApiToken(token: string): void {
+  try {
+    const trimmed = token.trim();
+    if (trimmed) {
+      localStorage.setItem(API_TOKEN_STORAGE_KEY, trimmed);
+    } else {
+      localStorage.removeItem(API_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
   }
 }
 
@@ -45,10 +118,13 @@ export async function parseResponseBody(res: Response): Promise<unknown> {
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { ...init, headers: authHeaders(init?.headers) });
+  const res = await fetch(resolveApiUrl(path), { ...init, headers: authHeaders(init?.headers) });
   const data = await parseResponseBody(res);
   if (!res.ok) {
     throw new Error(extractErrorMessage(data, res.status));
+  }
+  if (typeof data === 'string' && /^\s*(<!doctype\s+html|<html)/i.test(data)) {
+    throw new Error('接口返回了网页而非 JSON 数据，请检查后端服务器地址配置');
   }
   return data as T;
 }
@@ -78,6 +154,10 @@ export function patchJson<T>(path: string, body: unknown): Promise<T> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+}
+
+export function deleteJson<T>(path: string): Promise<T> {
+  return request<T>(path, { method: 'DELETE' });
 }
 
 export function qqAvatarUrl(uin: string, size = 100): string {

@@ -14,6 +14,10 @@ export function useTheme() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('autosinin-theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#000000' : '#f5f5f7');
+    }
   }, [theme]);
 
   const toggleTheme = useCallback(() => {

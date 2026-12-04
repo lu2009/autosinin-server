@@ -17,9 +17,16 @@ interface DropdownMenuProps {
   ariaLabel: string;
   items: DropdownItem[];
   align?: 'left' | 'right';
+  triggerClassName?: string;
 }
 
-export function DropdownMenu({ trigger, ariaLabel, items, align = 'right' }: DropdownMenuProps) {
+export function DropdownMenu({
+  trigger,
+  ariaLabel,
+  items,
+  align = 'right',
+  triggerClassName,
+}: DropdownMenuProps) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -89,7 +96,10 @@ export function DropdownMenu({ trigger, ariaLabel, items, align = 'right' }: Dro
         aria-expanded={open}
         aria-haspopup="menu"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[9px] border border-[var(--line-subtle)] bg-[var(--bg-surface)] text-[var(--label-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--label-primary)]"
+        className={
+          triggerClassName ??
+          'inline-flex h-[34px] w-[34px] items-center justify-center rounded-[9px] border border-[var(--line-subtle)] bg-[var(--bg-surface)] text-[var(--label-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--label-primary)]'
+        }
       >
         {trigger}
       </button>
@@ -99,12 +109,11 @@ export function DropdownMenu({ trigger, ariaLabel, items, align = 'right' }: Dro
           <div
             ref={menuRef}
             role="menu"
-            className="animate-sheet-in fixed z-[70] min-w-[232px] overflow-hidden rounded-[14px] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] p-1.5"
+            className="ui-sheet-panel animate-sheet-in fixed z-[70] min-w-[232px] overflow-hidden rounded-[16px] border border-[var(--line-subtle)] p-1.5"
             style={{
               top: pos ? `${pos.top}px` : '-9999px',
               left: pos ? `${pos.left}px` : '-9999px',
               visibility: pos ? 'visible' : 'hidden',
-              boxShadow: 'var(--shadow-sheet)',
             }}
           >
             {items.map((item) => (

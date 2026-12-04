@@ -7,7 +7,7 @@
 - **账号与会话**：通过二维码或 Android 登录流程添加账号；管理登录会话、在线状态、设备资料和票据。
 - **自动化任务**：按计划运行 QQ 等级相关任务，支持任务开关、账号级任务白名单、手动触发和每日任务账本。
 - **QQ 宠物托管**：独立调度宠物巡检、照料和策略任务，可在控制台查看状态、计划及运行记录。
-- **Web 管理台**：前端位于 `web/`，Docker 镜像会构建前端并由 Ktor 服务提供。
+- **Web 管理台与 PWA**：前端位于 `web/`，支持浅/深色主题、PWA 添加到主屏幕，并预留 Capacitor / Tauri 混合 App 远程连接能力；Docker 镜像会自动构建并由 Ktor 服务提供。
 - **持久化与诊断**：账号、会话数据和任务记录保存在数据目录；提供健康检查、服务日志和运行记录接口。
 
 ## 项目结构
@@ -133,6 +133,33 @@ cd web && npm ci && npm run build
 # 生成主服务发行包
 ./gradlew :server:installDist
 ```
+
+## 移动端（PWA 与原生 App 打包）
+
+### PWA（推荐，零打包成本）
+
+Web 管理台已内置完整的 PWA 清单、多尺寸图标、安全区适配与浅/深色状态栏同步：
+
+- **iOS（Safari）**：打开控制台地址 → 点击底部分享按钮 → 选择「添加到主屏幕」。
+- **Android（Chrome / Edge）**：打开控制台地址 → 点击浏览器菜单 → 选择「安装应用」或「添加到主屏幕」。
+
+### 一键打包 Android APK / iOS IPA（Capacitor）
+
+仓库已内置 `web/capacitor.config.ts`（开启 `CapacitorHttp` 绕过跨域 CORS）以及一键出包脚本，脚本会自动安装缺失的 Capacitor 依赖、构建前端、配置局域网 HTTP 放行并输出安装包到 `dist-app/`：
+
+```bash
+# macOS / Linux 一键出 Android APK（产物：dist-app/AutoSinin-android-debug.apk）
+./scripts/build-android.sh          # 或 ./scripts/build-android.sh release
+
+# Windows PowerShell 一键出 Android APK
+.\scripts\build-android.ps1         # 或 .\scripts\build-android.ps1 -Mode release
+
+# macOS 一键出未签名 iOS IPA（产物：dist-app/AutoSinin-ios-unsigned.ipa）
+./scripts/build-ios.sh              # 或 ./scripts/build-ios.sh open（打开 Xcode 真机调试）
+```
+
+- **首次连接后端**：原生壳（`capacitor:` / `tauri:` / `file:`）首次启动且未配置后端地址时，会自动弹出「连接服务器」窗口（支持 `/health` 连通测试与可选 API Token）；配置完成后可随时点击概览页顶栏的服务器图标修改，也支持通过 `?server=https://...&token=...` 自动写入。
+- **Tauri 2**：如改用 Tauri 2 打包全端，直接指向 `web/dist` 即可，前端会自动识别 `tauri:` 协议并跳过 Service Worker 注册。
 
 ## 数据与安全
 

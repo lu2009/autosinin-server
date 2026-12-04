@@ -1,46 +1,16 @@
-import { Suspense, lazy, type ComponentType, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { PetOverviewDto } from '../../api';
 import { queryKeys } from '../../lib/queryKeys';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
+import { DiagnosticsSheet } from './DiagnosticsSheet';
+import { FriendCacheSheet } from './ExtraSheets';
 import { PetDrawerShell } from './PetPrimitives';
+import { PkSheet } from './PkSheet';
+import { ScheduleSheet } from './ScheduleSheet';
+import { SettingsSheet } from './SettingsSheet';
+import { SparkSheet } from './SparkSheet';
 import { type usePetActions } from './usePetActions';
-
-function lazyWithRetry<T extends ComponentType<any>>(
-  loader: () => Promise<{ default: T }>,
-) {
-  return lazy(async () => {
-    try {
-      return await loader();
-    } catch (firstErr) {
-      await new Promise((r) => window.setTimeout(r, 250));
-      try {
-        return await loader();
-      } catch {
-        throw firstErr;
-      }
-    }
-  });
-}
-
-const SettingsSheet = lazyWithRetry(() =>
-  import('./SettingsSheet').then((m) => ({ default: m.SettingsSheet })),
-);
-const DiagnosticsSheet = lazyWithRetry(() =>
-  import('./DiagnosticsSheet').then((m) => ({ default: m.DiagnosticsSheet })),
-);
-const ScheduleSheet = lazyWithRetry(() =>
-  import('./ScheduleSheet').then((m) => ({ default: m.ScheduleSheet })),
-);
-const SparkSheet = lazyWithRetry(() =>
-  import('./SparkSheet').then((m) => ({ default: m.SparkSheet })),
-);
-const PkSheet = lazyWithRetry(() =>
-  import('./PkSheet').then((m) => ({ default: m.PkSheet })),
-);
-const FriendCacheSheet = lazyWithRetry(() =>
-  import('./ExtraSheets').then((m) => ({ default: m.FriendCacheSheet })),
-);
 
 export type ActivePetDrawer = null | 'settings' | 'schedule' | 'spark' | 'pk' | 'diag';
 
@@ -122,13 +92,6 @@ export function PetPanelDrawers({
           }
         >
           <ErrorBoundary resetKey={`${pet.uin}:${drawer}`} compact>
-            <Suspense
-              fallback={
-                <div className="flex flex-1 items-center justify-center text-[13px] text-[var(--label-tertiary)]">
-                  加载中…
-                </div>
-              }
-            >
               {drawer === 'settings' && (
                 <SettingsSheet
                   pet={pet}
@@ -209,20 +172,17 @@ export function PetPanelDrawers({
                   onEnableNotify={enableNotify}
                 />
               )}
-            </Suspense>
           </ErrorBoundary>
         </PetDrawerShell>
       )}
 
       {friendCacheOpen && (
         <ErrorBoundary resetKey={`${pet.uin}:friendCache`} compact onReset={() => setFriendCacheOpen(false)}>
-          <Suspense fallback={null}>
-            <FriendCacheSheet
-              pet={pet}
-              onClose={() => setFriendCacheOpen(false)}
-              onSaved={() => queryClient.invalidateQueries({ queryKey: queryKeys.petFriends(pet.uin) })}
-            />
-          </Suspense>
+          <FriendCacheSheet
+            pet={pet}
+            onClose={() => setFriendCacheOpen(false)}
+            onSaved={() => queryClient.invalidateQueries({ queryKey: queryKeys.petFriends(pet.uin) })}
+          />
         </ErrorBoundary>
       )}
     </>

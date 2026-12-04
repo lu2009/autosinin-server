@@ -1,8 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="28" fill="#2f6f5e"/>
-  <circle cx="64" cy="70" r="34" fill="#f7f5f0"/>
-  <circle cx="50" cy="64" r="5" fill="#2f2a26"/>
-  <circle cx="78" cy="64" r="5" fill="#2f2a26"/>
-  <path d="M52 84q12 10 24 0" stroke="#2f2a26" stroke-width="5" fill="none" stroke-linecap="round"/>
-  <path d="M46 40q10-16 20 0" stroke="#f7f5f0" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0a84ff"/>
+      <stop offset="100%" stop-color="#30b0c7"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/>
+      <stop offset="48%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <rect width="128" height="128" rx="28" fill="url(#sheen)"/>
+  <path d="M64 31c22 0 36 16 36 39 0 21-14 33-36 33S28 91 28 70c0-23 14-39 36-39Z" fill="#ffffff"/>
+  <path d="M46 42q9-14 18-4" stroke="#ffffff" stroke-width="6.5" fill="none" stroke-linecap="round"/>
+  <circle cx="50" cy="67" r="4.8" fill="#1d1d1f"/>
+  <circle cx="78" cy="67" r="4.8" fill="#1d1d1f"/>
+  <path d="M53 84q11 8 22 0" stroke="#1d1d1f" stroke-width="4.5" fill="none" stroke-linecap="round"/>
 </svg>

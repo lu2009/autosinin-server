@@ -26,8 +26,8 @@ export function PetDrawerShell({ onClose, nav, backLabel, onBack, children }: { 
   }, [triggerClose]);
   const hostValue = useMemo<PetDrawerHost>(() => ({ nav, backLabel, onBack, registerClose }), [nav, backLabel, onBack, registerClose]);
   return (
-    <div className="animate-backdrop-in fixed inset-0 z-50 flex justify-end bg-black/30" onClick={triggerClose} role="dialog" aria-modal="true">
-      <div className="animate-drawer-in flex h-full w-full max-w-[480px] flex-col border-l border-[var(--line-subtle)] bg-[var(--bg-elevated)]" style={{ boxShadow: 'var(--shadow-sheet)' }} onClick={(e) => e.stopPropagation()}>
+    <div className="animate-backdrop-in fixed inset-0 z-50 flex justify-end bg-[var(--bg-scrim)] md:p-3" onClick={triggerClose} role="dialog" aria-modal="true">
+      <div className="ui-sheet-panel animate-drawer-in flex h-full w-full max-w-[480px] flex-col overflow-hidden border-l border-[var(--line-subtle)] md:rounded-[22px] md:border" onClick={(e) => e.stopPropagation()}>
         <PetDrawerHostContext.Provider value={hostValue}>{children}</PetDrawerHostContext.Provider>
       </div>
     </div>
@@ -98,7 +98,7 @@ export function PetSheet({
           <button
             type="button"
             onClick={onClose}
-            className="grid h-8 w-8 place-items-center rounded-full bg-[var(--bg-sunken)] text-[var(--label-secondary)] transition-colors hover:text-[var(--label-primary)]"
+            className="grid h-8 w-8 place-items-center rounded-full bg-[var(--bg-sunken)] text-[var(--label-secondary)] transition-all hover:bg-[var(--bg-hover)] hover:text-[var(--label-primary)] active:scale-95"
             aria-label="关闭"
           >
             <X className="h-4 w-4" />

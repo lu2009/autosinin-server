@@ -31,14 +31,13 @@ export function ToastContainer({ items, onDismiss }: ToastContainerProps) {
   if (items.length === 0) return null;
 
   return (
-    <div className="pointer-events-none fixed right-4 bottom-4 z-[80] flex max-w-sm flex-col gap-2">
+    <div className="pointer-events-none fixed right-4 bottom-[calc(88px+env(safe-area-inset-bottom))] z-[80] flex max-w-sm flex-col gap-2 md:bottom-24">
       {items.map((item) => {
         const Icon = TONE_ICON[item.tone];
         return (
           <div
             key={item.id}
-            className="animate-sheet-in pointer-events-auto flex items-center gap-2.5 rounded-[14px] border border-[var(--line-strong)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-[13px] font-medium"
-            style={{ boxShadow: 'var(--shadow-sheet)' }}
+            className="ui-glass-toast animate-sheet-in pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 text-[13px] font-medium"
           >
             <Icon className="h-4 w-4 shrink-0" style={{ color: TONE_COLOR[item.tone] }} />
             <span className="min-w-0 flex-1 leading-snug text-[var(--label-primary)]">

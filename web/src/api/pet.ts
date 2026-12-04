@@ -5,6 +5,7 @@ import {
   postJson,
   putJson,
   request,
+  resolveApiUrl,
 } from './client';
 import type { RunAcceptedDto } from './accountTypes';
 import type {
@@ -30,7 +31,7 @@ async function fetchPetOverviewConditional(uin: string): Promise<PetOverviewDto>
   if (cached?.etag) {
     headers.set('If-None-Match', cached.etag);
   }
-  const res = await fetch(path, { headers, cache: 'no-store' });
+  const res = await fetch(resolveApiUrl(path), { headers, cache: 'no-store' });
   if (res.status === 304 && cached) {
     return cached.data;
   }

@@ -36,14 +36,13 @@ export function ConfirmDialog({
 
   return (
     <div
-      className="animate-backdrop-in fixed inset-0 z-[75] flex items-center justify-center bg-black/35 p-4"
+      className="animate-backdrop-in fixed inset-0 z-[75] flex items-center justify-center bg-[var(--bg-scrim)] p-4"
       onClick={onCancel}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="ui-surface animate-sheet-in w-full max-w-sm bg-[var(--bg-elevated)] p-5"
-        style={{ boxShadow: 'var(--shadow-sheet)' }}
+        className="ui-glass-dialog animate-sheet-in w-full max-w-sm p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3">

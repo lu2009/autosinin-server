@@ -38,17 +38,19 @@ export function Sheet({
   if (variant === 'modal') {
     return (
       <div
-        className={`animate-backdrop-in fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/35 p-4`}
+        className={`animate-backdrop-in fixed inset-0 ${zIndexClass} flex items-end justify-center bg-[var(--bg-scrim)] p-0 sm:items-center sm:p-4`}
         onClick={onClose}
         role="dialog"
         aria-modal="true"
       >
         <div
-          className={`animate-sheet-in flex max-h-[88vh] w-full ${widthClass ?? 'max-w-[420px]'} flex-col overflow-hidden rounded-[20px] border border-[var(--line-subtle)] bg-[var(--bg-elevated)]`}
-          style={{ boxShadow: 'var(--shadow-sheet)' }}
+          className={`ui-sheet-panel animate-modal-in flex max-h-[88vh] w-full ${widthClass ?? 'sm:max-w-[440px]'} flex-col overflow-hidden rounded-t-[24px] border border-[var(--line-subtle)] pb-[env(safe-area-inset-bottom)] sm:rounded-[22px] sm:pb-0`}
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex items-center justify-between gap-3 border-b border-[var(--line-subtle)] px-5 py-4">
+          <div className="flex justify-center pt-2.5 pb-1 sm:hidden" aria-hidden="true">
+            <span className="h-1 w-9 rounded-full bg-[var(--line-strong)]" />
+          </div>
+          <div className="flex items-center justify-between gap-3 border-b border-[var(--line-subtle)] px-5 py-3.5 sm:py-4">
             <div className="min-w-0">
               <h2 className="truncate text-[16px] font-semibold tracking-tight text-[var(--label-primary)]">
                 {title}
@@ -62,7 +64,7 @@ export function Sheet({
               <button
                 type="button"
                 onClick={onClose}
-                className="grid h-8 w-8 place-items-center rounded-full bg-[var(--bg-sunken)] text-[var(--label-secondary)] transition-colors hover:text-[var(--label-primary)]"
+                className="grid h-8 w-8 place-items-center rounded-full bg-[var(--bg-sunken)] text-[var(--label-secondary)] transition-all hover:bg-[var(--bg-hover)] hover:text-[var(--label-primary)] active:scale-95"
                 aria-label="关闭"
               >
                 <X className="h-4 w-4" />
@@ -77,14 +79,13 @@ export function Sheet({
 
   return (
     <div
-      className={`animate-backdrop-in fixed inset-0 ${zIndexClass} flex justify-end bg-black/30`}
+      className={`animate-backdrop-in fixed inset-0 ${zIndexClass} flex justify-end bg-[var(--bg-scrim)] md:p-3`}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className={`animate-drawer-in flex h-full w-full ${widthClass ?? 'max-w-[520px]'} flex-col border-l border-[var(--line-subtle)] bg-[var(--bg-elevated)]`}
-        style={{ boxShadow: 'var(--shadow-sheet)' }}
+        className={`ui-sheet-panel animate-drawer-in flex h-full w-full ${widthClass ?? 'max-w-[520px]'} flex-col overflow-hidden border-l border-[var(--line-subtle)] md:rounded-[22px] md:border`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 border-b border-[var(--line-subtle)] px-5 py-4">
@@ -101,7 +102,7 @@ export function Sheet({
             <button
               type="button"
               onClick={onClose}
-              className="grid h-8 w-8 place-items-center rounded-full bg-[var(--bg-sunken)] text-[var(--label-secondary)] transition-colors hover:text-[var(--label-primary)]"
+              className="grid h-8 w-8 place-items-center rounded-full bg-[var(--bg-sunken)] text-[var(--label-secondary)] transition-all hover:bg-[var(--bg-hover)] hover:text-[var(--label-primary)] active:scale-95"
               aria-label="关闭"
             >
               <X className="h-4 w-4" />

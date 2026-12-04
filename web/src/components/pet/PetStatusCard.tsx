@@ -60,14 +60,19 @@ export function PetStatusCard({
   ] as const;
 
   return (
-    <section className="ui-surface p-5 sm:p-6">
+    <section
+      className="ui-hero relative overflow-hidden p-5 sm:p-6"
+      style={{
+        backgroundImage: `radial-gradient(circle at 12% 24%, color-mix(in srgb, ${look.tint} 11%, transparent) 0%, transparent 54%)`,
+      }}
+    >
       <div className="grid items-center gap-6 md:grid-cols-12">
         <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center md:col-span-7">
           <div className="relative flex h-[136px] w-[136px] shrink-0 items-center justify-center">
             <div
               className="pet-glow absolute h-[144px] w-[144px] rounded-full"
               style={{
-                background: `radial-gradient(circle, color-mix(in srgb, ${look.tint} 16%, transparent) 0%, transparent 70%)`,
+                background: `radial-gradient(circle, color-mix(in srgb, ${look.tint} 18%, transparent) 0%, transparent 70%)`,
               }}
             />
             {(look.showRing || look.progress !== null) && (

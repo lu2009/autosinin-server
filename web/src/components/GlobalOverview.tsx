@@ -1,23 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '../api';
 import {
   AlertTriangle,
   ArrowUpRight,
   Check,
+  CheckCircle2,
   Clock3,
   Copy,
-  Menu,
+  Moon,
   Play,
   Plus,
+  Server,
+  Sparkles,
+  Sun,
   Users,
 } from 'lucide-react';
-import { AccountDto, HealthDto, SchedulerDto, SignHealthDto } from '../api';
+import { api, type AccountDto, type HealthDto, type SchedulerDto, type SignHealthDto } from '../api';
+import type { AccountTabKey } from '../hooks/useAppNavigation';
 import { queryKeys } from '../lib/queryKeys';
 import { QqAvatar } from './QqAvatar';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { GroupedList } from './ui/GroupedList';
+import { PageLayout } from './ui/PageLayout';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { Sheet } from './ui/Sheet';
 
@@ -27,12 +32,14 @@ interface GlobalOverviewProps {
   signHealth?: SignHealthDto;
   scheduler?: SchedulerDto;
   logs?: string[];
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
+  onOpenServerConfig?: () => void;
   onSaveSchedule: (start: string, end: string) => Promise<void>;
-  onSelectAccount: (uin: string) => void;
+  onSelectAccount: (uin: string, tab?: AccountTabKey) => void;
   onRelogin: (uin: string) => void;
   onRunAccount: (uin: string) => Promise<void>;
   onAddAccount: () => void;
-  onOpenMobileSidebar: () => void;
 }
 
 function logTone(line: string) {
@@ -42,6 +49,13 @@ function logTone(line: string) {
   return 'text-[var(--label-secondary)]';
 }
 
+function logDotColor(line: string) {
+  if (/error|fail|exception|失败/i.test(line)) return 'var(--tint-red)';
+  if (/warn|风控|熔断/i.test(line)) return 'var(--tint-orange)';
+  if (/done|完成|成功/i.test(line)) return 'var(--tint-green)';
+  return 'var(--label-tertiary)';
+}
+
 function isIssueLog(line: string) {
   return /error|fail|exception|失败|warn|风控|熔断/i.test(line);
 }
@@ -49,14 +63,17 @@ function isIssueLog(line: string) {
 export function GlobalOverview({
   accounts,
   health,
+  signHealth,
   scheduler,
   logs: propLogs,
+  theme,
+  onToggleTheme,
+  onOpenServerConfig,
   onSaveSchedule,
   onSelectAccount,
   onRelogin,
   onRunAccount,
   onAddAccount,
-  onOpenMobileSidebar,
 }: GlobalOverviewProps) {
   const [running, setRunning] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -84,11 +101,15 @@ export function GlobalOverview({
   const needsAttention = accounts.filter((a) => a.verifyReason || a.riskRestricted);
   const done = accounts.reduce((sum, a) => sum + a.doneCount, 0);
   const total = accounts.reduce((sum, a) => sum + a.totalCount, 0);
+  const totalPct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+  const signOk = Boolean(signHealth?.configured && signHealth?.healthy);
+  const serviceHealthy = Boolean(health?.ok && signOk);
 
+  const issueLogCount = useMemo(() => logs.filter(isIssueLog).length, [logs]);
   const visibleLogs = useMemo(() => {
     const reversed = [...logs].reverse();
     const filtered = logFilter === 'issues' ? reversed.filter(isIssueLog) : reversed;
-    return filtered.slice(0, 12);
+    return filtered.slice(0, 14);
   }, [logs, logFilter]);
 
   const runOne = async (uin: string) => {
@@ -101,57 +122,99 @@ export function GlobalOverview({
   };
 
   return (
-    <section className="ui-scroll min-w-0 flex-1 overflow-y-auto">
-      {/* Sticky Minimal Toolbar */}
-      <header className="ui-vibrancy sticky top-0 z-10 border-b border-[var(--line-subtle)]">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-5 py-3.5 sm:px-8">
-          <div className="flex items-center gap-3">
-            <Button
-              variant="secondary"
-              size="icon"
-              onClick={onOpenMobileSidebar}
-              aria-label="打开导航"
-              className="md:hidden"
-            >
-              <Menu className="h-4 w-4" />
-            </Button>
-            <div>
-              <h1 className="text-[19px] font-semibold tracking-tight text-[var(--label-primary)]">
-                运行概览
-              </h1>
-              <p className="text-[12px] text-[var(--label-secondary)]">
-                {health?.day ?? '今天'}
-                {health?.transportType ? ` · ${health.transportType}` : ''}
-              </p>
+    <>
+      <PageLayout
+        headerClassName="flex flex-wrap items-center justify-between gap-3"
+        header={
+          <>
+            <div className="flex min-w-0 items-center gap-3">
+              <div
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] text-white shadow-sm"
+                style={{
+                  background:
+                    'linear-gradient(145deg, var(--tint-blue) 0%, color-mix(in srgb, var(--tint-blue) 78%, var(--tint-teal)) 100%)',
+                }}
+              >
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="truncate text-[19px] font-semibold tracking-tight text-[var(--label-primary)]">
+                  AutoSinin
+                </h1>
+                <p className="truncate text-[12px] text-[var(--label-secondary)]">
+                  {health?.day ?? '今天'}
+                  {health?.transportType ? ` · ${health.transportType}` : ''}
+                </p>
+              </div>
             </div>
-          </div>
 
-          <div className="flex items-center gap-2">
-            <Badge tone={health?.ok ? 'success' : 'warning'} dot>
-              {health?.ok ? '服务正常' : '检查服务'}
-            </Badge>
-            <Button
-              variant="primary"
-              size="sm"
-              icon={<Plus className="h-3.5 w-3.5" />}
-              onClick={onAddAccount}
-            >
-              添加账号
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl space-y-6 px-5 py-6 sm:px-8">
-        {/* Urgent Attention Banner (First on screen when needed) */}
+            <div className="flex flex-wrap items-center gap-2">
+              {serviceHealthy ? (
+                <Badge tone="neutral" dot>
+                  服务与 QSign 正常
+                </Badge>
+              ) : (
+                <>
+                  {!health?.ok && (
+                    <Badge tone="warning" dot>
+                      服务异常
+                    </Badge>
+                  )}
+                  {!signOk && (
+                    <Badge tone="warning" dot>
+                      QSign 异常
+                    </Badge>
+                  )}
+                </>
+              )}
+              {onOpenServerConfig && (
+                <button
+                  type="button"
+                  onClick={onOpenServerConfig}
+                  aria-label="连接服务器设置"
+                  title="连接服务器设置"
+                  className="ui-glass-pill inline-flex h-[34px] w-[34px] items-center justify-center text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
+                >
+                  <Server className="h-4 w-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label={theme === 'light' ? '切换深色模式' : '切换浅色模式'}
+                title={theme === 'light' ? '切换深色模式' : '切换浅色模式'}
+                className="ui-glass-pill inline-flex h-[34px] w-[34px] items-center justify-center text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
+              >
+                {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+              </button>
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<Plus className="h-3.5 w-3.5" />}
+                onClick={onAddAccount}
+              >
+                添加账号
+              </Button>
+            </div>
+          </>
+        }
+      >
+        {/* Urgent Attention Banner */}
         {needsAttention.length > 0 && (
           <section className="rounded-[14px] border border-[var(--tint-orange)]/30 bg-[var(--tint-orange-soft)] px-4 py-3.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--tint-orange-text)]" />
-                <span className="text-[13px] font-semibold text-[var(--label-primary)]">
-                  有 {needsAttention.length} 个账号需要重新登录或解除风控
+                <span className="ui-icon-badge h-8 w-8 bg-[var(--tint-orange)]/15 text-[var(--tint-orange-text)]">
+                  <AlertTriangle className="h-4 w-4" />
                 </span>
+                <div>
+                  <p className="text-[13px] font-semibold text-[var(--label-primary)]">
+                    有 {needsAttention.length} 个账号需要重新登录或解除风控
+                  </p>
+                  <p className="text-[12px] text-[var(--label-secondary)]">
+                    点击下方账号快速恢复在线状态
+                  </p>
+                </div>
               </div>
               <div className="flex flex-wrap gap-2">
                 {needsAttention.map((account) => (
@@ -161,11 +224,11 @@ export function GlobalOverview({
                     onClick={() =>
                       account.verifyReason ? onRelogin(account.uin) : onSelectAccount(account.uin)
                     }
-                    className="inline-flex items-center gap-2 rounded-full border border-[var(--line-subtle)] bg-[var(--bg-surface)] py-1 pr-2.5 pl-1.5 text-[12px] font-medium text-[var(--label-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                    className="inline-flex min-h-[34px] items-center gap-2 rounded-full border border-[var(--line-subtle)] bg-[var(--bg-surface)] py-1 pr-2.5 pl-1.5 text-[12px] font-medium text-[var(--label-primary)] transition-colors hover:bg-[var(--bg-hover)]"
                   >
                     <QqAvatar uin={account.uin} nickname={account.nickname} size={20} />
                     <span>{account.nickname || account.uin}</span>
-                    <span className="text-[var(--tint-orange-text)]">
+                    <span className="font-semibold text-[var(--tint-orange-text)]">
                       {account.verifyReason ? '重新登录' : '查看'}
                     </span>
                     <ArrowUpRight className="h-3 w-3 text-[var(--label-tertiary)]" />
@@ -176,68 +239,116 @@ export function GlobalOverview({
           </section>
         )}
 
-        {/* Compact 4-Metric Strip */}
-        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="核心运行指标">
-          <div className="ui-surface p-4">
-            <p className="text-[12px] font-medium text-[var(--label-secondary)]">在线账号</p>
-            <p className="tabular-nums mt-1.5 text-[24px] font-semibold tracking-tight text-[var(--label-primary)]">
-              {online}
-              <span className="ml-1 text-[13px] font-normal text-[var(--label-tertiary)]">
-                / {accounts.length}
+        {/* Compact 4-Metric Strip with Icons & Total Progress Bar */}
+        <section className="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="核心运行指标">
+          <div className="ui-surface flex flex-col justify-between p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-medium text-[var(--label-secondary)]">在线账号</span>
+              <span className="ui-icon-badge h-7 w-7 bg-[var(--bg-sunken)] text-[var(--label-secondary)]">
+                <Users className="h-3.5 w-3.5" />
               </span>
-            </p>
+            </div>
+            <div className="mt-3">
+              <p className="tabular-nums text-[24px] font-semibold leading-none tracking-tight text-[var(--label-primary)]">
+                {online}
+                <span className="ml-1 text-[13px] font-normal text-[var(--label-tertiary)]">
+                  / {accounts.length}
+                </span>
+              </p>
+              <p className="mt-1.5 text-[12px] text-[var(--label-tertiary)]">
+                {accounts.length > 0 && online === accounts.length ? '全部已在线' : '自动维护连接'}
+              </p>
+            </div>
           </div>
 
-          <div className="ui-surface p-4">
-            <p className="text-[12px] font-medium text-[var(--label-secondary)]">今日完成</p>
-            <p className="tabular-nums mt-1.5 text-[24px] font-semibold tracking-tight text-[var(--label-primary)]">
-              {done}
-              <span className="ml-1 text-[13px] font-normal text-[var(--label-tertiary)]">
-                / {total}
+          <div className="ui-surface flex flex-col justify-between p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-medium text-[var(--label-secondary)]">今日完成</span>
+              <span className="ui-icon-badge h-7 w-7 bg-[var(--tint-blue-soft)] text-[var(--tint-blue)]">
+                <CheckCircle2 className="h-3.5 w-3.5" />
               </span>
-            </p>
+            </div>
+            <div className="mt-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="tabular-nums text-[24px] font-semibold leading-none tracking-tight text-[var(--label-primary)]">
+                  {done}
+                  <span className="ml-1 text-[13px] font-normal text-[var(--label-tertiary)]">
+                    / {total}
+                  </span>
+                </p>
+                <span className="tabular-nums text-[12px] font-semibold text-[var(--tint-blue)]">
+                  {totalPct}%
+                </span>
+              </div>
+              <div className="ui-progress mt-2">
+                <i style={{ width: `${totalPct}%` }} />
+              </div>
+            </div>
           </div>
 
-          <div className="ui-surface p-4">
-            <p className="text-[12px] font-medium text-[var(--label-secondary)]">待处理</p>
-            <p
-              className="tabular-nums mt-1.5 text-[24px] font-semibold tracking-tight"
-              style={{
-                color: needsAttention.length
-                  ? 'var(--tint-orange-text)'
-                  : 'var(--label-primary)',
-              }}
-            >
-              {needsAttention.length}
-              <span className="ml-1 text-[13px] font-normal text-[var(--label-tertiary)]">
-                个
+          <div className="ui-surface flex flex-col justify-between p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-medium text-[var(--label-secondary)]">待处理</span>
+              <span
+                className={`ui-icon-badge h-7 w-7 ${
+                  needsAttention.length
+                    ? 'bg-[var(--tint-orange-soft)] text-[var(--tint-orange-text)]'
+                    : 'bg-[var(--bg-sunken)] text-[var(--label-tertiary)]'
+                }`}
+              >
+                <AlertTriangle className="h-3.5 w-3.5" />
               </span>
-            </p>
+            </div>
+            <div className="mt-3">
+              <p
+                className="tabular-nums text-[24px] font-semibold leading-none tracking-tight"
+                style={{
+                  color: needsAttention.length
+                    ? 'var(--tint-orange-text)'
+                    : 'var(--label-primary)',
+                }}
+              >
+                {needsAttention.length}
+                <span className="ml-1 text-[13px] font-normal text-[var(--label-tertiary)]">
+                  个
+                </span>
+              </p>
+              <p className="mt-1.5 text-[12px] text-[var(--label-tertiary)]">
+                {needsAttention.length > 0 ? '需人工重新登录' : '全部运行平稳'}
+              </p>
+            </div>
           </div>
 
           <button
             type="button"
             onClick={() => setScheduleSheetOpen(true)}
-            className="ui-surface p-4 text-left transition-colors hover:border-[var(--line-strong)]"
+            className="ui-surface flex flex-col justify-between p-4 text-left transition-colors hover:border-[var(--line-strong)]"
           >
-            <div className="flex items-center justify-between text-[12px] font-medium text-[var(--label-secondary)]">
-              <span>自动运行窗口</span>
-              <Clock3 className="h-3.5 w-3.5 text-[var(--tint-blue)]" />
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-medium text-[var(--label-secondary)]">
+                自动运行窗口
+              </span>
+              <span className="ui-icon-badge h-7 w-7 bg-[var(--bg-sunken)] text-[var(--label-secondary)]">
+                <Clock3 className="h-3.5 w-3.5" />
+              </span>
             </div>
-            <p className="tabular-nums mt-1.5 text-[20px] font-semibold tracking-tight text-[var(--label-primary)]">
-              {scheduler ? `${scheduler.windowStart}–${scheduler.windowEnd}` : '—'}
-            </p>
-            {(scheduler?.nextRunAt || scheduler?.lastSummary) && (
-              <p className="mt-1 truncate text-[12px] text-[var(--label-tertiary)]" title={scheduler.lastSummary || undefined}>
-                {scheduler.nextRunAt
-                  ? `下次 ${new Date(scheduler.nextRunAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
-                  : scheduler.lastSummary}
+            <div className="mt-3">
+              <p className="tabular-nums text-[20px] font-semibold leading-none tracking-tight text-[var(--label-primary)]">
+                {scheduler ? `${scheduler.windowStart}–${scheduler.windowEnd}` : '—'}
               </p>
-            )}
+              <p
+                className="mt-1.5 truncate text-[12px] text-[var(--label-tertiary)]"
+                title={scheduler?.lastSummary || undefined}
+              >
+                {scheduler?.nextRunAt
+                  ? `下次 ${new Date(scheduler.nextRunAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
+                  : scheduler?.lastSummary || '点击调整窗口'}
+              </p>
+            </div>
           </button>
         </section>
 
-        {/* Accounts List */}
+        {/* Compact Accounts List (Preserved) */}
         <GroupedList
           title="托管账号"
           subtitle="点击账号进入任务与宠物托管面板"
@@ -280,7 +391,7 @@ export function GlobalOverview({
                 >
                   <button
                     type="button"
-                    onClick={() => onSelectAccount(account.uin)}
+                    onClick={() => onSelectAccount(account.uin, 'tasks')}
                     className="flex min-w-0 flex-1 items-center gap-3 text-left"
                   >
                     <QqAvatar uin={account.uin} nickname={account.nickname} size={38} />
@@ -337,10 +448,10 @@ export function GlobalOverview({
           )}
         </GroupedList>
 
-        {/* Recent Logs with Filter */}
+        {/* Recent Logs with Status Dots & Issue Count Filter */}
         <GroupedList
-          title="服务活动"
-          subtitle={`显示最新 ${visibleLogs.length} 条记录`}
+          title="系统日志"
+          subtitle="最新服务与调度输出"
           trailing={
             <div className="flex items-center gap-2">
               <SegmentedControl
@@ -348,55 +459,61 @@ export function GlobalOverview({
                 onChange={setLogFilter}
                 options={[
                   { value: 'all', label: '全部' },
-                  { value: 'issues', label: '仅异常' },
+                  {
+                    value: 'issues',
+                    label: '仅异常',
+                    badge: issueLogCount > 0 ? issueLogCount : undefined,
+                  },
                 ]}
               />
               <Button
-                variant="secondary"
-                size="icon"
-                aria-label="复制当前日志"
+                variant="ghost"
+                size="sm"
+                icon={copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 onClick={async () => {
                   try {
-                    await navigator.clipboard.writeText(visibleLogs.join('\n'));
+                    await navigator.clipboard.writeText(logs.slice(-40).join('\n'));
                     setCopied(true);
-                    window.setTimeout(() => setCopied(false), 1500);
+                    setTimeout(() => setCopied(false), 1800);
                   } catch {
-                    setCopied(false);
+                    // ignore
                   }
                 }}
               >
-                {copied ? (
-                  <Check className="h-3.5 w-3.5 text-[var(--tint-green-text)]" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
+                {copied ? '已复制' : '复制'}
               </Button>
             </div>
           }
         >
           {visibleLogs.length > 0 ? (
             visibleLogs.map((line, index) => (
-              <p
+              <div
                 key={`${index}-${line.slice(0, 24)}`}
-                className={`px-4 py-2.5 font-mono text-[12px] leading-5 sm:px-5 ${logTone(line)}`}
+                className="flex items-start gap-2.5 px-4 py-2.5 sm:px-5"
               >
-                {line}
-              </p>
+                <span
+                  className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: logDotColor(line) }}
+                />
+                <p className={`min-w-0 flex-1 break-all font-mono text-[12px] leading-5 ${logTone(line)}`}>
+                  {line}
+                </p>
+              </div>
             ))
           ) : (
             <p className="px-5 py-6 text-center text-[13px] text-[var(--label-tertiary)]">
-              {logFilter === 'issues' ? '当前没有异常日志' : '暂无服务日志'}
+              {logFilter === 'issues' ? '近期没有异常日志' : '暂无日志输出'}
             </p>
           )}
         </GroupedList>
-      </main>
+      </PageLayout>
 
       {/* Schedule Window Modal */}
       <Sheet
         open={scheduleSheetOpen}
         variant="modal"
-        title="调整自动运行窗口"
-        subtitle="服务会在每日此时间段内随机触发托管任务"
+        title="自动运行窗口"
+        subtitle="系统将在每日设定时间段内随机调度各账号任务"
         onClose={() => setScheduleSheetOpen(false)}
       >
         <form
@@ -433,15 +550,15 @@ export function GlobalOverview({
             </label>
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" size="sm" onClick={() => setScheduleSheetOpen(false)}>
+            <Button variant="secondary" size="md" onClick={() => setScheduleSheetOpen(false)}>
               取消
             </Button>
-            <Button type="submit" variant="primary" size="sm" loading={savingSchedule}>
+            <Button type="submit" variant="primary" size="md" loading={savingSchedule}>
               保存窗口
             </Button>
           </div>
         </form>
       </Sheet>
-    </section>
+    </>
   );
 }

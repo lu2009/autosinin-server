@@ -1,5 +1,5 @@
-const CACHE = 'autosinin-shell-v2';
-const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
+const CACHE = 'autosinin-shell-v3';
+const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -30,7 +30,7 @@ self.addEventListener('fetch', (event) => {
   }
   event.respondWith(
     caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-      if (res.ok && (url.pathname.startsWith('/assets/') || url.pathname === '/icon.svg')) {
+      if (res.ok && (url.pathname.startsWith('/assets/') || (url.pathname === '/icon.svg' || url.pathname.endsWith('.png')))) {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(req, copy));
       }

@@ -137,10 +137,10 @@ export function PetControlCard({
                             studyAttr: a === '均衡' ? '' : a,
                           })
                         }
-                        className={`rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
+                        className={`rounded-full px-3 py-1 text-[12px] transition-all active:scale-[0.96] ${
                           selected
-                            ? 'bg-[var(--tint-blue)] text-white'
-                            : 'bg-[var(--bg-surface)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]'
+                            ? 'bg-[var(--tint-blue-soft)] font-semibold text-[var(--tint-blue)] ring-1 ring-[var(--tint-blue)]/25 shadow-2xs'
+                            : 'bg-[var(--bg-surface)] font-medium text-[var(--label-secondary)] hover:text-[var(--label-primary)]'
                         }`}
                       >
                         {a}

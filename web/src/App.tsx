@@ -1,18 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Smartphone } from 'lucide-react';
 import { api } from './api';
+import { isNativeShell, readApiBaseUrl } from './api/client';
 import { queryKeys } from './lib/queryKeys';
 import { useAccountActions, type ConfirmDialogRequest } from './hooks/useAccountActions';
+import { useAppNavigation, type AppTabKey } from './hooks/useAppNavigation';
 import { useTheme } from './hooks/useTheme';
 import { useToast } from './hooks/useToast';
-import { Sidebar } from './components/Sidebar';
-import { AccountDetail, AccountTabKey } from './components/AccountDetail';
+import { AccountDetail } from './components/AccountDetail';
 import { DetailSkeleton } from './components/DetailSkeleton';
 import { GlobalOverview } from './components/GlobalOverview';
 import { LoginSheet } from './components/LoginSheet';
+import { ServerConfigDialog } from './components/ServerConfigDialog';
+import { AccountSwitcherSheet } from './components/navigation/AccountSwitcherSheet';
+import { BottomTabBar } from './components/navigation/BottomTabBar';
 import { Button } from './components/ui/Button';
-import { CommandPalette } from './components/ui/CommandPalette';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 
 interface ConfirmState extends ConfirmDialogRequest {
@@ -26,32 +29,17 @@ const INITIAL_CONFIRM: ConfirmState = {
   onConfirm: () => {},
 };
 
-function readInitialNav(): {
-  viewMode: 'global' | 'account';
-  uin: string | null;
-  tab: AccountTabKey;
-} {
-  const params = new URLSearchParams(window.location.search);
-  const view = params.get('view') === 'account' || params.has('uin') ? 'account' : 'global';
-  const uin = params.get('uin');
-  const rawTab = params.get('tab');
-  const tab: AccountTabKey =
-    rawTab === 'pet' || rawTab === 'activity' ? rawTab : 'tasks';
-  return { viewMode: view, uin, tab };
-}
-
 export default function App() {
   const queryClient = useQueryClient();
   const showToast = useToast();
   const { theme, toggleTheme } = useTheme();
-  const initial = readInitialNav();
-  const [viewMode, setViewMode] = useState<'global' | 'account'>(initial.viewMode);
-  const [selectedUin, setSelectedUin] = useState<string | null>(initial.uin);
-  const [activeTab, setActiveTab] = useState<AccountTabKey>(initial.tab);
   const [loginOpen, setLoginOpen] = useState(false);
   const [loginInitialUin, setLoginInitialUin] = useState('');
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const nativeShell = isNativeShell();
+  const [hasServerUrl, setHasServerUrl] = useState(() => Boolean(readApiBaseUrl()));
+  const needsServerSetup = nativeShell && !hasServerUrl;
+  const [serverConfigOpen, setServerConfigOpen] = useState(() => needsServerSetup);
   const [petDirty, setPetDirty] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmState>(INITIAL_CONFIRM);
 
@@ -66,76 +54,53 @@ export default function App() {
     });
   }, []);
 
-  // Global Cmd+K / Ctrl+K shortcut for quick switching
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setPaletteOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  const apiEnabled = !needsServerSetup;
 
   const healthQuery = useQuery({
     queryKey: queryKeys.health,
     queryFn: api.health,
+    enabled: apiEnabled,
     refetchInterval: 30000,
     refetchIntervalInBackground: false,
   });
   const signHealthQuery = useQuery({
     queryKey: queryKeys.signHealth,
     queryFn: api.signHealth,
+    enabled: apiEnabled,
     refetchInterval: 30000,
     refetchIntervalInBackground: false,
   });
   const tasksQuery = useQuery({
     queryKey: queryKeys.tasks,
     queryFn: api.tasks,
+    enabled: apiEnabled,
     staleTime: Infinity,
   });
   const accountsQuery = useQuery({
     queryKey: queryKeys.accounts,
     queryFn: api.accounts,
+    enabled: apiEnabled,
     refetchInterval: 10000,
     refetchIntervalInBackground: false,
   });
   const schedulerQuery = useQuery({
     queryKey: queryKeys.scheduler,
     queryFn: api.scheduler,
+    enabled: apiEnabled,
     refetchInterval: 30000,
     refetchIntervalInBackground: false,
   });
 
-  const accounts = accountsQuery.data ?? [];
+  const accounts = Array.isArray(accountsQuery.data) ? accountsQuery.data : [];
   const accountsLoading = accountsQuery.isPending;
 
-  useEffect(() => {
-    if (!selectedUin && accounts.length > 0) {
-      setSelectedUin(accounts[0].uin);
-    } else if (selectedUin && accounts.length > 0 && !accounts.some((a) => a.uin === selectedUin)) {
-      setSelectedUin(accounts[0].uin);
-    }
-  }, [accounts, selectedUin]);
-
-  const activeAccount = accounts.find((a) => a.uin === selectedUin) ?? accounts[0] ?? null;
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (viewMode === 'global') {
-      params.set('view', 'global');
-      params.delete('uin');
-      params.delete('tab');
-    } else {
-      params.delete('view');
-      if (activeAccount?.uin) params.set('uin', activeAccount.uin);
-      params.set('tab', activeTab);
-    }
-    const qs = params.toString();
-    const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
-    window.history.replaceState(null, '', nextUrl);
-  }, [viewMode, activeAccount?.uin, activeTab]);
+  const {
+    activeTab,
+    setActiveTab,
+    selectedUin,
+    setSelectedUin,
+    activeAccount,
+  } = useAppNavigation(accounts);
 
   const {
     runningKey,
@@ -180,63 +145,59 @@ export default function App() {
     [petDirty, openConfirm],
   );
 
+  const handleTabChange = useCallback(
+    (nextTab: AppTabKey) => {
+      if (nextTab === activeTab) return;
+      guardPetUnsaved(() => setActiveTab(nextTab));
+    },
+    [activeTab, guardPetUnsaved, setActiveTab],
+  );
+
+  const handleSelectAccount = useCallback(
+    (uin: string, targetTab?: 'tasks' | 'pet' | 'activity') => {
+      const nextTab = targetTab ?? (activeTab === 'overview' ? 'tasks' : activeTab);
+      if (uin === activeAccount?.uin && nextTab === activeTab) return;
+      guardPetUnsaved(() => {
+        setSelectedUin(uin);
+        setActiveTab(nextTab);
+      });
+    },
+    [activeAccount?.uin, activeTab, guardPetUnsaved, setActiveTab, setSelectedUin],
+  );
+
+  const issueCount = accounts.filter((a) => a.verifyReason || a.riskRestricted).length;
+  const todoCount =
+    activeAccount && activeAccount.totalCount > activeAccount.doneCount
+      ? activeAccount.totalCount - activeAccount.doneCount
+      : 0;
+
   return (
     <div className="ui-shell">
-      <Sidebar
-        accounts={accounts}
-        scheduler={schedulerQuery.data}
-        onSaveSchedule={handleSaveSchedule}
-        loading={accountsLoading}
-        viewMode={viewMode}
-        selectedUin={selectedUin ?? activeAccount?.uin ?? null}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        onOpenCommandPalette={() => setPaletteOpen(true)}
-        onSelectGlobal={() => {
-          if (viewMode === 'global') return;
-          guardPetUnsaved(() => setViewMode('global'));
-        }}
-        onSelect={(uin) => {
-          if (viewMode === 'account' && uin === selectedUin) return;
-          guardPetUnsaved(() => {
-            setSelectedUin(uin);
-            setViewMode('account');
-          });
-        }}
-        onAddAccount={() => openLogin('')}
-        health={healthQuery.data}
-        signHealth={signHealthQuery.data}
-        mobileOpen={mobileSidebarOpen}
-        onCloseMobile={() => setMobileSidebarOpen(false)}
-      />
-
-      {viewMode === 'global' ? (
+      {activeTab === 'overview' ? (
         <GlobalOverview
           accounts={accounts}
           health={healthQuery.data}
           signHealth={signHealthQuery.data}
           scheduler={schedulerQuery.data}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onOpenServerConfig={nativeShell ? () => setServerConfigOpen(true) : undefined}
           onSaveSchedule={handleSaveSchedule}
-          onSelectAccount={(uin) => {
-            setSelectedUin(uin);
-            setViewMode('account');
-          }}
+          onSelectAccount={(uin, nextTab) => handleSelectAccount(uin, nextTab)}
           onRelogin={(uin) => openLogin(uin)}
           onRunAccount={handleRunAccount}
           onAddAccount={() => openLogin('')}
-          onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
         />
       ) : accountsLoading ? (
         <DetailSkeleton />
       ) : activeAccount ? (
         <AccountDetail
           account={activeAccount}
+          accountCount={accounts.length}
           tab={activeTab}
-          onTabChange={(nextTab) => {
-            if (nextTab === activeTab) return;
-            guardPetUnsaved(() => setActiveTab(nextTab));
-          }}
-          tasks={tasksQuery.data ?? []}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          tasks={Array.isArray(tasksQuery.data) ? tasksQuery.data : []}
           runningKey={runningKey}
           reconciling={reconciling}
           onRunAll={handleRunAll}
@@ -248,10 +209,10 @@ export default function App() {
           onRelogin={(uin) => openLogin(uin)}
           onDelete={handleDelete}
           onPetDirtyChange={setPetDirty}
-          onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+          onOpenAccountSwitcher={() => setSwitcherOpen(true)}
         />
       ) : (
-        <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+        <div className="flex flex-1 flex-col items-center justify-center p-8 pb-28 text-center">
           <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--line-subtle)] bg-[var(--bg-surface)]">
             <Smartphone className="h-7 w-7 text-[var(--tint-blue)]" />
           </div>
@@ -273,30 +234,44 @@ export default function App() {
         </div>
       )}
 
+      <BottomTabBar
+        activeTab={activeTab}
+        onChange={handleTabChange}
+        issueCount={issueCount}
+        todoCount={todoCount}
+      />
+
+      <AccountSwitcherSheet
+        open={switcherOpen}
+        accounts={accounts}
+        selectedUin={activeAccount?.uin ?? null}
+        onClose={() => setSwitcherOpen(false)}
+        onSelect={(uin) => handleSelectAccount(uin)}
+        onAddAccount={() => openLogin('')}
+      />
+
       <LoginSheet
         open={loginOpen}
         initialUin={loginInitialUin}
         onClose={() => setLoginOpen(false)}
         onSuccess={(uin) => {
           setSelectedUin(uin);
-          setViewMode('account');
+          setActiveTab('tasks');
           queryClient.invalidateQueries({ queryKey: queryKeys.accounts });
           showToast(`账号 ${uin} 已上线`, 'success');
         }}
       />
 
-      <CommandPalette
-        open={paletteOpen}
-        accounts={accounts}
-        onClose={() => setPaletteOpen(false)}
-        onSelectGlobal={() => guardPetUnsaved(() => setViewMode('global'))}
-        onSelectAccount={(uin) =>
-          guardPetUnsaved(() => {
-            setSelectedUin(uin);
-            setViewMode('account');
-          })
-        }
-        onAddAccount={() => openLogin('')}
+      <ServerConfigDialog
+        open={serverConfigOpen}
+        required={needsServerSetup}
+        onClose={() => setServerConfigOpen(false)}
+        onSaved={() => {
+          setHasServerUrl(Boolean(readApiBaseUrl()));
+          setServerConfigOpen(false);
+          queryClient.invalidateQueries();
+          showToast('服务器连接已更新', 'success');
+        }}
       />
 
       <ConfirmDialog
@@ -305,8 +280,8 @@ export default function App() {
         description={confirmState.description}
         confirmText={confirmState.confirmText}
         danger={confirmState.danger}
-        onConfirm={confirmState.onConfirm}
         onCancel={() => setConfirmState((prev) => ({ ...prev, open: false }))}
+        onConfirm={confirmState.onConfirm}
       />
     </div>
   );
