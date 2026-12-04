@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Copy, HelpCircle, X, XCircle } from 'lucide-react';
+import { AlertTriangle, Copy, X, XCircle } from 'lucide-react';
 import { api, PetOverviewDto } from '../../api';
 import { C, clock, friendlyError } from './petUtils';
-import { PetSheet, Ring } from './PetPrimitives';
+import { PetSheet } from './PetPrimitives';
 import { DiagnosticsOpsSection } from './DiagnosticsOpsSection';
 import { DiagnosticsAnalyticsSection } from './DiagnosticsAnalyticsSection';
 
@@ -20,57 +20,49 @@ export function DiagnosticsSheet({
   notifyGranted: boolean;
   onEnableNotify: () => void;
 }) {
-  const [checksExpanded, setChecksExpanded] = useState(false);
-  const [snapshotExpanded, setSnapshotExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const nowMs = Date.now();
-  const checks: { title: string; detail: string; verdict: 'ok' | 'warn' | 'fail' | 'unknown' }[] = [
-    {
-      title: '自动托管总开关',
-      detail: pet.config.enabled ? '已开启自动托管。' : '托管已暂停，打开主页「托管中」开关即可恢复。',
-      verdict: pet.config.enabled ? 'ok' : 'warn',
-    },
-    {
-      title: '账号长连接',
-      detail: pet.online ? '账号在线，协议通道正常。' : '当前离线，等待账号上线或进入运行窗口。',
-      verdict: pet.online ? 'ok' : 'fail',
-    },
-    {
-      title: '宠物身份就绪',
-      detail: pet.petId ? `已读取宠物 ${pet.petName || pet.petId}。` : '尚未读取到宠物 ID，请先上线并巡检一次。',
-      verdict: pet.petId ? 'ok' : 'unknown',
-    },
-    {
-      title: '后台调度器',
-      detail: pet.scheduler.running
-        ? `运行中（并发 ${pet.scheduler.accountsInFlight}）。`
-        : '后台调度器未运行，请检查服务端状态。',
-      verdict: pet.scheduler.running ? 'ok' : 'fail',
-    },
-    {
-      title: '最近轮次状态',
-      detail:
-        pet.pausedUntilMs > nowMs
-          ? `手动暂停至 ${clock(pet.pausedUntilMs)}${pet.pauseReason ? `（${pet.pauseReason}）` : ''}。`
-          : pet.lastError
-            ? friendlyError(pet.lastError)
-            : `最近动作：${pet.lastAction || '待命'}`,
-      verdict: pet.pausedUntilMs > nowMs || pet.lastError ? 'warn' : 'ok',
-    },
-    {
-      title: '每日运行窗口',
-      detail: pet.windowStage
-        ? `${pet.windowStage}${pet.dailyWindow ? `（${pet.dailyWindow}）` : ''}`
-        : '常驻运行（未限制每日窗口）。',
-      verdict: pet.windowStage && pet.windowStage.includes('休息') ? 'warn' : 'ok',
-    },
+  const issues: { title: string; detail: string; severity: 'warn' | 'fail' }[] = [
+    ...(!pet.config.enabled
+      ? [{ title: '自动托管已暂停', detail: '打开主页「托管中」开关即可恢复。', severity: 'warn' as const }]
+      : []),
+    ...(!pet.online
+      ? [{ title: '账号离线', detail: '当前离线，等待账号上线或进入运行窗口。', severity: 'fail' as const }]
+      : []),
+    ...(!pet.petId
+      ? [{ title: '尚未读取到宠物身份', detail: '请先上线并等待巡检一次。', severity: 'warn' as const }]
+      : []),
+    ...(!pet.scheduler.running
+      ? [{ title: '后台调度器未运行', detail: '请检查服务端状态。', severity: 'fail' as const }]
+      : []),
     ...(pet.netStaleAtMs && pet.netStaleAtMs > 0
       ? [
           {
-            title: '网络会话健康',
+            title: '网络会话异常',
             detail: `连续读请求失败（自 ${clock(pet.netStaleAtMs)} 起），请检查 QQ 会话连接。`,
-            verdict: 'fail' as const,
+            severity: 'fail' as const,
+          },
+        ]
+      : []),
+    ...(pet.pausedUntilMs > nowMs
+      ? [
+          {
+            title: '手动暂停中',
+            detail: `暂停至 ${clock(pet.pausedUntilMs)}${pet.pauseReason ? `（${pet.pauseReason}）` : ''}。`,
+            severity: 'warn' as const,
+          },
+        ]
+      : []),
+    ...(pet.lastError
+      ? [{ title: '最近轮次报错', detail: friendlyError(pet.lastError), severity: 'warn' as const }]
+      : []),
+    ...(pet.windowStage && pet.windowStage.includes('休息')
+      ? [
+          {
+            title: '处于休息窗口',
+            detail: `${pet.windowStage}${pet.dailyWindow ? `（${pet.dailyWindow}）` : ''}`,
+            severity: 'warn' as const,
           },
         ]
       : []),
@@ -84,14 +76,11 @@ export function DiagnosticsSheet({
             ]
               .filter(Boolean)
               .join(' · '),
-            verdict: 'warn' as const,
+            severity: 'warn' as const,
           },
         ]
       : []),
   ];
-  const passedCount = checks.filter((c) => c.verdict === 'ok').length;
-  const problemCount = checks.filter((c) => c.verdict === 'fail' || c.verdict === 'warn').length;
-  const unknownCount = checks.filter((c) => c.verdict === 'unknown').length;
 
   const runsQuery = useQuery({
     queryKey: ['pet-runs', pet.uin],
@@ -122,92 +111,57 @@ export function DiagnosticsSheet({
   return (
     <PetSheet
       title="诊断"
-      subtitle="今日/昨日日报 · 调度 · 流水"
+      subtitle="调度状态 · 日报趋势 · 执行日志"
       onClose={onClose}
       headerActions={
-        !notifyGranted ? (
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={onEnableNotify}
-            className="cursor-pointer rounded-full px-2.5 py-1.5 text-[12px] font-medium"
-            style={{ background: C.sunken, color: C.accent }}
+            onClick={() => {
+              void navigator.clipboard?.writeText(diagText);
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1800);
+            }}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium"
+            style={{ background: C.sunken, color: copied ? C.success : C.ink }}
           >
-            开启通知
+            <Copy className="h-3.5 w-3.5" />
+            {copied ? '已复制' : '复制诊断'}
           </button>
-        ) : undefined
+          {!notifyGranted && (
+            <button
+              type="button"
+              onClick={onEnableNotify}
+              className="cursor-pointer rounded-full px-2.5 py-1.5 text-[12px] font-medium"
+              style={{ background: C.sunken, color: C.accent }}
+            >
+              开启通知
+            </button>
+          )}
+        </div>
       }
     >
       <div className="aev-tnum aev-scroll flex-1 overflow-y-auto px-5 pb-10">
-        <section className="pt-4">
-          <div className="flex items-center gap-4 rounded-[22px] px-4 py-4" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
-            <div className="relative flex h-14 w-14 shrink-0 items-center justify-center">
-              <Ring
-                progress={passedCount / checks.length}
-                tint={problemCount === 0 && unknownCount === 0 ? C.success : C.warning}
-                size={56}
-              />
-              <span className="aev-tnum text-[12px] font-semibold">
-                {passedCount}/{checks.length}
-              </span>
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-[15px] font-semibold">
-                {problemCount > 0
-                  ? `有 ${problemCount} 项需要留意`
-                  : unknownCount > 0
-                    ? `有 ${unknownCount} 项暂时判断不了`
-                    : '一切正常'}
-              </div>
-              <div className="mt-0.5 text-[12px]" style={{ color: C.muted }}>
-                {problemCount > 0 && unknownCount > 0
-                  ? `另有 ${unknownCount} 项暂时判断不了，逐项写在下面。`
-                  : problemCount > 0
-                    ? '逐项原因和处理办法写在下面。'
-                    : unknownCount > 0
-                      ? '缺的数据有了才能判断，逐项写在下面。'
-                      : `全部 ${checks.length} 项通过。`}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between px-1 pb-2 pt-4">
-            <div className="aev-section-label">体检明细</div>
-            <button type="button" onClick={() => setChecksExpanded((v) => !v)} className="text-[12px] font-medium" style={{ color: C.accent }}>
-              {checksExpanded ? '收起通过项' : problemCount === 0 && unknownCount === 0 ? `展开全部 ${checks.length} 项` : `显示全部 ${checks.length} 项`}
-            </button>
-          </div>
-          {(checksExpanded || problemCount > 0 || unknownCount > 0) && (
-          <div className="rounded-[20px] px-4 py-1" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
-            {(checksExpanded ? checks : checks.filter((c) => c.verdict !== 'ok')).map((ch) => {
-              const Icon =
-                ch.verdict === 'ok'
-                  ? CheckCircle2
-                  : ch.verdict === 'warn'
-                    ? AlertTriangle
-                    : ch.verdict === 'fail'
-                      ? XCircle
-                      : HelpCircle;
-              const tint =
-                ch.verdict === 'ok'
-                  ? C.success
-                  : ch.verdict === 'warn'
-                    ? C.warning
-                    : ch.verdict === 'fail'
-                      ? C.danger
-                      : C.muted;
-              return (
-                <div key={ch.title} className="flex items-start gap-2.5 border-b py-2.5 last:border-b-0" style={{ borderColor: C.line }}>
-                  <Icon className="mt-0.5 h-4 w-4 shrink-0" style={{ color: tint }} />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[13px] font-medium">{ch.title}</div>
-                    <div className="mt-0.5 text-[12px]" style={{ color: C.muted }}>{ch.detail}</div>
+        {issues.length > 0 && (
+          <section className="pt-4">
+            <div className="aev-section-label px-1 pb-2">需要留意（{issues.length}）</div>
+            <div className="rounded-[20px] px-4 py-1" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
+              {issues.map((it) => {
+                const Icon = it.severity === 'fail' ? XCircle : AlertTriangle;
+                const tint = it.severity === 'fail' ? C.danger : C.warning;
+                return (
+                  <div key={it.title} className="flex items-start gap-2.5 border-b py-2.5 last:border-b-0" style={{ borderColor: C.line }}>
+                    <Icon className="mt-0.5 h-4 w-4 shrink-0" style={{ color: tint }} />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-medium">{it.title}</div>
+                      <div className="mt-0.5 text-[12px]" style={{ color: C.muted }}>{it.detail}</div>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-          )}
-        </section>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {(pet.alerts ?? []).length > 0 && (
           <section className="pt-4">
@@ -243,55 +197,6 @@ export function DiagnosticsSheet({
             </div>
           </section>
         )}
-
-        <section className="pt-4">
-          <div className="aev-section-label px-1 pb-2">运行快照</div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-[12px] border border-[var(--line-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
-              <div className="text-[12px] text-[var(--label-secondary)]">冒险池深 / 活池均价</div>
-              <div className="tabular-nums mt-0.5 text-[14px] font-semibold text-[var(--label-primary)]">
-                {pet.advCapObserved > 0 ? Math.round(pet.advCapObserved) : '先验'} / {pet.advEvLive > 0 ? pet.advEvLive.toFixed(1) : '—'}
-              </div>
-            </div>
-            <div className="rounded-[12px] border border-[var(--line-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
-              <div className="text-[12px] text-[var(--label-secondary)]">好友池 / 运行窗口</div>
-              <div className="tabular-nums mt-0.5 text-[14px] font-semibold text-[var(--label-primary)]">
-                {pet.friendRosterCount} 人 · {pet.windowStage || '常驻'}
-              </div>
-            </div>
-          </div>
-          <div className="mt-2.5 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setSnapshotExpanded((v) => !v)}
-              className="rounded-full px-3 py-1.5 text-[12px] font-medium"
-              style={{ background: C.sunken, color: C.ink }}
-            >
-              {snapshotExpanded ? '收起全文' : '查看可复制快照'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard?.writeText(diagText);
-                setCopied(true);
-                window.setTimeout(() => setCopied(false), 1800);
-              }}
-              className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-medium"
-              style={{ background: C.sunken, color: copied ? C.success : C.accent }}
-            >
-              <Copy className="h-3.5 w-3.5" />
-              {copied ? '已复制' : '复制全文'}
-            </button>
-          </div>
-          {snapshotExpanded && (
-            <pre
-              className="mt-2 max-h-[260px] overflow-auto rounded-[14px] p-3 text-[11px] leading-relaxed"
-              style={{ background: C.sunken, color: C.ink }}
-            >
-              {diagText}
-            </pre>
-          )}
-        </section>
 
         <DiagnosticsOpsSection pet={pet} />
         <DiagnosticsAnalyticsSection pet={pet} petRuns={petRuns} />

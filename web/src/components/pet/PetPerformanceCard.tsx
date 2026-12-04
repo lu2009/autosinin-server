@@ -1,4 +1,52 @@
+import { useId, useState } from 'react';
 import { BookOpen, Briefcase, Compass } from 'lucide-react';
+
+/** Fritsch-Carlson 单调三次贝塞尔路径：平滑且不会产生过冲或搓衣板波浪。 */
+function buildSmoothPath(pts: { x: number; y: number }[]): string {
+  const n = pts.length;
+  if (n === 0) return '';
+  if (n === 1) return `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`;
+  if (n === 2) {
+    return `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)} L ${pts[1].x.toFixed(2)} ${pts[1].y.toFixed(2)}`;
+  }
+
+  const dx: number[] = [];
+  const dy: number[] = [];
+  const m: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    const dxi = Math.max(1e-4, pts[i + 1].x - pts[i].x);
+    const dyi = pts[i + 1].y - pts[i].y;
+    dx.push(dxi);
+    dy.push(dyi);
+    m.push(dyi / dxi);
+  }
+
+  const t: number[] = new Array(n).fill(0);
+  t[0] = m[0];
+  t[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (m[i - 1] * m[i] <= 0) {
+      t[i] = 0;
+    } else {
+      const w1 = 2 * dx[i] + dx[i - 1];
+      const w2 = dx[i] + 2 * dx[i - 1];
+      t[i] = (w1 + w2) / (w1 / m[i - 1] + w2 / m[i]);
+    }
+  }
+
+  let d = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = pts[i];
+    const p1 = pts[i + 1];
+    const h = dx[i] / 3;
+    const c1x = p0.x + h;
+    const c1y = p0.y + t[i] * h;
+    const c2x = p1.x - h;
+    const c2y = p1.y - t[i + 1] * h;
+    d += ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`;
+  }
+  return d;
+}
 import { PetOverviewDto } from '../../api';
 import { Badge } from '../ui/Badge';
 import {
@@ -24,6 +72,8 @@ export function PetPerformanceCard({
   goalKey: 'gold' | 'points' | 'attr';
   attr: string;
 }) {
+  const gradId = useId();
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const studyWorkMin = (pet.minutes.study ?? 0) + (pet.minutes.work ?? 0);
   const adventureMin = pet.minutes.adventure ?? 0;
   const busyTotal = Math.max(1, studyWorkMin + adventureMin);
@@ -86,31 +136,126 @@ export function PetPerformanceCard({
           const t0 = goldCurve[0].atMs;
           const t1 = Math.max(t0 + 1, goldCurve[goldCurve.length - 1].atMs);
           const golds = goldCurve.map((p) => p.gold);
-          const g0 = Math.min(...golds);
-          const g1 = Math.max(g0 + 1, ...golds);
-          const w = 240;
-          const h = 44;
-          const pad = 4;
+          const gMin = Math.min(...golds);
+          const gMax = Math.max(...golds);
+          const span = gMax - gMin;
+          const w = 300;
+          const h = 56;
+          const padY = 7;
           const pts = goldCurve.map((p) => ({
-            x: pad + ((w - 2 * pad) * (p.atMs - t0)) / (t1 - t0),
-            y: pad + (h - 2 * pad) * (1 - (p.gold - g0) / (g1 - g0)),
+            x: ((p.atMs - t0) / (t1 - t0)) * w,
+            y: span === 0 ? h / 2 : padY + (h - 2 * padY) * (1 - (p.gold - gMin) / span),
+            raw: p,
           }));
-          const d = pts.reduce((acc, p, i) => {
-            if (i === 0) return `M ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
-            const prev = pts[i - 1];
-            const mx = ((prev.x + p.x) / 2).toFixed(1);
-            return `${acc} C ${mx} ${prev.y.toFixed(1)}, ${mx} ${p.y.toFixed(1)}, ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
-          }, '');
+          const linePath = buildSmoothPath(pts);
+          const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(2)} ${h} L ${pts[0].x.toFixed(2)} ${h} Z`;
+          const baseY =
+            pet.goldStart >= gMin && pet.goldStart <= gMax && span > 0
+              ? padY + (h - 2 * padY) * (1 - (pet.goldStart - gMin) / span)
+              : null;
+          const activeIdx = hoverIdx !== null && hoverIdx < pts.length ? hoverIdx : pts.length - 1;
+          const activePt = pts[activeIdx];
+          const isHovering = hoverIdx !== null && hoverIdx < pts.length;
+          const hoverDelta = pet.goldStart >= 0 ? Math.round(activePt.raw.gold - pet.goldStart) : null;
+
           return (
-            <div className="mt-2.5">
-              <svg
-                viewBox={`0 0 ${w} ${h}`}
-                className="h-11 w-full overflow-visible"
-                aria-label={`今日金币曲线，从 ${goldCurve[0].gold} 到 ${goldCurve[goldCurve.length - 1].gold}`}
+            <div className="mt-3 rounded-[12px] bg-[var(--bg-sunken)] px-3 pt-2.5 pb-2">
+              <div className="mb-1.5 flex items-baseline justify-between gap-2 text-[11px] tabular-nums">
+                {isHovering ? (
+                  <span className="font-medium text-[var(--label-primary)]">
+                    {clock(activePt.raw.atMs)} · {Math.round(activePt.raw.gold)} 金币
+                    {hoverDelta !== null && (
+                      <span className="ml-1.5" style={{ color: hoverDelta >= 0 ? 'var(--tint-green-text)' : 'var(--tint-red-text)' }}>
+                        ({hoverDelta >= 0 ? '+' : '−'}{Math.abs(hoverDelta)})
+                      </span>
+                    )}
+                  </span>
+                ) : (
+                  <span className="text-[var(--label-tertiary)]">
+                    {span === 0 ? `平稳 ${Math.round(gMin)}` : `低 ${Math.round(gMin)} · 高 ${Math.round(gMax)}`}
+                  </span>
+                )}
+                <span className="text-[var(--label-tertiary)]">
+                  {Math.round(goldCurve[0].gold)} → {Math.round(goldCurve[goldCurve.length - 1].gold)}
+                </span>
+              </div>
+
+              <div
+                className="relative h-14 w-full select-none"
+                onMouseMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (rect.width <= 0) return;
+                  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                  const targetX = ratio * w;
+                  let best = 0;
+                  let bestDist = Infinity;
+                  for (let i = 0; i < pts.length; i++) {
+                    const dist = Math.abs(pts[i].x - targetX);
+                    if (dist < bestDist) {
+                      bestDist = dist;
+                      best = i;
+                    }
+                  }
+                  setHoverIdx(best);
+                }}
+                onMouseLeave={() => setHoverIdx(null)}
               >
-                <path d={d} fill="none" stroke={heroTint} strokeWidth="2" strokeLinecap="round" />
-              </svg>
-              <div className="mt-0.5 flex justify-between text-[11px] text-[var(--label-tertiary)]">
+                <svg
+                  viewBox={`0 0 ${w} ${h}`}
+                  preserveAspectRatio="none"
+                  className="h-full w-full overflow-visible"
+                  aria-label={`今日金币曲线，从 ${goldCurve[0].gold} 到 ${goldCurve[goldCurve.length - 1].gold}`}
+                >
+                  <defs>
+                    <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor={heroTint} stopOpacity="0.22" />
+                      <stop offset="100%" stopColor={heroTint} stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+                  {baseY !== null && (
+                    <line
+                      x1="0"
+                      x2={w}
+                      y1={baseY.toFixed(2)}
+                      y2={baseY.toFixed(2)}
+                      stroke="var(--line-subtle)"
+                      strokeWidth="1"
+                      strokeDasharray="3 3"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )}
+                  <path d={areaPath} fill={`url(#${gradId})`} />
+                  <path
+                    d={linePath}
+                    fill="none"
+                    stroke={heroTint}
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </svg>
+
+                {isHovering && (
+                  <div
+                    className="pointer-events-none absolute top-0 bottom-0 w-px"
+                    style={{
+                      left: `${(activePt.x / w) * 100}%`,
+                      backgroundColor: 'var(--line-subtle)',
+                    }}
+                  />
+                )}
+                <div
+                  className="pointer-events-none absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-[var(--bg-sunken)]"
+                  style={{
+                    left: `${(activePt.x / w) * 100}%`,
+                    top: `${(activePt.y / h) * 100}%`,
+                    backgroundColor: heroTint,
+                  }}
+                />
+              </div>
+
+              <div className="mt-1 flex justify-between text-[11px] tabular-nums text-[var(--label-tertiary)]">
                 <span>{clock(t0)}</span>
                 <span>{clock(t1)}</span>
               </div>
