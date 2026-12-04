@@ -20,7 +20,7 @@ fi
 
 if [[ ! -d node_modules/@capacitor/android ]]; then
   echo "[1/5] 安装 Capacitor Android 依赖..."
-  npm install @capacitor/core @capacitor/cli @capacitor/android
+  npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/app @capacitor/haptics @capacitor/splash-screen
 fi
 
 echo "[2/5] 构建前端产物 (dist/)..."
@@ -47,6 +47,9 @@ PY
 fi
 
 echo "[4/5] 同步前端到 Android 工程..."
+if [[ -d "$WEB_DIR/assets" ]]; then
+  npx --yes @capacitor/assets generate --android >/dev/null 2>&1 || true
+fi
 npx cap sync android
 
 echo "[5/5] 使用 Gradle 编译 Android ($MODE)..."

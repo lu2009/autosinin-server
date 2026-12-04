@@ -159,10 +159,12 @@ Web 管理台已内置完整的 PWA 清单、多尺寸图标、安全区适配�
 ```
 
 - **首次连接后端**：原生壳（`capacitor:` / `tauri:` / `file:`）首次启动且未配置后端地址时，会自动弹出「连接服务器」窗口（支持 `/health` 连通测试与可选 API Token）；配置完成后可随时点击概览页顶栏的服务器图标修改，也支持通过 `?server=https://...&token=...` 自动写入。
+- **原生体验增强**：脚本会自动安装 `@capacitor/app`、`@capacitor/haptics`、`@capacitor/splash-screen` 并用 `web/assets/` 生成正式桌面图标与浅/深色启动屏；内置 Android 返回键接管、切后台自动暂停轮询与微震动反馈。
+- **GitHub Actions 自动出包**：推送 `v*` 标签或手动触发 `.github/workflows/build-android-apk.yml` 即可在云端自动构建并发布 Android APK。
 - **Tauri 2**：如改用 Tauri 2 打包全端，直接指向 `web/dist` 即可，前端会自动识别 `tauri:` 协议并跳过 Service Worker 注册。
 
 ## 数据与安全
 
 - `data/` 包含 SQLite 数据库、登录会话及签名服务文件，请按敏感数据保护和备份。
-- 管理 API 当前未配置独立身份认证。部署到公网时，请在可信内网运行，或通过反向代理配置访问控制与 HTTPS。
+- 管理 API 支持通过环境变量 `AUTOSININ_API_TOKEN` 开启 Bearer Token 鉴权（未配置时默认放行）。公网部署时请务必设置强 Token 并搭配 HTTPS 反向代理。
 - `AUTOSININ_GATEWAY_URL` 是可选回退传输配置；未接入实际网关时，协议任务可能无法完成真实请求。

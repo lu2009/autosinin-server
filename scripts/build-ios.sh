@@ -25,7 +25,7 @@ fi
 
 if [[ ! -d node_modules/@capacitor/ios ]]; then
   echo "[1/5] 安装 Capacitor iOS 依赖..."
-  npm install @capacitor/core @capacitor/cli @capacitor/ios
+  npm install @capacitor/core @capacitor/cli @capacitor/ios @capacitor/app @capacitor/haptics @capacitor/splash-screen
 fi
 
 echo "[2/5] 构建前端产物 (dist/)..."
@@ -45,6 +45,9 @@ if [[ -f "$PLIST" ]] && command -v /usr/libexec/PlistBuddy >/dev/null 2>&1; then
 fi
 
 echo "[4/5] 同步前端到 iOS 工程..."
+if [[ -d "$WEB_DIR/assets" ]]; then
+  npx --yes @capacitor/assets generate --ios >/dev/null 2>&1 || true
+fi
 npx cap sync ios
 
 if [[ "$MODE" == "open" ]]; then

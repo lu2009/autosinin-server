@@ -1,3 +1,5 @@
+import { hapticImpact } from '../../lib/nativeBridge';
+
 interface SwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
@@ -16,7 +18,10 @@ export function Switch({ checked, onChange, label, ariaLabel, title, disabled = 
       aria-label={ariaLabel ?? label}
       disabled={disabled}
       title={title}
-      onClick={() => onChange(!checked)}
+      onClick={() => {
+        hapticImpact('LIGHT');
+        onChange(!checked);
+      }}
       className="inline-flex shrink-0 items-center gap-2 text-[12px] font-medium text-[var(--label-secondary)] transition-opacity disabled:cursor-not-allowed disabled:opacity-45"
     >
       <span

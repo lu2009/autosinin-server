@@ -11,6 +11,13 @@ const config: CapacitorConfig = {
     CapacitorHttp: {
       enabled: true,
     },
+    SplashScreen: {
+      launchShowDuration: 300,
+      launchAutoHide: true,
+      fadeOutDuration: 200,
+      backgroundColor: '#f5f5f7',
+      showSpinner: false,
+    },
   },
 };
 

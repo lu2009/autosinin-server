@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Activity, LayoutGrid, ListChecks, PawPrint } from 'lucide-react';
 import type { AppTabKey } from '../../hooks/useAppNavigation';
+import { hapticImpact } from '../../lib/nativeBridge';
 
 interface BottomTabBarProps {
   activeTab: AppTabKey;
@@ -83,7 +84,10 @@ export function BottomTabBar({
                   tabRefs.current[key] = node;
                 }}
                 type="button"
-                onClick={() => onChange(key)}
+                onClick={() => {
+                  if (!active) hapticImpact('LIGHT');
+                  onChange(key);
+                }}
                 aria-current={active ? 'page' : undefined}
                 data-active={active ? 'true' : undefined}
                 className="ui-dock-tab flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1.5 md:min-h-[44px] md:min-w-[88px] md:flex-none md:flex-row md:gap-2 md:px-4"

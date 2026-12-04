@@ -108,6 +108,18 @@ export function ServerConfigDialog({
         setError('目标地址返回了网页而非 AutoSinin 后端接口，请检查端口或路径');
         return;
       }
+      const authRes = await fetch(`${normalized}/api/accounts`, {
+        headers,
+        signal: controller.signal,
+      });
+      if (authRes.status === 401 || authRes.status === 403) {
+        setError('鉴权失败（401/403），请检查 API Token');
+        return;
+      }
+      if (!authRes.ok) {
+        setError(`接口校验失败（HTTP ${authRes.status}），请检查后端日志`);
+        return;
+      }
       commitConfig(normalized, trimmedToken);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {

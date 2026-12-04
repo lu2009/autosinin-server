@@ -1,8 +1,9 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Smartphone } from 'lucide-react';
 import { api } from './api';
 import { isNativeShell, readApiBaseUrl } from './api/client';
+import { exitNativeApp, listenAppActiveState, listenNativeBackButton } from './lib/nativeBridge';
 import { queryKeys } from './lib/queryKeys';
 import { useAccountActions, type ConfirmDialogRequest } from './hooks/useAccountActions';
 import { useAppNavigation, type AppTabKey } from './hooks/useAppNavigation';
@@ -54,20 +55,24 @@ export default function App() {
     });
   }, []);
 
+  const [appActive, setAppActive] = useState(
+    () => typeof document === 'undefined' || document.visibilityState === 'visible',
+  );
+  const lastBackPressRef = useRef(0);
   const apiEnabled = !needsServerSetup;
 
   const healthQuery = useQuery({
     queryKey: queryKeys.health,
     queryFn: api.health,
     enabled: apiEnabled,
-    refetchInterval: 30000,
+    refetchInterval: appActive ? 30000 : false,
     refetchIntervalInBackground: false,
   });
   const signHealthQuery = useQuery({
     queryKey: queryKeys.signHealth,
     queryFn: api.signHealth,
     enabled: apiEnabled,
-    refetchInterval: 30000,
+    refetchInterval: appActive ? 30000 : false,
     refetchIntervalInBackground: false,
   });
   const tasksQuery = useQuery({
@@ -80,14 +85,14 @@ export default function App() {
     queryKey: queryKeys.accounts,
     queryFn: api.accounts,
     enabled: apiEnabled,
-    refetchInterval: 10000,
+    refetchInterval: appActive ? 10000 : false,
     refetchIntervalInBackground: false,
   });
   const schedulerQuery = useQuery({
     queryKey: queryKeys.scheduler,
     queryFn: api.scheduler,
     enabled: apiEnabled,
-    refetchInterval: 30000,
+    refetchInterval: appActive ? 30000 : false,
     refetchIntervalInBackground: false,
   });
 
@@ -119,6 +124,64 @@ export default function App() {
     onRequestConfirm: openConfirm,
     onScheduleSaved: () => schedulerQuery.refetch(),
   });
+
+  // Pause polling in background & refresh immediately when returning to foreground
+  useEffect(() => {
+    return listenAppActiveState((active) => {
+      setAppActive(active);
+      if (active && apiEnabled) {
+        void queryClient.invalidateQueries();
+      }
+    });
+  }, [apiEnabled, queryClient]);
+
+  // Android hardware back button: close modal/drawer -> return to overview -> double-tap to exit
+  useEffect(() => {
+    if (!nativeShell) return;
+    return listenNativeBackButton(() => {
+      if (confirmState.open) {
+        setConfirmState((prev) => ({ ...prev, open: false }));
+        return;
+      }
+      if (serverConfigOpen && !needsServerSetup) {
+        setServerConfigOpen(false);
+        return;
+      }
+      if (loginOpen) {
+        setLoginOpen(false);
+        return;
+      }
+      if (switcherOpen) {
+        setSwitcherOpen(false);
+        return;
+      }
+      if (document.querySelector('[role="dialog"]')) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        return;
+      }
+      if (activeTab !== 'overview') {
+        setActiveTab('overview');
+        return;
+      }
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2000) {
+        exitNativeApp();
+      } else {
+        lastBackPressRef.current = now;
+        showToast('再按一次退出应用', 'info');
+      }
+    });
+  }, [
+    nativeShell,
+    confirmState.open,
+    serverConfigOpen,
+    needsServerSetup,
+    loginOpen,
+    switcherOpen,
+    activeTab,
+    setActiveTab,
+    showToast,
+  ]);
 
   const openLogin = useCallback((uin = '') => {
     setLoginInitialUin(uin);

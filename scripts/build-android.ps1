@@ -17,7 +17,7 @@ try {
 
   if (-not (Test-Path "node_modules/@capacitor/android")) {
     Write-Host "[1/5] 安装 Capacitor Android 依赖..."
-    npm install @capacitor/core @capacitor/cli @capacitor/android
+    npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/app @capacitor/haptics @capacitor/splash-screen
   }
 
   Write-Host "[2/5] 构建前端产物 (dist/)..."
@@ -40,6 +40,9 @@ try {
   }
 
   Write-Host "[4/5] 同步前端到 Android 工程..."
+  if (Test-Path (Join-Path $WebDir "assets")) {
+    try { npx --yes @capacitor/assets generate --android | Out-Null } catch {}
+  }
   npx cap sync android
 
   Write-Host "[5/5] 使用 Gradle 编译 Android ($Mode)..."
