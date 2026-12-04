@@ -30,6 +30,8 @@ data class PetOverview(
     val windowEndAtMs: Long,
     val scheduler: PetSchedulerStatus,
     val netStaleAtMs: Long = 0L,
+    val todayMinutes: Map<String, Int> = state.minutesByKind,
+    val nowMs: Long = System.currentTimeMillis(),
 )
 
 data class PetRunAccepted(val accepted: Boolean, val message: String)
@@ -84,14 +86,16 @@ class PetService(
         val cfg = store.loadConfig(uin)
         val state = store.loadState(uin)
         val (stage, window) = windowStage(uin)
+        val nowMs = clock()
+        val tally = state.todayTally(nowMs)
         return PetOverview(
             uin = uin,
             nickname = account.nickname,
             config = cfg,
             state = state,
-            todayWork = state.count("work"),
-            todayStudy = state.count("study"),
-            todayAdventure = state.count("adventure"),
+            todayWork = tally.work,
+            todayStudy = tally.study,
+            todayAdventure = tally.adventure,
             todayRewards = state.normalizedRewards(),
             online = isOnline(uin),
             windowStage = stage,
@@ -99,6 +103,8 @@ class PetService(
             windowEndAtMs = windowEndAt(uin),
             scheduler = scheduler.status(),
             netStaleAtMs = runner.netStaleAt(uin),
+            todayMinutes = tally.minutesByKind(),
+            nowMs = nowMs,
         )
     }
 

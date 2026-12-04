@@ -263,15 +263,20 @@ export function PetPerformanceCard({
           );
         })()}
         {rewardChips.length > 0 && (
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {rewardChips.slice(0, 8).map(([k, v]) => (
-              <span
-                key={k}
-                className="tabular-nums rounded-full bg-[var(--bg-sunken)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--label-primary)]"
-              >
-                {k} {v >= 0 ? `+${v}` : v}
-              </span>
-            ))}
+          <div className="mt-3">
+            <div className="mb-1.5 text-[11px] font-medium text-[var(--label-secondary)]">
+              服务器实发
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {rewardChips.slice(0, 8).map(([k, v]) => (
+                <span
+                  key={k}
+                  className="tabular-nums rounded-full bg-[var(--bg-sunken)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--label-primary)]"
+                >
+                  {k} {v >= 0 ? `+${v}` : v}
+                </span>
+              ))}
+            </div>
           </div>
         )}
 

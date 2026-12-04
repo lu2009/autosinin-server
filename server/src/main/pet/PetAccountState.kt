@@ -2,6 +2,9 @@ package io.github.luna.autosinin.server.pet
 
 import io.github.luna.autosinin.protocol.pet.PetParsers
 import kotlinx.serialization.Serializable
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /**
@@ -321,6 +324,115 @@ data class PetAccountState(
         return next
     }
 
+    /** 召回或提前结算时，把台账行时长修正为实际经过秒数（同时回拨 minutesByKind 差值）。 */
+    fun updateLedgerDuration(storyId: String, actualSec: Long): PetAccountState {
+        if (storyId.isEmpty()) return this
+        val idx = ledger.indexOfFirst { it.storyId == storyId && !it.rejected }
+        if (idx < 0) return this
+        val row = ledger[idx]
+        val clamped = actualSec.coerceAtLeast(0L)
+        if (row.durationSec == clamped) return this
+        val oldMin = if (row.kind == "adventure") ((row.durationSec + 30L) / 60L).toInt() else ((row.durationSec + 59L) / 60L).toInt()
+        val newMin = if (row.kind == "adventure") ((clamped + 30L) / 60L).toInt() else ((clamped + 59L) / 60L).toInt()
+        val delta = newMin - oldMin
+        val updatedLedger = ledger.toMutableList().apply { this[idx] = row.copy(durationSec = clamped) }
+        val nextMinutes = if (delta != 0) {
+            minutesByKind + (row.kind to ((minutesByKind[row.kind] ?: 0) + delta).coerceAtLeast(0))
+        } else {
+            minutesByKind
+        }
+        return copy(ledger = updatedLedger, minutesByKind = nextMinutes)
+    }
+
+    data class TodayTally(
+        val study: Int = 0,
+        val work: Int = 0,
+        val adventure: Int = 0,
+        val studyMinutes: Int = 0,
+        val workMinutes: Int = 0,
+        val adventureMinutes: Int = 0,
+    ) {
+        fun minutesByKind(): Map<String, Int> = mapOf(
+            "study" to studyMinutes,
+            "work" to workMinutes,
+            "adventure" to adventureMinutes,
+        )
+    }
+
+    /**
+     * 对齐原项目 `TodayTally`：从统一台账现算今日「已完成」的学习/打工/冒险次数与分钟数。
+     *  - 按 storyId + 同种类 <90s 且时间段重叠双重去重；
+     *  - 过滤被拒行与进行中行（当前 pending 或 startMs + durationSec * 1000 > nowMs）；
+     *  - 跨零点任务只计落入今日 00:00 之后的部分；
+     *  - 先按秒累加再统一 `/ 60` 转分钟，避免单趟进位虚增。
+     *  - 台账为空时回退到 counters / minutesByKind（兼容旧存档与单测）。
+     */
+    fun todayTally(nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): TodayTally {
+        if (ledger.isEmpty()) {
+            return TodayTally(
+                study = count("study"),
+                work = count("work"),
+                adventure = count("adventure"),
+                studyMinutes = minutesByKind["study"] ?: 0,
+                workMinutes = minutesByKind["work"] ?: 0,
+                adventureMinutes = minutesByKind["adventure"] ?: 0,
+            )
+        }
+        val dayStartMs = runCatching {
+            if (day.isNotBlank()) LocalDate.parse(day).atStartOfDay(zone).toInstant().toEpochMilli() else 0L
+        }.getOrDefault(0L)
+
+        val seenIds = HashSet<String>()
+        val kept = ArrayList<PetLedgerRow>()
+        for (row in ledger.sortedBy { it.startMs }) {
+            if (row.rejected) continue
+            if (row.kind != "study" && row.kind != "work" && row.kind != "adventure") continue
+            if (row.storyId.isNotEmpty() && !seenIds.add(row.storyId)) continue
+            val rowEnd = row.startMs + row.durationSec.coerceAtLeast(0L) * 1000L
+            if (row.startMs > 0L && kept.any { prev ->
+                    val prevEnd = prev.startMs + prev.durationSec.coerceAtLeast(0L) * 1000L
+                    prev.kind == row.kind &&
+                        abs(prev.startMs - row.startMs) < 90_000L &&
+                        prev.startMs < rowEnd &&
+                        row.startMs < prevEnd
+                }
+            ) continue
+            kept += row
+        }
+
+        val activeId = pending?.storyId.orEmpty()
+        var st = 0
+        var wk = 0
+        var adv = 0
+        var stSec = 0L
+        var wkSec = 0L
+        var advSec = 0L
+        for (row in kept) {
+            val durSec = row.durationSec.coerceAtLeast(0L)
+            val endMs = if (row.startMs > 0L) row.startMs + durSec * 1000L else 0L
+            if (row.storyId.isNotEmpty() && row.storyId == activeId) continue
+            if (row.storyId !in settledStoryIds && row.startMs > 0L && endMs > nowMs) continue
+            val effectiveSec = if (dayStartMs > 0L && nowMs >= dayStartMs && row.startMs in 1L until dayStartMs && endMs > dayStartMs) {
+                ((endMs - dayStartMs) / 1000L).coerceIn(0L, durSec)
+            } else {
+                durSec
+            }
+            when (row.kind) {
+                "study" -> { st++; stSec += effectiveSec }
+                "work" -> { wk++; wkSec += effectiveSec }
+                "adventure" -> { adv++; advSec += effectiveSec }
+            }
+        }
+        return TodayTally(
+            study = st,
+            work = wk,
+            adventure = adv,
+            studyMinutes = (stSec / 60L).toInt(),
+            workMinutes = (wkSec / 60L).toInt(),
+            adventureMinutes = (advSec / 60L).toInt(),
+        )
+    }
+
     /** 结算补记：把未确认开工对应的台账行归属回原排班步。 */
     fun retagLedgerStep(storyId: String, stepId: String, round: Int = scheduleRound): PetAccountState {
         if (storyId.isEmpty() || stepId.isEmpty()) return this
@@ -550,17 +662,18 @@ data class PetAccountState(
     }
 
     /** 生成当日日报（控制台「诊断/昨日」使用）。 */
-    fun report(endGold: Long = lastObservedGold): PetDayReport {
-        val study = count("study")
-        val work = count("work")
-        val adventure = count("adventure")
+    fun report(endGold: Long = lastObservedGold, nowMs: Long = Long.MAX_VALUE): PetDayReport {
+        val tally = todayTally(nowMs)
+        val study = tally.study
+        val work = tally.work
+        val adventure = tally.adventure
         val start = effectiveGoldStart()
         val goldDelta = if (start >= 0L && endGold >= 0L) endGold - start else 0L
         val cleanRewards = normalizedRewards()
         val parts = ArrayList<String>()
-        if (study > 0) parts += "学习${study}次/${minutesByKind["study"] ?: 0}分"
-        if (work > 0) parts += "打工${work}次/${minutesByKind["work"] ?: 0}分"
-        if (adventure > 0) parts += "冒险${adventure}次/${minutesByKind["adventure"] ?: 0}分"
+        if (study > 0) parts += "学习${study}次/${tally.studyMinutes}分"
+        if (work > 0) parts += "打工${work}次/${tally.workMinutes}分"
+        if (adventure > 0) parts += "冒险${adventure}次/${tally.adventureMinutes}分"
         if (count("pk") > 0) parts += "PK${count("pk")}场(${count("pk_win")}胜${count("pk_loss")}负)"
         parts += "金币${if (goldDelta >= 0) "+" else ""}$goldDelta"
         return PetDayReport(
@@ -575,9 +688,9 @@ data class PetAccountState(
                 val total = count("pk_win") + count("pk_loss")
                 if (total == 0) 0 else (count("pk_win") * 100 / total)
             },
-            studyMinutes = minutesByKind["study"] ?: 0,
-            workMinutes = minutesByKind["work"] ?: 0,
-            adventureMinutes = minutesByKind["adventure"] ?: 0,
+            studyMinutes = tally.studyMinutes,
+            workMinutes = tally.workMinutes,
+            adventureMinutes = tally.adventureMinutes,
             fatigueMinutes = fatigueMinutes,
             goldStart = start,
             goldEnd = endGold,
@@ -600,7 +713,7 @@ data class PetAccountState(
      */
     fun rolledTo(day: String, nowMs: Long, currentGold: Long = lastObservedGold, buildReport: Boolean = true): PetAccountState {
         if (this.day == day) return this
-        val previousReport = if (buildReport) report(currentGold) else null
+        val previousReport = if (buildReport) report(currentGold, nowMs) else null
         val oldCapped = count("adv-capped") > 0
         val advTrips = count("adventure")
         val liveTrips = if (oldCapped) (advTrips - count("adv_nogold_streak")).coerceAtLeast(0) else advTrips

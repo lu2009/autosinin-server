@@ -346,11 +346,11 @@ internal fun PetOverview.toDto(): PetOverviewDto = PetOverviewDto(
     expToday = state.dailyExpToday,
     expCap = state.dailyExpCap,
     fatigueMinutes = state.fatigueMinutes,
-    minutes = state.minutesByKind,
+    minutes = todayMinutes,
     timeline = state.timeline.map {
         PetTimelineEvent(it.atMs, it.kind, it.name, it.seconds, it.note)
     },
-    report = state.report(),
+    report = state.report(nowMs = nowMs),
     yesterday = state.yesterdayReport,
     reports = state.reportHistory,
     scheduleCursor = state.scheduleCursor,

@@ -600,10 +600,20 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
             val intentStep = if (intent != null && intent.kind == pending.kind &&
                 startMs >= intent.sentAtMs - 120_000L && startMs <= intent.sentAtMs + 15 * 60_000L
             ) intent.stepId else ""
-            if (!next.inLedger(pending.storyId) && startMs > 0L && pending.durationSec > 0L) {
-                next = next.upsertLedgerRow(pending.storyId, pending.kind, startMs, pending.durationSec, stepId = intentStep)
-            } else if (intentStep.isNotEmpty()) {
-                next = next.retagLedgerStep(pending.storyId, intentStep)
+            val actualSec = if (startMs > 0L && nowMs > startMs && startMs + pending.durationSec * 1000L > nowMs) {
+                ((nowMs - startMs) / 1000L).coerceIn(0L, pending.durationSec)
+            } else {
+                pending.durationSec
+            }
+            if (!next.inLedger(pending.storyId) && startMs > 0L && actualSec > 0L) {
+                next = next.upsertLedgerRow(pending.storyId, pending.kind, startMs, actualSec, stepId = intentStep)
+            } else {
+                if (next.inLedger(pending.storyId) && actualSec != pending.durationSec) {
+                    next = next.updateLedgerDuration(pending.storyId, actualSec)
+                }
+                if (intentStep.isNotEmpty()) {
+                    next = next.retagLedgerStep(pending.storyId, intentStep)
+                }
             }
             if (intent != null && intent.kind == pending.kind) {
                 next = next.copy(unconfirmedIntent = null)
@@ -686,9 +696,19 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
         // 无论成败均 markSettled 防止对同一 storyId 死循环，但仅确认生效时清 pending 与记 recall_gold（对齐 RecallGuard.handle）
         var next = state.markSettled(pending.storyId)
         if (confirmed) {
-            // 被雇/外部召回按实际已进行秒数补进台账（对齐 AutoRunner.kt L263）
-            if (!next.inLedger(pending.storyId) && elapsedSec > 0L) {
-                next = next.upsertLedgerRow(pending.storyId, pending.kind, pending.dispatchedAtMs, elapsedSec, stepId = pending.stepId)
+            // 召回按实际已进行秒数写入或修正台账时长（对齐原项目 TodayTally / AutoRunner.kt L263）
+            val actualRecallSec = when {
+                elapsedSec >= 0L -> elapsedSec
+                pending.dispatchedAtMs > 0L && nowMs > pending.dispatchedAtMs ->
+                    ((nowMs - pending.dispatchedAtMs) / 1000L).coerceIn(0L, pending.durationSec.coerceAtLeast(0L))
+                else -> -1L
+            }
+            if (actualRecallSec >= 0L) {
+                if (next.inLedger(pending.storyId)) {
+                    next = next.updateLedgerDuration(pending.storyId, actualRecallSec)
+                } else if (actualRecallSec > 0L) {
+                    next = next.upsertLedgerRow(pending.storyId, pending.kind, pending.dispatchedAtMs, actualRecallSec, stepId = pending.stepId)
+                }
             }
             next = next.copy(pending = null).bump("recall").clearAlert("recall")
             val recallGold = outcome?.gold ?: 0L
