@@ -423,13 +423,23 @@ data class PetAccountState(
                 "adventure" -> { adv++; advSec += effectiveSec }
             }
         }
+        // 兜底：若升级前旧上限（300）已把早上的学工/冒险行挤出 ledger，用 counters 回补已完成次数，避免显示成 0。
+        val doneSt = (count("study") - if (pending?.kind == "study") 1 else 0).coerceAtLeast(0)
+        val doneWk = (count("work") - if (pending?.kind == "work") 1 else 0).coerceAtLeast(0)
+        val doneAdv = (count("adventure") - if (pending?.kind == "adventure") 1 else 0).coerceAtLeast(0)
+        val finalSt = maxOf(st, doneSt)
+        val finalWk = maxOf(wk, doneWk)
+        val finalAdv = maxOf(adv, doneAdv)
+        val stMin = if (st == 0 && finalSt > 0) (minutesByKind["study"] ?: 0) else (stSec / 60L).toInt()
+        val wkMin = if (wk == 0 && finalWk > 0) (minutesByKind["work"] ?: 0) else (wkSec / 60L).toInt()
+        val advMin = if (adv == 0 && finalAdv > 0) (minutesByKind["adventure"] ?: 0) else (advSec / 60L).toInt()
         return TodayTally(
-            study = st,
-            work = wk,
-            adventure = adv,
-            studyMinutes = (stSec / 60L).toInt(),
-            workMinutes = (wkSec / 60L).toInt(),
-            adventureMinutes = (advSec / 60L).toInt(),
+            study = finalSt,
+            work = finalWk,
+            adventure = finalAdv,
+            studyMinutes = stMin,
+            workMinutes = wkMin,
+            adventureMinutes = advMin,
         )
     }
 
@@ -885,7 +895,7 @@ data class PetAccountState(
         const val MAX_STARTED_IDS = 100
         const val MAX_COUNTED_IDS = 100
         const val MAX_GOLD_CURVE_POINTS = 160
-        const val MAX_LEDGER_ROWS = 300
+        const val MAX_LEDGER_ROWS = 3000
         const val MAX_PK_HISTORY = 50
         const val MAX_PK_EXCLUDED = 500
         const val MAX_ALERTS = 20
