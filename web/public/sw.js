@@ -1,5 +1,5 @@
-const CACHE = 'autosinin-shell-v3';
-const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/apple-touch-icon.png'];
+const CACHE = 'autosinin-shell-v4';
+const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.png', '/icon-192.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -60,5 +60,5 @@ self.addEventListener('push', (event) => {
   } catch (_) {
     if (event.data) text = event.data.text();
   }
-  event.waitUntil(self.registration.showNotification('QQ 宠物', { body: text, icon: '/icon.svg', tag: 'pet-push' }));
+  event.waitUntil(self.registration.showNotification('QQ 宠物', { body: text, icon: '/icon-192.png', tag: 'pet-push' }));
 });
