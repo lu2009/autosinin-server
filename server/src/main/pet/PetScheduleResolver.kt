@@ -53,9 +53,10 @@ internal class PetScheduleResolver(
             return state.copy(nextWakeAtMs = nowMs + gapWait)
         }
 
+        val rankActive = cfg.rankMode != PetRankMode.OFF
         val schedule = cfg.schedule
-        var scheduled = if (schedule.usable) PetSchedulePlanner.current(schedule, state) else null
-        if (schedule.usable && scheduled == null) {
+        var scheduled = if (!rankActive && schedule.usable) PetSchedulePlanner.current(schedule, state) else null
+        if (!rankActive && schedule.usable && scheduled == null) {
             if (state.scheduleFinished) {
                 actions += "排班今日已结束"
                 return state.copy(nextWakeAtMs = nowMs + cfg.idleRecheckSeconds * 1000L)
@@ -68,9 +69,12 @@ internal class PetScheduleResolver(
         val rosterCareers = if (scheduled != null) {
             schedule.steps.filter { it.kind == "work" && it.career > 0L }.map { it.career }.toSet()
         } else emptySet()
-        val catalogCfg = if (scheduled != null) {
-            cfg.copy(workEnabled = true, studyEnabled = true, adventureEnabled = true)
-        } else cfg
+        val catalogCfg = when {
+            cfg.rankMode == PetRankMode.WORK_POINTS -> cfg.copy(workEnabled = true, adventureEnabled = true)
+            cfg.rankMode == PetRankMode.STUDY_CREDITS -> cfg.copy(studyEnabled = true, workEnabled = true, adventureEnabled = true)
+            scheduled != null -> cfg.copy(workEnabled = true, studyEnabled = true, adventureEnabled = true)
+            else -> cfg
+        }
         val readRes = PetCatalogReader.read(
             apis = apis,
             cfg = catalogCfg,
@@ -92,8 +96,8 @@ internal class PetScheduleResolver(
             )
         }
         val catalog = PetCatalog(
-            courses = if (support.capped(cfg, state, "study")) emptyList() else loaded.courses,
-            jobs = if (support.capped(cfg, state, "work")) emptyList() else loaded.jobs.filter {
+            courses = if (cfg.rankMode != PetRankMode.STUDY_CREDITS && support.capped(cfg, state, "study")) emptyList() else loaded.courses,
+            jobs = if (cfg.rankMode != PetRankMode.WORK_POINTS && support.capped(cfg, state, "work")) emptyList() else loaded.jobs.filter {
                 state.count("career-gate-${it.careerType}") == 0
             },
             adventures = if (support.capped(cfg, state, "adventure", ignoreAdventureCap = scheduled != null)) emptyList() else loaded.adventures,
@@ -148,7 +152,9 @@ internal class PetScheduleResolver(
             PetActionKind.START_ADVENTURE -> "adventure"
             else -> return state.copy(nextWakeAtMs = nowMs + cfg.idleRecheckSeconds * 1000L)
         }
-        if (support.capped(cfg, state, kindKey, ignoreAdventureCap = scheduled != null)) {
+        val rankBypassCap = (cfg.rankMode == PetRankMode.WORK_POINTS && kindKey == "work") ||
+            (cfg.rankMode == PetRankMode.STUDY_CREDITS && kindKey == "study")
+        if (!rankBypassCap && support.capped(cfg, state, kindKey, ignoreAdventureCap = scheduled != null)) {
             actions += "$kindKey 已达每日上限"
             if (scheduled != null) {
                 state = PetSchedulePlanner.advance(schedule, state)
@@ -461,6 +467,18 @@ internal class PetScheduleResolver(
         nowMs: Long,
         windowEnd: Long,
     ): PetDecision {
+        if (cfg.rankMode != PetRankMode.OFF) {
+            return PetPlanner.choose(
+                cfg = cfg,
+                state = state,
+                values = values,
+                catalog = catalog,
+                nowMs = nowMs,
+                windowEndAtMs = windowEnd,
+                zone = env.zone,
+                penalizedSubs = emptySet(),
+            )
+        }
         val mode = cfg.advMode
         val rotatedStudyAttr = if (cfg.balancedStudy && (mode == "auto" || mode == "mix" || mode == "only")) {
             val available = catalog.courses.filter { it.canDo }.map { it.attr }.toSet()
@@ -540,17 +558,23 @@ internal class PetScheduleResolver(
             val values = PetResult.read { apis.profile.values(withGold = true) }.getOrNull()?.let {
                 PetValuesSnapshot(it.feel, it.hunger, it.clean, it.total, it.gold)
             } ?: state.values
+            val rankActive = cfg.rankMode != PetRankMode.OFF
             val schedule = cfg.schedule
-            val scheduled = if (schedule.usable) PetSchedulePlanner.current(schedule, state) else null
+            val scheduled = if (!rankActive && schedule.usable) PetSchedulePlanner.current(schedule, state) else null
             val rosterCareers = if (scheduled != null) {
                 schedule.steps.filter { it.kind == "work" && it.career > 0L }.map { it.career }.toSet()
             } else emptySet()
-            val catalogCfg = if (scheduled != null) cfg.copy(workEnabled = true, studyEnabled = true, adventureEnabled = true) else cfg
+            val catalogCfg = when {
+                cfg.rankMode == PetRankMode.WORK_POINTS -> cfg.copy(workEnabled = true, adventureEnabled = true)
+                cfg.rankMode == PetRankMode.STUDY_CREDITS -> cfg.copy(studyEnabled = true, workEnabled = true, adventureEnabled = true)
+                scheduled != null -> cfg.copy(workEnabled = true, studyEnabled = true, adventureEnabled = true)
+                else -> cfg
+            }
             val readRes = PetCatalogReader.read(apis, catalogCfg, state, nowMs, env.zone, extraFocusCareers = rosterCareers, log = env.log)
             val loaded = readRes.catalog
             val catalog = PetCatalog(
-                courses = if (support.capped(cfg, readRes.state, "study")) emptyList() else loaded.courses,
-                jobs = if (support.capped(cfg, readRes.state, "work")) emptyList() else loaded.jobs.filter {
+                courses = if (cfg.rankMode != PetRankMode.STUDY_CREDITS && support.capped(cfg, readRes.state, "study")) emptyList() else loaded.courses,
+                jobs = if (cfg.rankMode != PetRankMode.WORK_POINTS && support.capped(cfg, readRes.state, "work")) emptyList() else loaded.jobs.filter {
                     readRes.state.count("career-gate-${it.careerType}") == 0
                 },
                 adventures = if (support.capped(cfg, readRes.state, "adventure", ignoreAdventureCap = scheduled != null)) emptyList() else loaded.adventures,

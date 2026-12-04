@@ -141,11 +141,175 @@ object PetPlanner {
             return PetDecision(PetActionKind.IDLE, "没有当前可执行的任务（目录无可用或窗口将结束）")
         }
 
+        if (cfg.rankMode != PetRankMode.OFF) {
+            return chooseRank(cfg, state, values, courses, jobs, adventures, nowMs)
+        }
         if (cfg.usePlanner) {
             val solved = solve(cfg, state, values, courses, jobs, adventures, nowMs, remainingWindowMin, zone)
             if (solved != null) return solved
         }
         return greedy(cfg, state, values, courses, jobs, adventures, state.advTripMinutesByName(), penalizedSubs)
+    }
+
+    /**
+     * 冲榜模式专用决策（不受疲劳档折算、疲劳文案降权、停课线与工分净亏刹车限制）：
+     *  - [PetRankMode.WORK_POINTS]：全天按「工分/分钟」最大化选岗，仅守 [PetPolicyConfig.reserveGold] 底线；
+     *  - [PetRankMode.STUDY_CREDITS]：全属性按「学分(=属性增益)/分钟」最大化选课，学费不足时临时回血。
+     */
+    private fun chooseRank(
+        cfg: PetPolicyConfig,
+        state: PetAccountState,
+        values: PetValuesSnapshot,
+        courses: List<CourseInfo>,
+        jobs: List<JobInfo>,
+        adventures: List<AdventureInfo>,
+        nowMs: Long,
+    ): PetDecision {
+        fun supplyGoldOf(staminaCost: Int, cleanCost: Int): Int {
+            val needFeed = if (values.hunger < staminaCost) ((staminaCost - values.hunger.toInt() + 9) / 10) else 0
+            val needBath = if (values.clean < cleanCost) ((cleanCost - values.clean.toInt() + 9) / 10) else 0
+            return needFeed * cfg.biscuitPrice + needBath * cfg.soapPrice
+        }
+
+        fun careBefore(staminaCost: Int, cleanCost: Int, tag: String): PetDecision? {
+            if (values.hunger < staminaCost && cfg.careEnabled && !PetGuards.careBlocked(state, PetGuards.KEY_FEED, nowMs)) {
+                return PetDecision(PetActionKind.CARE, "${tag}：先补体力（${values.hunger.toInt()} < 需 $staminaCost）再开工", careKind = "feed")
+            }
+            if (values.clean < cleanCost && cfg.careEnabled && !PetGuards.careBlocked(state, PetGuards.KEY_BATH, nowMs)) {
+                return PetDecision(PetActionKind.CARE, "${tag}：先补清洁（${values.clean.toInt()} < 需 $cleanCost）再开工", careKind = "bath")
+            }
+            return null
+        }
+
+        fun jobPointsOf(j: JobInfo): Double =
+            if (j.points > 0) j.points.toDouble()
+            else state.learnedPointsDouble("hc${j.careerType}t${j.durationMin}", 1)
+                ?: state.learnedPointsDouble("h${j.subEventType}", 1)
+                ?: 0.0
+
+        fun jobIncomeOf(j: JobInfo): Double =
+            if (j.incomeKnown) j.income.toDouble()
+            else state.learnedGoldDouble("hc${j.careerType}t${j.durationMin}", 1)
+                ?: state.learnedGoldDouble("h${j.subEventType}", 1)
+                ?: 0.0
+
+        fun pickRecovery(tag: String): PetDecision? {
+            val advCapped = state.count("adv-capped") > 0
+            if (cfg.adventureEnabled && !advCapped) {
+                val bestAdv = adventures.filter { it.canDo && (it.durationMin > 0 || it.durationSec > 0) }
+                    .mapNotNull { a ->
+                        val ev = state.adventureEvGold(a.durationMin)
+                            ?: (if (a.incomeKnown) a.income.toDouble() else cfg.adventureEvGoldHint.takeIf { it > 0 }?.toDouble())
+                            ?: 0.0
+                        val nominalSec = if (a.durationSec > 0) a.durationSec else a.durationMin.coerceAtLeast(1) * 60L
+                        val cycleMin = state.advTripMinutes(a.name)?.takeIf { it > 0 }
+                            ?: ((nominalSec + cfg.taskGapSeconds.coerceAtLeast(0)) / 60.0).coerceAtLeast(0.1)
+                        val rate = if (ev > 0.0) ev / cycleMin else 0.0
+                        if (rate > 0.0) a to rate else null
+                    }
+                    .maxByOrNull { it.second }
+                    ?.first
+                if (bestAdv != null) {
+                    careBefore(bestAdv.staminaCost, bestAdv.cleanCost, "$tag[回血]")?.let { return it }
+                    return PetDecision(
+                        kind = PetActionKind.START_ADVENTURE,
+                        reason = "$tag：金币接近预留线，先派冒险「${bestAdv.name}」回血",
+                        option = optionOf(bestAdv),
+                    )
+                }
+            }
+            val bestEarnJob = jobs.filter { it.canDo && it.durationMin > 0 }
+                .maxByOrNull { j ->
+                    val net = jobIncomeOf(j) - (j.staminaCost / 10.0 * cfg.biscuitPrice + j.cleanCost / 10.0 * cfg.soapPrice)
+                    net / j.durationMin
+                }
+            if (bestEarnJob != null) {
+                val net = jobIncomeOf(bestEarnJob) - (bestEarnJob.staminaCost / 10.0 * cfg.biscuitPrice + bestEarnJob.cleanCost / 10.0 * cfg.soapPrice)
+                if (net > 0.0) {
+                    careBefore(bestEarnJob.staminaCost, bestEarnJob.cleanCost, "$tag[回血]")?.let { return it }
+                    return PetDecision(
+                        kind = PetActionKind.START_WORK,
+                        reason = "$tag：金币不足且冒险不可用，先派「${bestEarnJob.name}」回血",
+                        option = optionOf(bestEarnJob),
+                        careerType = bestEarnJob.careerType,
+                    )
+                }
+            }
+            return null
+        }
+
+        if (cfg.rankMode == PetRankMode.WORK_POINTS) {
+            val tag = "冲工分榜(无视疲劳)"
+            val validJobs = jobs.filter { it.canDo && it.durationMin > 0 }
+            val bestJob = validJobs.sortedWith(
+                compareByDescending<JobInfo> { jobPointsOf(it) / it.durationMin }
+                    .thenByDescending { jobIncomeOf(it) / it.durationMin }
+                    .thenBy { it.durationMin },
+            ).firstOrNull()
+            if (bestJob == null) {
+                return PetDecision(PetActionKind.IDLE, "$tag：当前无可用打工岗位")
+            }
+            val supplyGold = supplyGoldOf(bestJob.staminaCost, bestJob.cleanCost)
+            if (supplyGold > 0 && values.gold - supplyGold < cfg.reserveGold) {
+                pickRecovery(tag)?.let { return it }
+            }
+            careBefore(bestJob.staminaCost, bestJob.cleanCost, tag)?.let { return it }
+            val pph = jobPointsOf(bestJob) * 60.0 / bestJob.durationMin
+            val rateStr = String.format(java.util.Locale.US, "%.1f", pph)
+            return PetDecision(
+                kind = PetActionKind.START_WORK,
+                reason = "$tag：「${bestJob.name}」(${bestJob.durationMin}分钟，${rateStr} 工分/小时)",
+                option = optionOf(bestJob),
+                careerType = bestJob.careerType,
+            )
+        }
+
+        // PetRankMode.STUDY_CREDITS：学分与单课属性增益 1:1，全属性参与比价，同分优先匹配偏好属性
+        val tag = "冲学分榜(无视疲劳)"
+        val validCourses = courses.filter { it.canDo && it.durationMin > 0 && it.attrGain > 0 }
+        if (validCourses.isEmpty()) {
+            return PetDecision(PetActionKind.IDLE, "$tag：当前无可用学习课程")
+        }
+        val preferredAttrCn = if (cfg.balancedStudy) {
+            val availableAttrs = validCourses.map { it.attr }.toSet()
+            attrCn(StudyRotation.resolve(state.studyRotationNext, availableAttrs))
+        } else {
+            cfg.studyAttr
+        }
+        val sortedCourses = validCourses.sortedWith(
+            compareByDescending<CourseInfo> { it.attrGain.toDouble() / it.durationMin }
+                .thenByDescending { c ->
+                    if (preferredAttrCn.isNotBlank() && attrCn(c.attr) == preferredAttrCn) 1 else 0
+                }
+                .thenBy { it.fee.toDouble() / it.durationMin }
+                .thenBy { it.durationMin },
+        )
+        val topCourse = sortedCourses.first()
+        val topRate = topCourse.attrGain.toDouble() / topCourse.durationMin
+        val affordableBest = sortedCourses.firstOrNull { c ->
+            val needGold = c.fee + supplyGoldOf(c.staminaCost, c.cleanCost)
+            values.gold - needGold >= cfg.reserveGold
+        }
+        val chosen = if (affordableBest != null && (affordableBest.attrGain.toDouble() / affordableBest.durationMin) >= topRate - 1e-9) {
+            affordableBest
+        } else {
+            pickRecovery(tag)?.let { return it }
+            affordableBest ?: sortedCourses.firstOrNull { c ->
+                values.gold >= c.fee + supplyGoldOf(c.staminaCost, c.cleanCost)
+            }
+        }
+        if (chosen == null) {
+            return PetDecision(PetActionKind.IDLE, "$tag：金币不足支付学费且无可回血任务")
+        }
+        careBefore(chosen.staminaCost, chosen.cleanCost, tag)?.let { return it }
+        val cph = chosen.attrGain * 60.0 / chosen.durationMin
+        val rateStr = String.format(java.util.Locale.US, "%.1f", cph)
+        return PetDecision(
+            kind = PetActionKind.START_STUDY,
+            reason = "$tag：「${chosen.name}」(${chosen.durationMin}分钟，${rateStr} 学分/小时，学费 ${chosen.fee})",
+            option = optionOf(chosen),
+            costGold = chosen.fee,
+        )
     }
 
     private fun solve(

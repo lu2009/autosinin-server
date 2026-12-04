@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PetCatalogSnapshotDto, PetDayReportDto, PetOverviewDto, TaskRunDto } from '../../api';
+import { PetDayReportDto, PetOverviewDto, TaskRunDto } from '../../api';
 import { C, attrTotal, clock, durationMinutes, normalizeRewards, rewardTotal } from './petUtils';
 
 const COUNTER_LABELS: Record<string, string> = {
@@ -36,51 +36,6 @@ const COUNTER_LABELS: Record<string, string> = {
   adv_nogold_streak: '冒险连续零金',
   error: '异常',
 };
-
-function formatLearnedKey(key: string, catalog?: PetCatalogSnapshotDto): string {
-  if (key.startsWith('adv:')) return `冒险 · ${key.slice(4)}`;
-  const advMin = /^a(\d+)$/.exec(key);
-  if (advMin) return `冒险 · ${advMin[1]}分钟`;
-
-  const careerNameOf = (cid: number) => {
-    const c = (catalog?.careers ?? []).find((x) => x.career === cid);
-    if (c?.name?.trim()) return c.name.trim();
-    const j = (catalog?.jobs ?? []).find((x) => x.career === cid && x.careerName?.trim());
-    return j?.careerName?.trim() || `职业 ${cid}`;
-  };
-
-  const w2c = /^(?:w2c|c)(\d+)t(\d+)$/.exec(key);
-  if (w2c) return `打工 · ${careerNameOf(Number(w2c[1]))} (${w2c[2]}分)`;
-
-  const hc = /^hc(\d+)t(\d+)$/.exec(key);
-  if (hc) return `雇佣打工 · ${careerNameOf(Number(hc[1]))} (${hc[2]}分)`;
-
-  const w2Sub = /^w2(\d+)$/.exec(key);
-  if (w2Sub) {
-    const sub = Number(w2Sub[1]);
-    const job = (catalog?.jobs ?? []).find((j) => j.sub === sub);
-    return job ? `打工 · ${job.name}` : `打工 #${sub}`;
-  }
-
-  const hSub = /^h(\d+)$/.exec(key);
-  if (hSub) {
-    const sub = Number(hSub[1]);
-    const job = (catalog?.jobs ?? []).find((j) => j.sub === sub);
-    return job ? `雇佣打工 · ${job.name}` : `雇佣打工 #${sub}`;
-  }
-
-  const wDur = /^w(\d+)$/.exec(key);
-  if (wDur) return `打工 · ${wDur[1]}分钟`;
-
-  const sSub = /^s(\d+)$/.exec(key);
-  if (sSub) {
-    const sub = Number(sSub[1]);
-    const course = (catalog?.courses ?? []).find((c) => c.sub === sub);
-    return course ? `学习 · ${course.name}` : `学习 #${sub}`;
-  }
-
-  return key;
-}
 
 function ReportSummaryBlock({ report }: { report: PetDayReportDto }) {
   const up = report.goldDelta >= 0;
@@ -166,30 +121,6 @@ export function DiagnosticsAnalyticsSection({
   const shownCounters = Object.entries(pet.counters ?? {}).filter(([k, v]) => !k.includes('-') && v > 0);
   const errorRunsCount = petRuns.filter((r) => !r.ok).length;
   const visibleRuns = runFilter === 'error' ? petRuns.filter((r) => !r.ok) : petRuns;
-
-  const history = (pet.rewardHistory ?? []).slice(-120);
-  const keyOrder = Array.from(new Set(history.map((p) => p.key)))
-    .map((key) => {
-      const points = history.filter((p) => p.key === key);
-      return { key, points: points.slice(-24), last: points[points.length - 1]?.atMs ?? 0 };
-    })
-    .sort((a, b) => b.last - a.last)
-    .slice(0, 6);
-  const curveMax = Math.max(1, ...history.map((p) => p.goldAvg));
-  const curveMin = Math.min(...history.map((p) => p.goldAvg), curveMax);
-  const palette = [C.accent, C.care, C.work, C.warning, C.danger, C.adventure];
-  const series = keyOrder.map((group, gi) => ({
-    ...group,
-    color: palette[gi % palette.length],
-    lastGold: group.points[group.points.length - 1]?.goldAvg ?? 0,
-    points: group.points
-      .map((p, i) => {
-        const x = group.points.length <= 1 ? 0 : (i / (group.points.length - 1)) * 300;
-        const y = 70 - ((p.goldAvg - curveMin) / Math.max(1, curveMax - curveMin)) * 60;
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(' '),
-  }));
 
   return (
     <>
@@ -300,76 +231,6 @@ export function DiagnosticsAnalyticsSection({
           )}
         </div>
       </section>
-
-      {Object.keys(pet.learned ?? {}).length > 0 && (
-        <section className="pt-5">
-          <div className="aev-section-label px-1 pb-2">收益学习（单次实收均值）</div>
-          <div className="rounded-[22px] px-4 py-2 text-[12px]" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
-            {Object.entries(pet.learned ?? {})
-              .sort((a, b) => b[1].count - a[1].count)
-              .slice(0, 8)
-              .map(([k, s]) => {
-                const avgGold = s.count > 0 ? Math.round(s.gold / s.count) : 0;
-                const avgPts = s.count > 0 ? Math.round(s.points / s.count) : 0;
-                const avgAttr = s.count > 0 ? Math.round(s.attr / s.count) : 0;
-                const parts: string[] = [];
-                if (avgGold > 0) parts.push(`金 ${avgGold}`);
-                if (avgPts > 0) parts.push(`分 ${avgPts}`);
-                if (avgAttr > 0) parts.push(`属 +${avgAttr}`);
-                if (parts.length === 0) parts.push('金 0');
-                return (
-                  <div
-                    key={k}
-                    title={k}
-                    className="flex items-center gap-2 border-b py-1.5 last:border-b-0"
-                    style={{ borderColor: C.line }}
-                  >
-                    <span className="min-w-0 flex-1 truncate font-medium">
-                      {formatLearnedKey(k, pet.catalog)}
-                    </span>
-                    <span className="aev-tnum shrink-0" style={{ color: C.faint }}>
-                      ×{s.count}
-                    </span>
-                    <span className="aev-tnum shrink-0" style={{ color: C.muted }}>
-                      {parts.join(' · ')}
-                    </span>
-                  </div>
-                );
-              })}
-          </div>
-        </section>
-      )}
-
-      {history.length > 0 && (
-        <section className="pt-5">
-          <div className="aev-section-label px-1 pb-2">收益曲线</div>
-          <div className="rounded-[22px] px-4 py-3" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
-            <svg viewBox="0 0 300 80" className="h-[92px] w-full" preserveAspectRatio="none">
-              {series.map((s) => (
-                <polyline
-                  key={s.key}
-                  points={s.points}
-                  fill="none"
-                  stroke={s.color}
-                  strokeWidth="2"
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
-            </svg>
-            <div className="mt-1 flex flex-wrap gap-1.5 text-[12px]" style={{ color: C.muted }}>
-              {series.map((s) => (
-                <span key={s.key} className="inline-flex items-center gap-1">
-                  <span className="h-1.5 w-3 rounded-full" style={{ background: s.color }} />
-                  {formatLearnedKey(s.key, pet.catalog)} 金{s.lastGold}
-                </span>
-              ))}
-            </div>
-            <div className="mt-1 text-[12px]" style={{ color: C.faint }}>
-              最近 {history.length} 个学习点 · 按任务项分线
-            </div>
-          </div>
-        </section>
-      )}
 
       <section className="pt-5">
         <div className="flex items-center justify-between gap-2 px-1 pb-2">

@@ -90,9 +90,10 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
 
         if (cfg.vipGiftEnabled && state.count("svip_try") == 0 && state.count("vip_gift") == 0) {
             state = state.bump("svip_try")
-            val gift = PetResult.read { apis.vip.receiveInfo() }.getOrNull()
+            val giftRes = PetResult.read { apis.vip.receiveInfo() }
+            val gift = giftRes.getOrNull()
             if (gift?.claimable == true) {
-                val r = PetResult.read { apis.vip.claim(gift.subActId) }
+                val r = PetResult.write { apis.vip.claim(gift.subActId) }
                 if (r.ok) {
                     val json = r.getOrNull().orEmpty()
                     val code = runCatching { JSONObject(json).optInt("Code", Int.MIN_VALUE) }.getOrDefault(Int.MIN_VALUE)
@@ -105,13 +106,15 @@ internal class PetCareAndClaims(private val env: PetRunnerEnv) {
                             state = state.bump("vip_gift")
                             actions += "VIP 礼包今天已经领过（-4020）"
                         }
-                        else -> actions += "VIP 礼包领取未确认（${json.take(80)}）"
+                        else -> actions += "VIP 礼包领取未确认（${json.ifBlank { "空回包" }.take(80)}）"
                     }
+                } else {
+                    actions += "VIP 礼包领取失败：${r.describe()}"
                 }
             } else if (gift != null) {
-                state = state.bump("vip_gift")
+                actions += "VIP 礼包今日无可领（state=${gift.state}）"
             } else {
-                actions += "VIP 礼包状态读取失败，明天再试"
+                actions += "VIP 礼包状态读取失败（${giftRes.describe()}），明天再试"
             }
         }
 

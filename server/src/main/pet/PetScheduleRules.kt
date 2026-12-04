@@ -59,7 +59,8 @@ internal class PetScheduleRules(
     )
 
     fun payTired(state: PetAccountState, cfg: PetPolicyConfig): Boolean =
-        state.fatigueMinutes >= cfg.payTiredMinutes ||
+        if (cfg.rankMode != PetRankMode.OFF) false
+        else state.fatigueMinutes >= cfg.payTiredMinutes ||
             state.count("study-fatigue") > 0 || state.count("work-fatigue") > 0 ||
             state.count("pay-tired-notice") > 0
 

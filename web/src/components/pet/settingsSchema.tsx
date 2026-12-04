@@ -291,6 +291,14 @@ export function buildSettingsItems({
       { hint: '临近在线窗口结束前仅处理照顾与被雇打工收尾（不打断自家任务）', min: 0, max: 60, unit: '分', presets: [0, 5, 10, 15] }),
 
     // 2. 干活策略
+    choice('rankMode', '干活', '冲榜模式 工分榜 学分榜 疲劳 cb gf xf pl', '冲榜模式', [
+      { value: 'OFF', label: '关闭', detail: '按下方常规干活方式、最优目标与疲劳规则调度。' },
+      { value: 'WORK_POINTS', label: '冲工分榜', detail: '无视疲劳刹车与净亏限制，全天按工分/小时最大化持续打工；仅守预留金币底线。' },
+      { value: 'STUDY_CREDITS', label: '冲学分榜', detail: '无视疲劳停课线，全属性按学分/小时最大化持续上课；学费不足时临时回血。' },
+    ], {
+      value: (d) => d.rankMode ?? 'OFF',
+      onChange: (v) => set('rankMode', v as PetConfigDto['rankMode']),
+    }),
     choice('advMode', '干活', '运行模式 最优调度 只冒险 学习优先 打工优先 ms zy mx', '干活方式', [
       { value: 'auto', label: '最优调度', detail: '按自动目标算今天的最优安排，每做完一趟重新算。' },
       { value: 'only', label: '只冒险', detail: '不学习、不打工，只刷冒险；到顶后自动回退学工。' },
@@ -306,26 +314,27 @@ export function buildSettingsItems({
           studyEnabled: v !== 'only',
           adventureEnabled: true,
         })),
+      visible: (d) => !d.rankMode || d.rankMode === 'OFF',
     }),
     choice('goal', '干活', '优先目标 金币 工分 属性 mb jb gf sx', '最优目标', [
       { value: 'GOLD', label: '金币优先', detail: '今天以攒金币为主，冒险金币也算在内。' },
       { value: 'POINTS', label: '工分优先', detail: '今天以攒工分为主，但最终金币不能比早上少；按当时折扣算净亏钱的工不排。' },
       { value: 'ATTR', label: '属性优先', detail: '今天以练属性为主，但最终金币不能比早上少。' },
-    ], { visible: (d) => d.advMode === 'auto', onChange: (v) => set('goal', v as PetConfigDto['goal']) }),
+    ], { visible: (d) => (!d.rankMode || d.rankMode === 'OFF') && d.advMode === 'auto', onChange: (v) => set('goal', v as PetConfigDto['goal']) }),
     sw('balancedStudy', '干活', '均衡学习 轮转 力量 智力 魅力 jh xx lz', '均衡学习轮转',
       '按 力量 → 智力 → 魅力 轮流排课，指针跨天保留。', '按下方「主修属性」固定选课。',
-      { visible: (d) => d.advMode === 'auto' || d.advMode === 'mix' }),
+      { visible: (d) => d.rankMode === 'STUDY_CREDITS' || ((!d.rankMode || d.rankMode === 'OFF') && (d.advMode === 'auto' || d.advMode === 'mix')) }),
     choice('studyAttr', '干活', '主修属性 力量 智力 魅力 sx ll zl ml', '主修属性', [
       { value: '', label: '任意', detail: '不限属性，按单课收益最高选择。' },
       { value: '力量', label: '力量', detail: '优先选择加力量的课程。' },
       { value: '智力', label: '智力', detail: '优先选择加智力的课程。' },
       { value: '魅力', label: '魅力', detail: '优先选择加魅力的课程。' },
-    ], { visible: (d) => !d.balancedStudy && (d.advMode === 'auto' || d.advMode === 'mix') }),
+    ], { visible: (d) => !d.balancedStudy && (d.rankMode === 'STUDY_CREDITS' || ((!d.rankMode || d.rankMode === 'OFF') && (d.advMode === 'auto' || d.advMode === 'mix'))) }),
     choice('studyBrake', '干活', '疲劳刹车 8小时 12小时 pl sc', '学习停课线', [
       { value: 'none', label: '不设线', detail: '属性优先时打折也照上，属性总量最大。' },
       { value: 'no10', label: '一折时段停课', detail: '学工累计过 12 小时就停课，默认这挡。' },
       { value: 'full', label: '只在全额时段上课', detail: '学工累计过 8 小时就停课。' },
-    ], { visible: (d) => d.advMode === 'auto' && d.goal === 'ATTR' }),
+    ], { visible: (d) => (!d.rankMode || d.rankMode === 'OFF') && d.advMode === 'auto' && d.goal === 'ATTR' }),
     sw('weatherGuard', '干活', '天气守卫 零金币 提前召回 tq sw', '天色不对自动召回',
       '自动或排班派出的冒险刚出发就发现天色不对时，立刻召回重新出发。手动开的冒险不查。', '天色不对的冒险也照常跑完。'),
     text('preferAdventureName', '干活', '指定冒险 名称 mx', '指定冒险名称', {
@@ -356,7 +365,7 @@ export function buildSettingsItems({
     sw('pageRulesGate', '干活', '页面规则门禁 道具 mj dj', '开工前走页面门禁',
       '派活前先走与官方页面一致的校验流程，更稳妥。', '直接发开工协议，减少额外读包。'),
     choice('preferCareerType', '干活', '优先职业 打工职业 zy dg', '优先打工职业', careerOptions, {
-      visible: (d) => d.advMode !== 'only',
+      visible: (d) => d.rankMode === 'WORK_POINTS' || ((!d.rankMode || d.rankMode === 'OFF') && d.advMode !== 'only'),
       value: (d) => String(d.preferCareerType || 0),
       onChange: (v) => set('preferCareerType', Number(v)),
     }),
@@ -381,7 +390,7 @@ export function buildSettingsItems({
     num('dailySpendCapGold', '金币与雇佣', '每日支出上限 预算 zc ys', '每日模块支出上限',
       { hint: '今日补给与学费累计支出达到上限后停止花费金币', min: 0, max: 999999, unit: '币', presets: [500, 1500, 3000, 5000] }),
     num('attrLossBudget', '金币与雇佣', '属性模式允许亏损预算 sx ks ys', '今日可亏金币',
-      { hint: '属性优先时，今天最多净花这么多金币上课，不为了保住金币先去赚钱（0 = 一分不亏）', min: 0, max: 999999, unit: '币', presets: [0, 500, 1500], visible: (d) => d.advMode === 'auto' && d.goal === 'ATTR' }),
+      { hint: '属性优先时，今天最多净花这么多金币上课，不为了保住金币先去赚钱（0 = 一分不亏）', min: 0, max: 999999, unit: '币', presets: [0, 500, 1500], visible: (d) => (!d.rankMode || d.rankMode === 'OFF') && d.advMode === 'auto' && d.goal === 'ATTR' }),
     sw('autoHireFriend', '金币与雇佣', '自动雇佣好友打工 gy hy', '开工雇佣好友',
       '开工时雇佣一个好友，优先挑加成最高的，不能雇就换下一个。', '只干自己的。'),
     num('hireMaxPerDay', '金币与雇佣', '每日雇佣上限 gy sx', '每天最多雇几次',

@@ -10,6 +10,14 @@ enum class PetGoal {
     ATTR,
 }
 
+/** 冲榜模式：关闭 / 冲工分榜 / 冲学分榜（开启后不受疲劳刹车限制）。 */
+@Serializable
+enum class PetRankMode {
+    OFF,
+    WORK_POINTS,
+    STUDY_CREDITS,
+}
+
 /**
  * 单账号宠物托管策略（迁移自 `RunnerConfig` / `SettingKeys` / `FriendPolicy` / `HirePolicy` / `SparkPolicy`
  * 中与协议执行相关的部分，剥离全部 UI/进程内设置同步逻辑）。
@@ -47,6 +55,8 @@ data class PetPolicyConfig(
     val studyEnabled: Boolean = true,
     val adventureEnabled: Boolean = true,
     val goal: PetGoal = PetGoal.ATTR,
+    /** 冲榜模式：OFF=关闭，WORK_POINTS=工分榜最大化，STUDY_CREDITS=学分榜最大化（均不受疲劳限制）。 */
+    val rankMode: PetRankMode = PetRankMode.OFF,
     /** 学习偏好属性：力量/智力/魅力/随机/空=任意。 */
     val studyAttr: String = "力量",
     /** 均衡学习：在力量/智力/魅力之间轮转（忽略 studyAttr）。 */

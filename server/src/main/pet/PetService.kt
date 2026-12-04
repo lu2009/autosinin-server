@@ -105,7 +105,7 @@ class PetService(
     fun updateConfig(uin: String, config: PetPolicyConfig): PetPolicyConfig {
         val sanitized = config.sanitized()
         store.saveConfig(uin, sanitized)
-        log("uin=$uin 宠物配置已更新 enabled=${sanitized.enabled} goal=${sanitized.goal}")
+        log("uin=$uin 宠物配置已更新 enabled=${sanitized.enabled} goal=${sanitized.goal} rankMode=${sanitized.rankMode}")
         return sanitized
     }
 

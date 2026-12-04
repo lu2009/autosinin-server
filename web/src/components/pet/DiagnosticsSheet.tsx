@@ -293,29 +293,6 @@ export function DiagnosticsSheet({
           )}
         </section>
 
-        <section className="pt-5">
-          <div className="aev-section-label px-1 pb-2">调度</div>
-          <div className="rounded-[22px] px-4 py-3 text-[13px]" style={{ background: C.surface, border: `1px solid ${C.line}`, color: C.muted }}>
-            <div>
-              调度器：{pet.scheduler.running ? '运行中' : '已停'} · 并行 {pet.scheduler.accountsInFlight}
-            </div>
-            <div>
-              长连接：{pet.online ? '在线' : '离线'} · {pet.dailyWindow || pet.windowStage || '无窗口'}
-            </div>
-            <div>
-              下一轮：{pet.nextWakeAtMs > 0 ? clock(pet.nextWakeAtMs) : '—'} · 最近：{pet.scheduler.lastCycleDetail || 'idle'}
-            </div>
-            <div>最近动作：{pet.lastAction || '—'}</div>
-            <div>最近结算：{pet.lastOutcome || '—'}</div>
-            <div style={{ color: pet.lastError ? C.danger : C.muted }}>
-              最近错误：{pet.lastError ? friendlyError(pet.lastError) : '—'}
-            </div>
-            <div>
-              台账：{(pet.ledger ?? []).length} 条 · 目录缓存日：{pet.catalogCacheDay ?? -1} · 疲劳文案档：{Object.keys(pet.fatigueTextSubs ?? {}).length} · 今日摸好友：{(pet.patToday ?? []).length}
-            </div>
-
-            </div>
-          </section>
         <DiagnosticsOpsSection pet={pet} />
         <DiagnosticsAnalyticsSection pet={pet} petRuns={petRuns} />
       </div>

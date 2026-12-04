@@ -149,6 +149,80 @@ class PetPlannerTest {
         )
         assertEquals(PetActionKind.START_ADVENTURE, fallback.kind)
     }
+
+    @Test
+    fun workPointsRankModeIgnoresFatigueAndNetLossBrake() {
+        val highPtsLowGold = job.copy(name = "高工分亏本岗", subEventType = 6402, points = 72, income = 5, durationMin = 45, staminaCost = 20, cleanCost = 20)
+        val lowPtsHighGold = job.copy(name = "低工分高薪岗", subEventType = 6403, points = 10, income = 200, durationMin = 10, staminaCost = 5, cleanCost = 5)
+        val tiredState = PetAccountState(
+            dayStartGold = 1000,
+            fatigueMinutes = 800,
+            fatigueTextSubs = mapOf(6402L to "宠物已疲劳"),
+        )
+        val d = PetPlanner.choose(
+            PetPolicyConfig(rankMode = PetRankMode.WORK_POINTS, goal = PetGoal.GOLD, usePlanner = true, reserveGold = 100),
+            tiredState,
+            values.copy(gold = 500.0),
+            PetCatalog(courses = listOf(course), jobs = listOf(highPtsLowGold, lowPtsHighGold)),
+            nowMs = 1_700_000_000_000L,
+            penalizedSubs = setOf(6402L),
+        )
+        assertEquals(PetActionKind.START_WORK, d.kind)
+        assertEquals("高工分亏本岗", d.option?.name)
+    }
+
+    @Test
+    fun studyCreditsRankModeIgnoresStudyBrakeAndPicksHighestCreditAcrossAllAttrs() {
+        val strCourse = course.copy(name = "力量课", subEventType = 6101, attr = Attr.STRENGTH, attrGain = 4, fee = 20, durationMin = 10)
+        val charmCourse = course.copy(name = "魅力高分课", subEventType = 6102, attr = Attr.CHARM, attrGain = 12, fee = 40, durationMin = 10)
+        val tiredState = PetAccountState(
+            dayStartGold = 1000,
+            fatigueMinutes = 800,
+            fatigueTextSubs = mapOf(6102L to "宠物已疲劳"),
+        )
+        val d = PetPlanner.choose(
+            PetPolicyConfig(
+                rankMode = PetRankMode.STUDY_CREDITS,
+                studyAttr = "力量",
+                studyBrake = "full",
+                reserveGold = 100,
+            ),
+            tiredState,
+            values.copy(gold = 300.0),
+            PetCatalog(courses = listOf(strCourse, charmCourse), jobs = listOf(job)),
+            nowMs = 1_700_000_000_000L,
+            penalizedSubs = setOf(6102L),
+        )
+        assertEquals(PetActionKind.START_STUDY, d.kind)
+        assertEquals("魅力高分课", d.option?.name)
+    }
+
+    @Test
+    fun studyCreditsRankModeRecoversGoldWhenBelowReserve() {
+        val priceyCourse = course.copy(name = "高学费高分课", subEventType = 6103, attr = Attr.INTEL, attrGain = 20, fee = 150, durationMin = 10)
+        val adv = AdventureInfo(
+            name = "短冒险",
+            subEventType = 6701,
+            income = 60,
+            incomeKnown = true,
+            attr = Attr.NONE,
+            attrGain = 0,
+            staminaCost = 5,
+            cleanCost = 5,
+            durationMin = 1,
+            durationSec = 45,
+            canDo = true,
+        )
+        val d = PetPlanner.choose(
+            PetPolicyConfig(rankMode = PetRankMode.STUDY_CREDITS, reserveGold = 100),
+            PetAccountState(dayStartGold = 1000, fatigueMinutes = 800),
+            values.copy(gold = 120.0),
+            PetCatalog(courses = listOf(priceyCourse), jobs = listOf(job), adventures = listOf(adv)),
+            nowMs = 1_700_000_000_000L,
+        )
+        assertEquals(PetActionKind.START_ADVENTURE, d.kind)
+        assertEquals("短冒险", d.option?.name)
+    }
 }
 
 class PetSchedulerServiceTest {

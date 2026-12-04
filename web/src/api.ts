@@ -153,6 +153,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 
 export type PetGoal = 'GOLD' | 'POINTS' | 'ATTR';
+export type PetRankMode = 'OFF' | 'WORK_POINTS' | 'STUDY_CREDITS';
 
 export interface PetScheduleStepDto {
   id: string;
@@ -300,6 +301,7 @@ export interface PetConfigDto {
   adventureEnabled: boolean;
   advMode: string;
   goal: PetGoal;
+  rankMode?: PetRankMode;
   studyAttr: string;
   balancedStudy: boolean;
   preferCareerType: number;

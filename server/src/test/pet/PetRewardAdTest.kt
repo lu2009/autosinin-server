@@ -5,6 +5,8 @@ import io.github.luna.autosinin.protocol.pet.OutingKind
 import io.github.luna.autosinin.protocol.pet.PetGateway
 import io.github.luna.autosinin.protocol.pet.PetSessionApi
 import io.github.luna.autosinin.protocol.pet.api.PetRewardAdApi
+import io.github.luna.autosinin.protocol.pet.api.PetVipApi
+import io.github.luna.autosinin.protocol.pet.PetProtoCodec
 import io.github.luna.autosinin.server.core.ProtoTransport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -162,5 +164,31 @@ class PetRewardAdTest {
         assertTrue(PetAdHistorySweeper.matchesMode(OutingKind.ADVENTURE, workOnly = false))
         assertFalse(PetAdHistorySweeper.matchesMode(OutingKind.STUDY, workOnly = false))
         assertFalse(PetAdHistorySweeper.matchesMode(OutingKind.PK, workOnly = false))
+    }
+
+    @Test
+    fun vipClaimEncodesWebSsoField3AndParsesResponseField4() {
+        var sentBody: ByteArray = ByteArray(0)
+        val webSsoRsp = ByteArrayOutputStream().apply {
+            write(PbEdit.varintField(1, 0L))
+            write(PbEdit.varintField(3, 0L))
+            write(PbEdit.bytes(4, """{"Code":0,"Msg":"ok"}""".toByteArray(Charsets.UTF_8)))
+        }.toByteArray()
+        val transport = object : ProtoTransport {
+            override fun sendPbRaw(uin: String, cmd: String, body: ByteArray, trace: String): ProtoTransport.RawResponse {
+                assertEquals(PetVipApi.CMD_CLAIM, cmd)
+                sentBody = body
+                return ProtoTransport.RawResponse(0, "ok", bytes = webSsoRsp)
+            }
+        }
+        val gw = PetGateway(transport, readRetries = 1, readRetryDelayMs = 0, sleeper = {}, log = {})
+        val api = PetVipApi(PetSessionApi("10001", gw))
+
+        val json = api.claim("sub_act_42")
+        val reqMsg = PetProtoCodec.parseMessage(sentBody)
+        assertEquals("", PetProtoCodec.firstString(reqMsg, 1))
+        val dataJson = PetProtoCodec.firstString(reqMsg, 3)
+        assertTrue(dataJson.contains("\"SubActId\":\"sub_act_42\""))
+        assertEquals("""{"Code":0,"Msg":"ok"}""", json)
     }
 }
