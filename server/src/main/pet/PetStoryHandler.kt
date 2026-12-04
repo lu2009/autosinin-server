@@ -640,7 +640,7 @@ internal class PetStoryHandler(private val env: PetRunnerEnv) {
         } else {
             actions += "结算 ${pending.storyId.take(24)}（$writeDesc）"
         }
-        if (cfg.adCoinOn && !stale && (pending.kind == "work" || pending.kind == "adventure")) {
+        if (cfg.adCoinOn && !stale && pending.kind == "work") {
             val petId = runCatching { apis.ensurePetId() }.getOrDefault(next.petId)
             if (petId.isNotEmpty()) {
                 val adRes = apis.rewardAd.watchStoryCoin(petId, pending.storyId)

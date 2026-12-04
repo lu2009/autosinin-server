@@ -94,34 +94,34 @@ class PetRewardAdApi(
                 session.sendRaw(CMD_ADV_GET, getReq, "${session.uin}_pet_adv_get_${rewardType}_$now")
             }.getOrElse { t ->
                 last = "广告加载异常：${t.message ?: t.javaClass.simpleName}"
-                if (attempt == 0 && simulateDelayMs > 0L) sleeper(1_200L)
+                if (attempt == 0 && simulateDelayMs > 0L) sleeper(RETRY_DELAY_MS)
                 continue
             }
             val getBytes = getResp.bytes
             if (getResp.code != 0 || getBytes == null || getBytes.isEmpty()) {
                 last = "广告加载失败（${getResp.detail}）"
-                if (attempt == 0 && simulateDelayMs > 0L) sleeper(1_200L)
+                if (attempt == 0 && simulateDelayMs > 0L) sleeper(RETRY_DELAY_MS)
                 continue
             }
             val parsedGet = parseAdvGetRsp(getBytes)
             if (parsedGet == null) {
                 last = "广告加载回包解析失败（len=${getBytes.size}）"
-                if (attempt == 0 && simulateDelayMs > 0L) sleeper(1_200L)
+                if (attempt == 0 && simulateDelayMs > 0L) sleeper(RETRY_DELAY_MS)
                 continue
             }
             if (parsedGet.errCode != 0L) {
                 last = "广告加载拒绝（errCode=${parsedGet.errCode}${if (parsedGet.errMsg.isNotBlank()) " ${parsedGet.errMsg}" else ""}）"
-                if (attempt == 0 && simulateDelayMs > 0L) sleeper(1_200L)
+                if (attempt == 0 && simulateDelayMs > 0L) sleeper(RETRY_DELAY_MS)
                 continue
             }
             if (parsedGet.signature.isEmpty()) {
                 last = "广告加载缺少 signature"
-                if (attempt == 0 && simulateDelayMs > 0L) sleeper(1_200L)
+                if (attempt == 0 && simulateDelayMs > 0L) sleeper(RETRY_DELAY_MS)
                 continue
             }
 
             if (simulateDelayMs > 0L) {
-                sleeper(simulateDelayMs + Random.nextLong(600L))
+                sleeper(simulateDelayMs + Random.nextLong(DEFAULT_SIMULATE_JITTER_MS))
             }
 
             val reportReq = buildAdvReportReq(
@@ -136,19 +136,19 @@ class PetRewardAdApi(
                 session.sendRaw(CMD_ADV_REPORT, reportReq, "${session.uin}_pet_adv_report_${rewardType}_${clock()}")
             }.getOrElse { t ->
                 last = "奖励上报异常：${t.message ?: t.javaClass.simpleName}"
-                if (attempt == 0 && simulateDelayMs > 0L) sleeper(1_200L)
+                if (attempt == 0 && simulateDelayMs > 0L) sleeper(RETRY_DELAY_MS)
                 continue
             }
             val reportBytes = reportResp.bytes
             if (reportResp.code != 0 || reportBytes == null || reportBytes.isEmpty()) {
                 last = "奖励上报失败（${reportResp.detail}）"
-                if (attempt == 0 && simulateDelayMs > 0L) sleeper(1_200L)
+                if (attempt == 0 && simulateDelayMs > 0L) sleeper(RETRY_DELAY_MS)
                 continue
             }
             val parsedReport = parseAdvReportRsp(reportBytes)
             if (parsedReport == null) {
                 last = "奖励上报回包解析失败（len=${reportBytes.size}）"
-                if (attempt == 0 && simulateDelayMs > 0L) sleeper(1_200L)
+                if (attempt == 0 && simulateDelayMs > 0L) sleeper(RETRY_DELAY_MS)
                 continue
             }
             val remoteJson = buildRemoteSummary(parsedReport)
@@ -207,6 +207,8 @@ class PetRewardAdApi(
         const val DEFAULT_ACTION_TYPE = 4L
         const val DEFAULT_ELAPSED_SEC = 15L
         const val DEFAULT_SIMULATE_DELAY_MS = 900L
+        const val DEFAULT_SIMULATE_JITTER_MS = 1_200L
+        const val RETRY_DELAY_MS = 1_500L
 
         /** 服务器已领过该条记录的广告奖励。 */
         const val REMOTE_ALREADY_CLAIMED = 1000360

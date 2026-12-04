@@ -104,6 +104,36 @@ class PetRewardAdTest {
     }
 
     @Test
+    fun watchAppliesReferenceSimulateAndRetryDelays() {
+        val sleeps = mutableListOf<Long>()
+        var getCalls = 0
+        val transport = object : ProtoTransport {
+            override fun sendPbRaw(uin: String, cmd: String, body: ByteArray, trace: String): ProtoTransport.RawResponse =
+                when (cmd) {
+                    PetRewardAdApi.CMD_ADV_GET -> {
+                        getCalls++
+                        if (getCalls == 1) ProtoTransport.RawResponse(-1, "temporary error")
+                        else ProtoTransport.RawResponse(0, "ok", bytes = buildAdvGetSuccessRsp())
+                    }
+                    PetRewardAdApi.CMD_ADV_REPORT -> ProtoTransport.RawResponse(0, "ok", bytes = buildAdvReportRsp(0L))
+                    else -> ProtoTransport.RawResponse(-1, "unexpected cmd $cmd")
+                }
+        }
+        val gw = PetGateway(transport, readRetries = 1, readRetryDelayMs = 0, sleeper = {}, log = {})
+        val session = PetSessionApi("10001", gw)
+        val api = PetRewardAdApi(session, sleeper = { sleeps += it }, clock = { 1_700_000_000_000L })
+
+        val res = api.watchStoryCoin("pet_1", "6400_1")
+        assertTrue(res.ok)
+        assertEquals(2, sleeps.size)
+        assertEquals(PetRewardAdApi.RETRY_DELAY_MS, sleeps[0])
+        assertTrue(
+            "expected simulate delay in [900, 2100), got ${sleeps[1]}",
+            sleeps[1] in PetRewardAdApi.DEFAULT_SIMULATE_DELAY_MS until (PetRewardAdApi.DEFAULT_SIMULATE_DELAY_MS + PetRewardAdApi.DEFAULT_SIMULATE_JITTER_MS),
+        )
+    }
+
+    @Test
     fun configSanitizeAndStateCompactionEnforceAdSweepBounds() {
         val cfgHigh = PetPolicyConfig(adSweepMax = 9999).sanitized()
         assertEquals(2000, cfgHigh.adSweepMax)
