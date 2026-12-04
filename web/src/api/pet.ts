@@ -1,6 +1,7 @@
 import {
   authHeaders,
   extractErrorMessage,
+  isNativeShell,
   parseResponseBody,
   postJson,
   putJson,
@@ -26,29 +27,36 @@ const petOverviewCache = new Map<string, { etag: string; data: PetOverviewDto }>
 
 async function fetchPetOverviewConditional(uin: string): Promise<PetOverviewDto> {
   const path = petPath(uin);
+  if (isNativeShell()) {
+    return request<PetOverviewDto>(path);
+  }
   const cached = petOverviewCache.get(uin);
   const headers = authHeaders();
   if (cached?.etag) {
     headers.set('If-None-Match', cached.etag);
   }
-  const res = await fetch(resolveApiUrl(path), { headers, cache: 'no-store' });
-  if (res.status === 304 && cached) {
-    return cached.data;
-  }
-  const data = await parseResponseBody(res);
-  if (!res.ok) {
-    throw new Error(extractErrorMessage(data, res.status));
-  }
-  const dto = data as PetOverviewDto;
-  const etag = res.headers.get('ETag');
-  if (etag) {
-    if (petOverviewCache.size >= 32 && !petOverviewCache.has(uin)) {
-      const oldest = petOverviewCache.keys().next().value;
-      if (oldest !== undefined) petOverviewCache.delete(oldest);
+  try {
+    const res = await fetch(resolveApiUrl(path), { headers, cache: 'no-store' });
+    if (res.status === 304 && cached) {
+      return cached.data;
     }
-    petOverviewCache.set(uin, { etag, data: dto });
+    const data = await parseResponseBody(res);
+    if (!res.ok) {
+      throw new Error(extractErrorMessage(data, res.status));
+    }
+    const dto = data as PetOverviewDto;
+    const etag = res.headers.get('ETag');
+    if (etag) {
+      if (petOverviewCache.size >= 32 && !petOverviewCache.has(uin)) {
+        const oldest = petOverviewCache.keys().next().value;
+        if (oldest !== undefined) petOverviewCache.delete(oldest);
+      }
+      petOverviewCache.set(uin, { etag, data: dto });
+    }
+    return dto;
+  } catch {
+    return request<PetOverviewDto>(path);
   }
-  return dto;
 }
 
 export const petApi = {
