@@ -444,15 +444,17 @@ class PetCycleRunner(
             append(" ")
             append(perfTag)
         }
-        store.recordRun(
-            uin = uin,
-            taskKey = PetLedgerStore.TASK_KEY_CYCLE,
-            ok = fatal == null,
-            pending = state.pending != null,
-            detail = "[$trigger] $detail",
-            durationMs = finishedAt - startedAt,
-            day = today,
-        )
+        if (fatal != null || actions.isNotEmpty() || trigger != "schedule") {
+            store.recordRun(
+                uin = uin,
+                taskKey = PetLedgerStore.TASK_KEY_CYCLE,
+                ok = fatal == null,
+                pending = state.pending != null,
+                detail = "[$trigger] $detail",
+                durationMs = finishedAt - startedAt,
+                day = today,
+            )
+        }
         if (fatal == null) {
             val active = state.pending
             store.recordDayState(

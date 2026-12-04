@@ -137,6 +137,7 @@ class PetSchedulerService(
             if (!cfg.enabled) continue
             if (!windowActive(uin, nowMs)) continue
             if (!isOnline(uin)) continue
+            if (uin in inFlight) continue
 
             val state = store.loadState(uin)
             val endAt = windowEndAt(uin, nowMs)
@@ -147,7 +148,6 @@ class PetSchedulerService(
                 nowMs >= endAt - cfg.windowWrapUpMinutes * 60_000L &&
                 state.windowWrappedDay != today
             ) {
-                if (uin in inFlight) continue
                 store.saveState(uin, state.copy(windowWrappedDay = today))
                 if (!execute(uin, "window_wrap_up", async)) {
                     store.saveState(uin, state)
