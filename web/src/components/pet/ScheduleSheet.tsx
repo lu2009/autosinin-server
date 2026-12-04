@@ -18,6 +18,7 @@ export function ScheduleSheet({
   onSaveSchedule,
   onRefreshCatalog,
   onResetSchedule,
+  onDirtyChange,
 }: {
   pet: PetOverviewDto;
   onClose: () => void;
@@ -25,6 +26,7 @@ export function ScheduleSheet({
   onSaveSchedule: (next: PetScheduleDto) => Promise<void>;
   onRefreshCatalog: () => Promise<void>;
   onResetSchedule?: () => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const savedSchedule = pet.config.schedule ?? EMPTY_SCHEDULE;
   const [draft, setDraft] = useState<PetScheduleDto>(savedSchedule);
@@ -43,12 +45,11 @@ export function ScheduleSheet({
   }, [savedJson]);
 
   useEffect(() => {
-    const w = window as unknown as { __petDirty?: boolean };
-    w.__petDirty = dirty;
+    onDirtyChange?.(dirty);
     return () => {
-      w.__petDirty = false;
+      onDirtyChange?.(false);
     };
-  }, [dirty]);
+  }, [dirty, onDirtyChange]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -118,7 +119,7 @@ export function ScheduleSheet({
   return (
     <>
       <PetSheet title="排班" subtitle="按顺序做，做完一步进下一步；点击步骤即可直接修改。" onClose={close}>
-        <div className="aev-scroll flex-1 overflow-y-auto px-5 pb-8 pt-3">
+        <div className="ui-scroll flex-1 overflow-y-auto px-5 pb-8 pt-3">
           {/* 顶部全局控制卡 */}
           <div className="rounded-[16px] px-4 py-3.5" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
             <div className="flex items-start justify-between gap-3">
@@ -167,7 +168,7 @@ export function ScheduleSheet({
             </div>
 
             <div className="mt-3 border-t pt-3" style={{ borderColor: C.line }}>
-              <div className="mb-1.5 text-[11.5px] font-medium" style={{ color: C.muted }}>
+              <div className="mb-1.5 text-[12px] font-medium" style={{ color: C.muted }}>
                 跑完一轮后
               </div>
               <SegmentedControl

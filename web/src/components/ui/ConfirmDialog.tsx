@@ -42,7 +42,7 @@ export function ConfirmDialog({
       aria-modal="true"
     >
       <div
-        className="aev-card aev-sheet w-full max-w-sm bg-[var(--bg-elevated)] p-5"
+        className="ui-surface animate-sheet-in w-full max-w-sm bg-[var(--bg-elevated)] p-5"
         style={{ boxShadow: 'var(--shadow-sheet)' }}
         onClick={(e) => e.stopPropagation()}
       >

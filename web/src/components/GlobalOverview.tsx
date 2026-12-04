@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { AccountDto, HealthDto, SchedulerDto, SignHealthDto } from '../api';
+import { queryKeys } from '../lib/queryKeys';
 import { QqAvatar } from './QqAvatar';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
@@ -61,7 +62,7 @@ export function GlobalOverview({
   const [copied, setCopied] = useState(false);
   const [logFilter, setLogFilter] = useState<'all' | 'issues'>('all');
   const logsQuery = useQuery({
-    queryKey: ['logs'],
+    queryKey: queryKeys.logs,
     queryFn: () => api.logs(150),
     enabled: propLogs === undefined,
     refetchInterval: 10000,
@@ -100,7 +101,7 @@ export function GlobalOverview({
   };
 
   return (
-    <section className="aev-scroll min-w-0 flex-1 overflow-y-auto">
+    <section className="ui-scroll min-w-0 flex-1 overflow-y-auto">
       {/* Sticky Minimal Toolbar */}
       <header className="ui-vibrancy sticky top-0 z-10 border-b border-[var(--line-subtle)]">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-5 py-3.5 sm:px-8">
@@ -418,7 +419,7 @@ export function GlobalOverview({
                 type="time"
                 value={start}
                 onChange={(e) => setStart(e.target.value)}
-                className="aev-input mt-1.5"
+                className="ui-input mt-1.5"
               />
             </label>
             <label className="text-[12px] font-medium text-[var(--label-secondary)]">
@@ -427,7 +428,7 @@ export function GlobalOverview({
                 type="time"
                 value={end}
                 onChange={(e) => setEnd(e.target.value)}
-                className="aev-input mt-1.5"
+                className="ui-input mt-1.5"
               />
             </label>
           </div>

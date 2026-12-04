@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, PetDryRunDto, PetOverviewDto } from '../../api';
+import { queryKeys } from '../../lib/queryKeys';
 import { C, clock, friendlyError } from './petUtils';
 
 export function DiagnosticsOpsSection({ pet }: { pet: PetOverviewDto }) {
@@ -10,7 +11,7 @@ export function DiagnosticsOpsSection({ pet }: { pet: PetOverviewDto }) {
   const [dryRun, setDryRun] = useState<PetDryRunDto | null>(null);
 
   const adSweepQuery = useQuery({
-    queryKey: ['pet-ad-sweep', pet.uin],
+    queryKey: queryKeys.petAdSweep(pet.uin),
     queryFn: () => api.petAdSweepStatus(pet.uin),
     enabled: toolsExpanded,
     refetchInterval: (q) => (toolsExpanded && q.state.data?.running ? 2000 : false),
@@ -68,11 +69,11 @@ export function DiagnosticsOpsSection({ pet }: { pet: PetOverviewDto }) {
   return (
     <>
       <section className="pt-4">
-        <div className="aev-section-label px-1 pb-2">调度</div>
+        <div className="ui-section-label px-1 pb-2">调度</div>
         <div className="rounded-[22px] px-4 py-3 text-[13px]" style={{ background: C.surface, border: `1px solid ${C.line}`, color: C.muted }}>
-          <div>调度器：{pet.scheduler.running ? '运行中' : '已停'} · 并行 {pet.scheduler.accountsInFlight}</div>
+          <div>调度器：{pet.scheduler?.running ? '运行中' : '已停'} · 并行 {pet.scheduler?.accountsInFlight ?? 0}</div>
           <div>长连接：{pet.online ? '在线' : '离线'} · {pet.dailyWindow || pet.windowStage || '常驻'}</div>
-          <div>下一轮：{pet.nextWakeAtMs > 0 ? clock(pet.nextWakeAtMs) : '—'} · 最近：{pet.scheduler.lastCycleDetail || 'idle'}</div>
+          <div>下一轮：{pet.nextWakeAtMs > 0 ? clock(pet.nextWakeAtMs) : '—'} · 最近：{pet.scheduler?.lastCycleDetail || 'idle'}</div>
           <div>最近动作：{pet.lastAction || '—'}</div>
           <div>最近结算：{pet.lastOutcome || '—'}</div>
           <div style={{ color: pet.lastError ? C.danger : C.muted }}>
@@ -107,7 +108,7 @@ export function DiagnosticsOpsSection({ pet }: { pet: PetOverviewDto }) {
                     key={op.label}
                     type="button"
                     disabled={opsBusy || (op.needOnline && !pet.online)}
-                    className="aev-pill cursor-pointer disabled:opacity-45"
+                    className="ui-pill cursor-pointer disabled:opacity-45"
                     style={{ background: C.sunken, color: op.accent ? C.accent : C.ink }}
                     onClick={() => void runOp(op.opName, op.run)}
                   >
@@ -139,7 +140,7 @@ export function DiagnosticsOpsSection({ pet }: { pet: PetOverviewDto }) {
                     {adSweep?.running ? (
                       <button
                         type="button"
-                        className="aev-pill cursor-pointer"
+                        className="ui-pill cursor-pointer"
                         style={{ background: C.danger, color: '#fff' }}
                         onClick={() =>
                           void runOp('停止历史广告补领', async () => {
@@ -155,7 +156,7 @@ export function DiagnosticsOpsSection({ pet }: { pet: PetOverviewDto }) {
                       <button
                         type="button"
                         disabled={opsBusy || !pet.online}
-                        className="aev-pill cursor-pointer disabled:opacity-45"
+                        className="ui-pill cursor-pointer disabled:opacity-45"
                         style={{ background: C.sunken, color: C.accent }}
                         onClick={() =>
                           void runOp('历史广告补领（打工）', async () => {

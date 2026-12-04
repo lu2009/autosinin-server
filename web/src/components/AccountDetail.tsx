@@ -27,6 +27,7 @@ import {
   TaskRunDto,
 } from '../api';
 import { api } from '../api';
+import { queryKeys } from '../lib/queryKeys';
 import { QqAvatar } from './QqAvatar';
 const PetPanel = lazy(() => import('./PetPanel').then((m) => ({ default: m.PetPanel })));
 import { Badge, BadgeTone } from './ui/Badge';
@@ -116,25 +117,25 @@ export function AccountDetail({
   const [remoteExpanded, setRemoteExpanded] = useState(false);
 
   const ledgerQuery = useQuery({
-    queryKey: ['ledger', account.uin],
+    queryKey: queryKeys.ledger(account.uin),
     queryFn: () => api.ledger(account.uin),
     enabled: propLedger === undefined && tab === 'tasks',
     refetchInterval: 12000,
     refetchIntervalInBackground: false,
   });
   const remoteStatusQuery = useQuery({
-    queryKey: ['remoteStatus', account.uin],
+    queryKey: queryKeys.remoteStatus(account.uin),
     queryFn: () => api.remoteStatus(account.uin),
     enabled: propRemoteStatus === undefined && Boolean(account.online && tab === 'tasks'),
     retry: false,
   });
   const allowlistQuery = useQuery({
-    queryKey: ['allowlist', account.uin],
+    queryKey: queryKeys.allowlist(account.uin),
     queryFn: () => api.taskAllowlist(account.uin),
     enabled: propAllowlist === undefined && tab === 'tasks',
   });
   const runsQuery = useQuery({
-    queryKey: ['runs', account.uin],
+    queryKey: queryKeys.runs(account.uin),
     queryFn: () => api.runs(account.uin, 40),
     enabled: propRuns === undefined && tab === 'activity',
     refetchInterval: 12000,
@@ -158,8 +159,8 @@ export function AccountDetail({
       onToggleAllow(taskKey, next, nextAllowed);
     } else {
       void api.setTaskAllowlist(account.uin, nextAllowed).then(() => {
-        void queryClient.invalidateQueries({ queryKey: ['allowlist', account.uin] });
-        void queryClient.invalidateQueries({ queryKey: ['accounts'] });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.allowlist(account.uin) });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.accounts });
       });
     }
   };
@@ -185,7 +186,7 @@ export function AccountDetail({
   const remoteDoneCount = (remoteStatus ?? []).filter((item) => item.done).length;
 
   return (
-    <section className="aev-scroll min-w-0 flex-1 overflow-y-auto">
+    <section className="ui-scroll min-w-0 flex-1 overflow-y-auto">
       {/* Sticky Apple Toolbar */}
       <header className="ui-vibrancy sticky top-0 z-20 border-b border-[var(--line-subtle)]">
         <div className="mx-auto max-w-5xl px-5 py-3.5 sm:px-8">

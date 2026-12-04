@@ -115,11 +115,11 @@ export function PetGlyph({ mood, tint, size = 132 }: { mood: Mood; tint: string;
   const face = 'var(--label-primary)';
   return (
     <svg viewBox="0 0 132 132" className="relative" style={{ width: size, height: size }} aria-hidden>
-      <g className="aev-pet-breath">
+      <g className="pet-breath">
         <ellipse cx="66" cy="112" rx="38" ry="5" fill="#000" opacity="0.08" />
         <path
           d="M66 24 C94 24 112 44 112 72 C112 98 94 112 66 112 C38 112 20 98 20 72 C20 44 38 24 66 24 Z"
-          fill="var(--aev-pet-body)"
+          fill="var(--pet-body)"
         />
         <path d="M66 26 L66 12" stroke={tint} strokeWidth="3.5" strokeLinecap="round" />
         <path d="M66 14 C58 4 44 4 42 10 C46 18 58 20 66 14 Z" fill={tint} />
@@ -130,7 +130,7 @@ export function PetGlyph({ mood, tint, size = 132 }: { mood: Mood; tint: string;
             <path d="M74 68 q6 6 12 0" />
           </g>
         ) : (
-          <g className="aev-pet-blink">
+          <g className="pet-blink">
             <ellipse cx={mood === 'BUSY' ? 54 : 52} cy={mood === 'BUSY' ? 66 : 68} rx="4" ry="5" fill={face} />
             <ellipse cx={mood === 'BUSY' ? 82 : 80} cy={mood === 'BUSY' ? 66 : 68} rx="4" ry="5" fill={face} />
           </g>
@@ -302,14 +302,14 @@ export function TimelineRow({
             </span>
             {merged && (
               <span
-                className="aev-tnum shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none"
+                className="tabular-nums shrink-0 rounded-full px-1.5 py-0.5 text-[12px] font-semibold leading-none"
                 style={{ background: `color-mix(in srgb, ${tint} 14%, transparent)`, color: tint }}
               >
                 ×{count}
               </span>
             )}
           </div>
-          <span className="aev-tnum shrink-0 text-[12px]" style={{ color: C.muted }}>
+          <span className="tabular-nums shrink-0 text-[12px]" style={{ color: C.muted }}>
             {timeLabel}
           </span>
         </div>
@@ -322,7 +322,7 @@ export function TimelineRow({
             ) : (
               <>
                 {event.note && <span className="truncate">{event.note}</span>}
-                {durSec > 0 && <span className="aev-tnum shrink-0">{durationSeconds(durSec)}</span>}
+                {durSec > 0 && <span className="tabular-nums shrink-0">{durationSeconds(durSec)}</span>}
               </>
             )}
           </div>

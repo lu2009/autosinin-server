@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Search, X } from 'lucide-react';
 import { api } from '../../api';
+import { queryKeys } from '../../lib/queryKeys';
 
 export function matchesFriendQuery(nick: string, uin: string, query: string): boolean {
   const q = query.trim().toLowerCase();
@@ -12,7 +13,7 @@ export function matchesFriendQuery(nick: string, uin: string, query: string): bo
 export function usePetFriends(uin: string) {
   const [refreshing, setRefreshing] = useState(false);
   const query = useQuery({
-    queryKey: ['pet-friends', uin],
+    queryKey: queryKeys.petFriends(uin),
     queryFn: () => api.petFriends(uin),
     staleTime: 60_000,
     retry: false,
@@ -57,7 +58,7 @@ export function FriendSearchInput({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className={`aev-input !pl-8 !pr-8 ${compact ? '!h-8 !py-1 text-[12px]' : '!h-9 text-[13px]'}`}
+        className={`ui-input !pl-8 !pr-8 ${compact ? '!h-8 !py-1 text-[12px]' : '!h-9 text-[13px]'}`}
       />
       {value && (
         <button

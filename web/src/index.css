@@ -11,6 +11,7 @@
   --bg-hover: rgba(60, 60, 67, 0.055);
   --bg-vibrancy: rgba(249, 249, 251, 0.8);
   --bg-vibrancy-strong: rgba(255, 255, 255, 0.88);
+  --pet-body: #ffffff;
 
   /* Borders & Separators */
   --line-subtle: rgba(60, 60, 67, 0.1);
@@ -26,53 +27,22 @@
   --tint-blue-hover: #0066d6;
   --tint-blue-soft: rgba(0, 122, 255, 0.11);
   --tint-green: #34c759;
-  --tint-green-text: #1f7a38;
-  --tint-green-soft: rgba(52, 199, 89, 0.14);
+  --tint-green-text: #1c8539;
+  --tint-green-soft: rgba(52, 199, 89, 0.13);
   --tint-orange: #ff9500;
-  --tint-orange-text: #a65c00;
+  --tint-orange-text: #b35f00;
   --tint-orange-soft: rgba(255, 149, 0, 0.14);
   --tint-red: #ff3b30;
-  --tint-red-text: #c91e14;
-  --tint-red-soft: rgba(255, 59, 48, 0.12);
+  --tint-red-text: #d7261c;
+  --tint-red-soft: rgba(255, 59, 48, 0.13);
   --tint-teal: #30b0c7;
-  --tint-pink: #ff375f;
+  --tint-pink: #ff2d55;
   --on-tint: #ffffff;
 
   /* Elevation */
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03), 0 6px 20px rgba(0, 0, 0, 0.035);
   --shadow-sheet: 0 20px 54px rgba(0, 0, 0, 0.18), 0 4px 14px rgba(0, 0, 0, 0.06);
-
-  /* Backward-compatible aliases for pet sub-modules */
-  --aev-canvas: var(--bg-canvas);
-  --aev-surface: var(--bg-surface);
-  --aev-raised: var(--bg-elevated);
-  --aev-sunken: var(--bg-sunken);
-  --aev-line: var(--line-subtle);
-  --aev-line-strong: var(--line-strong);
-  --aev-ink: var(--label-primary);
-  --aev-muted: var(--label-secondary);
-  --aev-faint: var(--label-tertiary);
-  --aev-accent: var(--tint-blue);
-  --aev-accent-hover: var(--tint-blue-hover);
-  --aev-on-accent: var(--on-tint);
-  --aev-accent-soft: var(--tint-blue-soft);
-  --aev-study: var(--tint-blue);
-  --aev-work: var(--tint-orange);
-  --aev-adventure: var(--tint-teal);
-  --aev-care: var(--tint-pink);
-  --aev-rest: var(--label-tertiary);
-  --aev-success: var(--tint-green-text);
-  --aev-success-soft: var(--tint-green-soft);
-  --aev-warning: var(--tint-orange-text);
-  --aev-warning-soft: var(--tint-orange-soft);
-  --aev-danger: var(--tint-red-text);
-  --aev-danger-soft: var(--tint-red-soft);
-  --aev-info: var(--tint-blue);
-  --aev-info-soft: var(--tint-blue-soft);
-  --aev-pet-body: #ffffff;
-  --aev-shadow: var(--shadow-card);
-  --aev-shadow-lg: var(--shadow-sheet);
 }
 
 :root[data-theme="dark"] {
@@ -85,6 +55,7 @@
   --bg-hover: rgba(255, 255, 255, 0.075);
   --bg-vibrancy: rgba(28, 28, 30, 0.78);
   --bg-vibrancy-strong: rgba(28, 28, 30, 0.9);
+  --pet-body: #2c2c2e;
 
   --line-subtle: rgba(255, 255, 255, 0.1);
   --line-strong: rgba(255, 255, 255, 0.18);
@@ -94,25 +65,24 @@
   --label-tertiary: #6e6e73;
 
   --tint-blue: #0a84ff;
-  --tint-blue-hover: #409cff;
+  --tint-blue-hover: #3399ff;
   --tint-blue-soft: rgba(10, 132, 255, 0.18);
   --tint-green: #30d158;
-  --tint-green-text: #30d158;
+  --tint-green-text: #4ae170;
   --tint-green-soft: rgba(48, 209, 88, 0.18);
   --tint-orange: #ff9f0a;
-  --tint-orange-text: #ff9f0a;
+  --tint-orange-text: #ffb340;
   --tint-orange-soft: rgba(255, 159, 10, 0.18);
   --tint-red: #ff453a;
   --tint-red-text: #ff6961;
-  --tint-red-soft: rgba(255, 69, 58, 0.18);
-  --tint-teal: #40c8e0;
+  --tint-red-soft: rgba(255, 69, 58, 0.2);
+  --tint-teal: #64d2ff;
   --tint-pink: #ff375f;
   --on-tint: #ffffff;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.25);
   --shadow-sheet: 0 24px 60px rgba(0, 0, 0, 0.6);
-  --aev-pet-body: #2c2c2e;
 }
 
 * {
@@ -122,20 +92,21 @@
 html,
 body,
 #root {
-  width: 100%;
   height: 100%;
   margin: 0;
+  padding: 0;
 }
 
 body {
-  overflow: hidden;
   background: var(--bg-canvas);
   color: var(--label-primary);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 button,
@@ -143,6 +114,7 @@ input,
 select,
 textarea {
   font: inherit;
+  color: inherit;
 }
 
 button {
@@ -155,10 +127,9 @@ button:disabled {
 }
 
 button:focus-visible,
-a:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 2.5px solid rgba(0, 122, 255, 0.48);
+  outline: 2px solid var(--tint-blue);
   outline-offset: 2px;
 }
 
@@ -166,8 +137,7 @@ select:focus-visible {
   background: rgba(0, 122, 255, 0.2);
 }
 
-.tabular-nums,
-.aev-tnum {
+.tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
@@ -187,23 +157,21 @@ select:focus-visible {
   -webkit-backdrop-filter: saturate(160%) blur(14px);
 }
 
-.ui-surface,
-.aev-card {
+.ui-surface {
   border: 1px solid var(--line-subtle);
   border-radius: 14px;
   background: var(--bg-surface);
   box-shadow: var(--shadow-sm);
 }
 
-
-.aev-section-label {
+.ui-section-label {
   padding: 0 4px;
   color: var(--label-secondary);
   font-size: 12px;
   font-weight: 600;
 }
 
-.aev-seg {
+.ui-segmented {
   display: inline-flex;
   gap: 2px;
   border-radius: 10px;
@@ -211,7 +179,7 @@ select:focus-visible {
   background: var(--bg-sunken);
 }
 
-.aev-seg > button {
+.ui-segmented > button {
   min-height: 30px;
   border: 0;
   border-radius: 7.5px;
@@ -220,31 +188,32 @@ select:focus-visible {
   color: var(--label-secondary);
   font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
   transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 
-.aev-seg > button:hover:not(:disabled) {
+.ui-segmented > button:hover:not(:disabled) {
   color: var(--label-primary);
 }
 
-.aev-seg > button[data-active='true'] {
+.ui-segmented > button[data-active='true'] {
   background: var(--bg-surface);
   color: var(--label-primary);
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 0 0 0.5px var(--line-subtle);
 }
 
-.aev-pill {
+.ui-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   border-radius: 999px;
-  padding: 3px 9px;
+  padding: 4px 10px;
   font-size: 12px;
   font-weight: 500;
 }
 
-.aev-input {
+.ui-input {
   width: 100%;
   min-height: 38px;
   border: 1px solid var(--line-subtle);
@@ -258,53 +227,24 @@ select:focus-visible {
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-select.aev-input,
+select.ui-input,
 select {
   font-size: 14px;
   line-height: 1.4;
-  padding-right: 28px;
 }
 
 select option {
-  background: var(--bg-elevated);
+  background-color: var(--bg-elevated);
   color: var(--label-primary);
   font-size: 14px;
 }
 
-.aev-input:focus {
+.ui-input:focus {
   border-color: var(--tint-blue);
   background: var(--bg-surface);
 }
 
-.aev-btn {
-  display: inline-flex;
-  min-height: 34px;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border-radius: 9px;
-  padding: 6px 13px;
-  font-size: 13px;
-  font-weight: 500;
-  transition: background 0.15s ease, opacity 0.15s ease, transform 0.12s ease;
-}
-
-.aev-btn:active:not(:disabled) {
-  transform: scale(0.98);
-}
-
-
-.aev-btn-secondary {
-  border: 1px solid var(--line-subtle);
-  background: var(--bg-surface);
-  color: var(--label-primary);
-}
-
-.aev-btn-secondary:hover:not(:disabled) {
-  background: var(--bg-hover);
-}
-
-.aev-scroll {
+.ui-scroll {
   scrollbar-color: var(--line-strong) transparent;
   scrollbar-width: thin;
 }
@@ -320,7 +260,7 @@ select option {
 .ui-progress > i {
   display: block;
   height: 100%;
-  border-radius: inherit;
+  border-radius: 999px;
   background: var(--tint-blue);
   transition: width 0.35s cubic-bezier(0.32, 0.72, 0, 1);
 }
@@ -334,11 +274,11 @@ select option {
 @keyframes sheetIn {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0);
+    transform: translate3d(0, 10px, 0) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -357,7 +297,7 @@ select option {
   animation: backdropIn 0.14s ease-out;
 }
 
-.aev-sheet {
+.animate-sheet-in {
   animation: sheetIn 0.17s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -365,39 +305,41 @@ select option {
   animation: drawerIn 0.19s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes aev-breath {
+@keyframes pet-breath {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(0.985, 1.03); }
 }
 
-@keyframes aev-blink {
+@keyframes pet-blink {
   0%, 92%, 100% { transform: scaleY(1); }
   95% { transform: scaleY(0.08); }
 }
 
-@keyframes aev-glow {
+@keyframes pet-glow {
   0%, 100% { opacity: 0.7; transform: scale(1); }
   50% { opacity: 1; transform: scale(1.03); }
 }
 
-.aev-pet-breath {
+.pet-breath {
   transform-origin: 50% 88%;
-  animation: aev-breath 3.2s cubic-bezier(0.2, 0, 0, 1) infinite;
+  animation: pet-breath 3.2s cubic-bezier(0.2, 0, 0, 1) infinite;
 }
 
-.aev-pet-blink {
+.pet-blink {
   transform-origin: 50% 50%;
-  animation: aev-blink 4.2s linear infinite;
+  animation: pet-blink 4.2s linear infinite;
 }
 
-.aev-glow {
-  animation: aev-glow 4.8s ease-in-out infinite;
+.pet-glow {
+  animation: pet-glow 4.8s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
   }
 }

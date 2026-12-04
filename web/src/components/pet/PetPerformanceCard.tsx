@@ -74,8 +74,8 @@ export function PetPerformanceCard({
 }) {
   const gradId = useId();
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  const studyWorkMin = (pet.minutes.study ?? 0) + (pet.minutes.work ?? 0);
-  const adventureMin = pet.minutes.adventure ?? 0;
+  const studyWorkMin = (pet.minutes?.study ?? 0) + (pet.minutes?.work ?? 0);
+  const adventureMin = pet.minutes?.adventure ?? 0;
   const busyTotal = Math.max(1, studyWorkMin + adventureMin);
   const rewards = normalizeRewards(pet.rewards);
   const goldDelta =
@@ -160,7 +160,7 @@ export function PetPerformanceCard({
 
           return (
             <div className="mt-3 rounded-[12px] bg-[var(--bg-sunken)] px-3 pt-2.5 pb-2">
-              <div className="mb-1.5 flex items-baseline justify-between gap-2 text-[11px] tabular-nums">
+              <div className="mb-1.5 flex items-baseline justify-between gap-2 text-[12px] tabular-nums">
                 {isHovering ? (
                   <span className="font-medium text-[var(--label-primary)]">
                     {clock(activePt.raw.atMs)} · {Math.round(activePt.raw.gold)} 金币
@@ -255,7 +255,7 @@ export function PetPerformanceCard({
                 />
               </div>
 
-              <div className="mt-1 flex justify-between text-[11px] tabular-nums text-[var(--label-tertiary)]">
+              <div className="mt-1 flex justify-between text-[12px] tabular-nums text-[var(--label-tertiary)]">
                 <span>{clock(t0)}</span>
                 <span>{clock(t1)}</span>
               </div>
@@ -264,7 +264,7 @@ export function PetPerformanceCard({
         })()}
         {rewardChips.length > 0 && (
           <div className="mt-3">
-            <div className="mb-1.5 text-[11px] font-medium text-[var(--label-secondary)]">
+            <div className="mb-1.5 text-[12px] font-medium text-[var(--label-secondary)]">
               服务器实发
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -371,7 +371,7 @@ export function PetPerformanceCard({
                   {Math.abs(yr.goldDelta)} 金币
                 </span>
               </div>
-              <div className="tabular-nums flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11px] text-[var(--label-tertiary)]">
+              <div className="tabular-nums flex flex-wrap gap-x-2.5 gap-y-0.5 text-[12px] text-[var(--label-tertiary)]">
                 <span>魅力 +{yCharm}</span>
                 <span>智力 +{yIntel}</span>
                 <span>力量 +{yStr}</span>

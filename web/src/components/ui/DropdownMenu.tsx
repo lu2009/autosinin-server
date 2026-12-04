@@ -58,7 +58,7 @@ export function DropdownMenu({ trigger, ariaLabel, items, align = 'right' }: Dro
 
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (
         triggerRef.current &&
@@ -72,10 +72,10 @@ export function DropdownMenu({ trigger, ariaLabel, items, align = 'right' }: Dro
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
-    window.addEventListener('mousedown', onDown);
+    window.addEventListener('pointerdown', onDown);
     window.addEventListener('keydown', onKey);
     return () => {
-      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('pointerdown', onDown);
       window.removeEventListener('keydown', onKey);
     };
   }, [open]);
@@ -99,7 +99,7 @@ export function DropdownMenu({ trigger, ariaLabel, items, align = 'right' }: Dro
           <div
             ref={menuRef}
             role="menu"
-            className="aev-sheet fixed z-[70] min-w-[232px] overflow-hidden rounded-[14px] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] p-1.5"
+            className="animate-sheet-in fixed z-[70] min-w-[232px] overflow-hidden rounded-[14px] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] p-1.5"
             style={{
               top: pos ? `${pos.top}px` : '-9999px',
               left: pos ? `${pos.left}px` : '-9999px',

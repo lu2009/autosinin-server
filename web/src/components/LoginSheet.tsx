@@ -192,7 +192,7 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
                 value={uin}
                 onChange={(e) => setUin(e.target.value)}
                 placeholder="例如 3885997084"
-                className="aev-input mt-1.5 !py-2.5 !text-[14px]"
+                className="ui-input mt-1.5 !py-2.5 !text-[14px]"
               />
             </label>
           )}
@@ -205,7 +205,7 @@ export function LoginSheet({ open, initialUin = '', onClose, onSuccess }: LoginS
               onChange={(e) => setPassword(e.target.value)}
               placeholder="输入登录密码"
               autoFocus={isRelogin}
-              className="aev-input mt-1.5 !py-2.5 !text-[14px]"
+              className="ui-input mt-1.5 !py-2.5 !text-[14px]"
             />
           </label>
 

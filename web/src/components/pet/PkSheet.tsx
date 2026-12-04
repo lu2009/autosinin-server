@@ -25,13 +25,13 @@ export function PkSheet({
   const cfg = pet.config;
   const ownPower = pet.strength + pet.intel + pet.charm;
   const maxEnemyPower = ownPower > 0 ? Math.floor((ownPower * cfg.pkMarginPct) / 100) : 0;
-  const pkDone = pet.report.pk ?? 0;
+  const pkDone = pet.report?.pk ?? 0;
   const pkHistory = (pet.pkHistory ?? []).slice(-10).reverse();
   const excluded = pet.pkExcludedUins ?? [];
 
   return (
     <PetSheet title="PK" subtitle="战绩 · 策略门槛 · 黑名单 · 对战记录" onClose={onClose}>
-      <div className="aev-scroll flex-1 overflow-y-auto px-5 pb-10 pt-4">
+      <div className="ui-scroll flex-1 overflow-y-auto px-5 pb-10 pt-4">
         {/* 顶部战绩与立即开打卡 */}
         <div
           className="rounded-[20px] px-4 py-3.5"
@@ -42,11 +42,11 @@ export function PkSheet({
               <div className="text-[12px]" style={{ color: C.muted }}>
                 今日胜率 · 已打 {pkDone}/{cfg.pkMaxPerDay} 场
               </div>
-              <div className="aev-tnum mt-0.5 text-[26px] font-semibold leading-tight">
-                {pet.report.pkWinRate ?? 0}%
+              <div className="tabular-nums mt-0.5 text-[26px] font-semibold leading-tight">
+                {pet.report?.pkWinRate ?? 0}%
               </div>
-              <div className="aev-tnum mt-1 text-[12px]" style={{ color: C.muted }}>
-                {pet.report.pkWin ?? 0} 胜 / {pet.report.pkLoss ?? 0} 负
+              <div className="tabular-nums mt-1 text-[12px]" style={{ color: C.muted }}>
+                {pet.report?.pkWin ?? 0} 胜 / {pet.report?.pkLoss ?? 0} 负
                 {ownPower > 0 && ` · 我方战力 ${ownPower}（挑 ≤${maxEnemyPower}）`}
               </div>
             </div>
@@ -94,7 +94,7 @@ export function PkSheet({
 
         {/* PK 策略配置（即时生效） */}
         <section className="pt-5">
-          <div className="aev-section-label px-1 pb-2">策略配置</div>
+          <div className="ui-section-label px-1 pb-2">策略配置</div>
           <div className="ui-surface divide-y divide-[var(--line-subtle)] overflow-hidden">
             <SettingSwitchRow
               label="任务中顺带 PK"
@@ -153,7 +153,7 @@ export function PkSheet({
         {excluded.length > 0 && (
           <section className="pt-5">
             <div className="flex items-center justify-between px-1 pb-2">
-              <div className="aev-section-label">已拉黑对手 · {excluded.length}</div>
+              <div className="ui-section-label">已拉黑对手 · {excluded.length}</div>
               <button
                 type="button"
                 className="text-[12px] font-medium"
@@ -174,7 +174,7 @@ export function PkSheet({
                     <button
                       key={u}
                       type="button"
-                      className="aev-pill"
+                      className="ui-pill"
                       style={{ background: C.sunken, color: C.ink }}
                       onClick={() => onUnblock(u)}
                     >
@@ -189,7 +189,7 @@ export function PkSheet({
 
         {/* 对战记录 */}
         <section className="pt-5">
-          <div className="aev-section-label px-1 pb-2">近期对战</div>
+          <div className="ui-section-label px-1 pb-2">近期对战</div>
           <div
             className="rounded-[18px] px-4 py-1.5"
             style={{ background: C.surface, border: `1px solid ${C.line}` }}
@@ -211,7 +211,7 @@ export function PkSheet({
                     style={{ borderColor: C.line }}
                   >
                     <span
-                      className="aev-pill shrink-0 !py-0.5 text-[11px]"
+                      className="ui-pill shrink-0 !py-0.5 text-[12px]"
                       style={{
                         background: r.won
                           ? `color-mix(in srgb, ${C.success} 14%, transparent)`
@@ -224,15 +224,15 @@ export function PkSheet({
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{r.name || r.uin}</div>
                       {(r.title || rewardText) && (
-                        <div className="truncate text-[11px]" style={{ color: C.muted }}>
+                        <div className="truncate text-[12px]" style={{ color: C.muted }}>
                           {[r.title, rewardText].filter(Boolean).join(' · ')}
                         </div>
                       )}
                     </div>
-                    <span className="aev-tnum shrink-0" style={{ color: C.muted }}>
+                    <span className="tabular-nums shrink-0" style={{ color: C.muted }}>
                       {r.power}
                     </span>
-                    <span className="aev-tnum shrink-0" style={{ color: C.faint }}>
+                    <span className="tabular-nums shrink-0" style={{ color: C.faint }}>
                       {clock(r.atMs)}
                     </span>
                   </div>

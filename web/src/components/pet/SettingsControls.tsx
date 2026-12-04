@@ -59,7 +59,7 @@ export function SettingChoiceRow({
         {options.length > 3 && (
           <select
             aria-label={label}
-            className="aev-input !w-[152px] shrink-0"
+            className="ui-input !w-[152px] shrink-0"
             value={value}
             onChange={(e) => onChange(e.target.value)}
           >
@@ -163,7 +163,7 @@ export function SettingNumberRow({
                 (e.target as HTMLInputElement).blur();
               }
             }}
-            className="aev-input tabular-nums !w-[92px] text-right"
+            className="ui-input tabular-nums !w-[92px] text-right"
           />
           {unit && <span className="text-[12px] text-[var(--label-secondary)]">{unit}</span>}
         </div>
@@ -231,7 +231,7 @@ export function SettingTimeRow({
           const [h, m] = e.target.value.split(':').map(Number);
           if (Number.isFinite(h) && Number.isFinite(m)) onChange(h * 60 + m);
         }}
-        className="aev-input tabular-nums !w-[112px] shrink-0"
+        className="ui-input tabular-nums !w-[112px] shrink-0"
       />
     </div>
   );
@@ -276,7 +276,7 @@ export function SettingTextRow({
             (e.target as HTMLInputElement).blur();
           }
         }}
-        className="aev-input"
+        className="ui-input"
       />
     </div>
   );

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Copy, X, XCircle } from 'lucide-react';
 import { api, PetOverviewDto } from '../../api';
+import { queryKeys } from '../../lib/queryKeys';
 import { C, clock, friendlyError } from './petUtils';
 import { PetSheet } from './PetPrimitives';
 import { DiagnosticsOpsSection } from './DiagnosticsOpsSection';
@@ -33,7 +34,7 @@ export function DiagnosticsSheet({
     ...(!pet.petId
       ? [{ title: '尚未读取到宠物身份', detail: '请先上线并等待巡检一次。', severity: 'warn' as const }]
       : []),
-    ...(!pet.scheduler.running
+    ...(!pet.scheduler?.running
       ? [{ title: '后台调度器未运行', detail: '请检查服务端状态。', severity: 'fail' as const }]
       : []),
     ...(pet.netStaleAtMs && pet.netStaleAtMs > 0
@@ -83,7 +84,7 @@ export function DiagnosticsSheet({
   ];
 
   const runsQuery = useQuery({
-    queryKey: ['pet-runs', pet.uin],
+    queryKey: queryKeys.petRuns(pet.uin),
     queryFn: () => api.runs(pet.uin, 60),
     staleTime: 5000,
   });
@@ -92,7 +93,7 @@ export function DiagnosticsSheet({
     `[AutoSinin 宠物诊断快照]`,
     `账号: ${pet.uin} (${pet.nickname || '-'}) · 宠物: ${pet.petName || '-'} (${pet.petId || '-'})`,
     `在线: ${pet.online} · 托管: ${pet.config.enabled} · 窗口: ${pet.dailyWindow || pet.windowStage || '常驻'}`,
-    `调度器: running=${pet.scheduler.running}, inFlight=${pet.scheduler.accountsInFlight}, last=${pet.scheduler.lastCycleDetail || '-'}`,
+    `调度器: running=${pet.scheduler?.running ?? false}, inFlight=${pet.scheduler?.accountsInFlight ?? 0}, last=${pet.scheduler?.lastCycleDetail || '-'}`,
     `状态: 体力=${pet.hunger} 清洁=${pet.clean} 心情=${pet.feel} 金币=${pet.gold} (起步=${pet.goldStart}, 变化=${pet.goldDelta ?? Math.round(pet.gold - pet.goldStart)})`,
     `属性: 力量=${pet.strength} 智力=${pet.intel} 魅力=${pet.charm} · 经验=${pet.expToday}/${pet.expCap} · 疲劳=${pet.fatigueMinutes}m`,
     `进行中: ${pet.pending ? `${pet.pending.kind}(${pet.pending.name || pet.pending.storyId}) external=${pet.pending.external} hired=${pet.pending.hired} employerSide=${!!pet.pending.employerSide}` : '无'}`,
@@ -141,10 +142,10 @@ export function DiagnosticsSheet({
         </div>
       }
     >
-      <div className="aev-tnum aev-scroll flex-1 overflow-y-auto px-5 pb-10">
+      <div className="tabular-nums ui-scroll flex-1 overflow-y-auto px-5 pb-10">
         {issues.length > 0 && (
           <section className="pt-4">
-            <div className="aev-section-label px-1 pb-2">需要留意（{issues.length}）</div>
+            <div className="ui-section-label px-1 pb-2">需要留意（{issues.length}）</div>
             <div className="rounded-[20px] px-4 py-1" style={{ background: C.surface, border: `1px solid ${C.line}` }}>
               {issues.map((it) => {
                 const Icon = it.severity === 'fail' ? XCircle : AlertTriangle;
@@ -165,7 +166,7 @@ export function DiagnosticsSheet({
 
         {(pet.alerts ?? []).length > 0 && (
           <section className="pt-4">
-            <div className="aev-section-label px-1 pb-2">提醒</div>
+            <div className="ui-section-label px-1 pb-2">提醒</div>
             <div className="space-y-2">
               {pet.alerts.map((a) => (
                 <div

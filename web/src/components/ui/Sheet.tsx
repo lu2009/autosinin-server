@@ -44,7 +44,7 @@ export function Sheet({
         aria-modal="true"
       >
         <div
-          className={`aev-sheet flex max-h-[88vh] w-full ${widthClass ?? 'max-w-[420px]'} flex-col overflow-hidden rounded-[20px] border border-[var(--line-subtle)] bg-[var(--bg-elevated)]`}
+          className={`animate-sheet-in flex max-h-[88vh] w-full ${widthClass ?? 'max-w-[420px]'} flex-col overflow-hidden rounded-[20px] border border-[var(--line-subtle)] bg-[var(--bg-elevated)]`}
           style={{ boxShadow: 'var(--shadow-sheet)' }}
           onClick={(e) => e.stopPropagation()}
         >

@@ -37,7 +37,7 @@ export function ToastContainer({ items, onDismiss }: ToastContainerProps) {
         return (
           <div
             key={item.id}
-            className="aev-sheet pointer-events-auto flex items-center gap-2.5 rounded-[14px] border border-[var(--line-strong)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-[13px] font-medium"
+            className="animate-sheet-in pointer-events-auto flex items-center gap-2.5 rounded-[14px] border border-[var(--line-strong)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-[13px] font-medium"
             style={{ boxShadow: 'var(--shadow-sheet)' }}
           >
             <Icon className="h-4 w-4 shrink-0" style={{ color: TONE_COLOR[item.tone] }} />

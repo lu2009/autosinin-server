@@ -4,21 +4,21 @@ import { PetAlertDto, PetCatalogSnapshotDto, PetConfigDto, PetScheduleStepDto, P
 export type Mood = 'AWAKE' | 'BUSY' | 'SLEEP' | 'WORRIED';
 
 export const C = {
-  accent: 'var(--aev-accent)',
-  ink: 'var(--aev-ink)',
-  muted: 'var(--aev-muted)',
-  faint: 'var(--aev-faint)',
-  sunken: 'var(--aev-sunken)',
-  surface: 'var(--aev-surface)',
-  line: 'var(--aev-line)',
-  study: 'var(--aev-study)',
-  work: 'var(--aev-work)',
-  adventure: 'var(--aev-adventure)',
-  care: 'var(--aev-care)',
-  rest: 'var(--aev-rest)',
-  success: 'var(--aev-success)',
-  warning: 'var(--aev-warning)',
-  danger: 'var(--aev-danger)',
+  accent: 'var(--tint-blue)',
+  ink: 'var(--label-primary)',
+  muted: 'var(--label-secondary)',
+  faint: 'var(--label-tertiary)',
+  sunken: 'var(--bg-sunken)',
+  surface: 'var(--bg-surface)',
+  line: 'var(--line-subtle)',
+  study: 'var(--tint-blue)',
+  work: 'var(--tint-orange)',
+  adventure: 'var(--tint-teal)',
+  care: 'var(--tint-pink)',
+  rest: 'var(--label-tertiary)',
+  success: 'var(--tint-green-text)',
+  warning: 'var(--tint-orange-text)',
+  danger: 'var(--tint-red-text)',
 };
 
 const pad = (n: number) => String(n).padStart(2, '0');

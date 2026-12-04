@@ -161,7 +161,7 @@ export function SettingsSheet({
           </label>
         </div>
 
-        <div className="aev-scroll flex-1 overflow-y-auto px-5 pb-6">
+        <div className="ui-scroll flex-1 overflow-y-auto px-5 pb-6">
           {saveError && (
             <div className="mt-3 rounded-[12px] bg-[var(--tint-red-soft)] px-3.5 py-2.5 text-[12px] font-medium text-[var(--tint-red-text)]">
               同步失败：{saveError}
@@ -181,7 +181,7 @@ export function SettingsSheet({
                 }}
                 className="pt-5 scroll-mt-3"
               >
-                <div className="aev-section-label px-1 pb-2">{group}</div>
+                <div className="ui-section-label px-1 pb-2">{group}</div>
                 <div
                   className={`ui-surface divide-y divide-[var(--line-subtle)] overflow-hidden transition-shadow duration-300 ${
                     highlightedGroup === group ? 'ring-2 ring-[var(--tint-blue)]' : ''

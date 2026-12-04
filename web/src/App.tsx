@@ -2,6 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Smartphone } from 'lucide-react';
 import { api } from './api';
+import { queryKeys } from './lib/queryKeys';
+import { useAccountActions, type ConfirmDialogRequest } from './hooks/useAccountActions';
+import { useTheme } from './hooks/useTheme';
+import { useToast } from './hooks/useToast';
 import { Sidebar } from './components/Sidebar';
 import { AccountDetail, AccountTabKey } from './components/AccountDetail';
 import { DetailSkeleton } from './components/DetailSkeleton';
@@ -10,15 +14,17 @@ import { LoginSheet } from './components/LoginSheet';
 import { Button } from './components/ui/Button';
 import { CommandPalette } from './components/ui/CommandPalette';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
-import { ToastContainer, ToastItem, ToastTone } from './components/ui/ToastContainer';
 
-type ThemeMode = 'light' | 'dark';
-
-function readInitialTheme(): ThemeMode {
-  const saved = localStorage.getItem('autosinin-theme');
-  if (saved === 'light' || saved === 'dark') return saved;
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+interface ConfirmState extends ConfirmDialogRequest {
+  open: boolean;
 }
+
+const INITIAL_CONFIRM: ConfirmState = {
+  open: false,
+  title: '',
+  description: '',
+  onConfirm: () => {},
+};
 
 function readInitialNav(): {
   viewMode: 'global' | 'account';
@@ -36,8 +42,9 @@ function readInitialNav(): {
 
 export default function App() {
   const queryClient = useQueryClient();
+  const showToast = useToast();
+  const { theme, toggleTheme } = useTheme();
   const initial = readInitialNav();
-  const [theme, setTheme] = useState<ThemeMode>(readInitialTheme);
   const [viewMode, setViewMode] = useState<'global' | 'account'>(initial.viewMode);
   const [selectedUin, setSelectedUin] = useState<string | null>(initial.uin);
   const [activeTab, setActiveTab] = useState<AccountTabKey>(initial.tab);
@@ -46,23 +53,18 @@ export default function App() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [petDirty, setPetDirty] = useState(false);
-  const [runningKey, setRunningKey] = useState<string | null>(null);
-  const [reconciling, setReconciling] = useState(false);
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const [confirmState, setConfirmState] = useState<{
-    open: boolean;
-    title: string;
-    description: string;
-    confirmText?: string;
-    danger?: boolean;
-    onConfirm: () => void;
-  }>({ open: false, title: '', description: '', onConfirm: () => {} });
+  const [confirmState, setConfirmState] = useState<ConfirmState>(INITIAL_CONFIRM);
 
-  // Sync light/dark theme to root element
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem('autosinin-theme', theme);
-  }, [theme]);
+  const openConfirm = useCallback((req: ConfirmDialogRequest) => {
+    setConfirmState({
+      ...req,
+      open: true,
+      onConfirm: () => {
+        setConfirmState((prev) => ({ ...prev, open: false }));
+        void req.onConfirm();
+      },
+    });
+  }, []);
 
   // Global Cmd+K / Ctrl+K shortcut for quick switching
   useEffect(() => {
@@ -76,35 +78,31 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const showToast = useCallback((message: string, tone: ToastTone = 'info') => {
-    const id = Date.now() + Math.floor(Math.random() * 1000);
-    setToasts((prev) => [...prev.slice(-3), { id, message, tone }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
-  }, []);
-
   const healthQuery = useQuery({
-    queryKey: ['health'],
+    queryKey: queryKeys.health,
     queryFn: api.health,
     refetchInterval: 30000,
     refetchIntervalInBackground: false,
   });
   const signHealthQuery = useQuery({
-    queryKey: ['signHealth'],
+    queryKey: queryKeys.signHealth,
     queryFn: api.signHealth,
     refetchInterval: 30000,
     refetchIntervalInBackground: false,
   });
-  const tasksQuery = useQuery({ queryKey: ['tasks'], queryFn: api.tasks, staleTime: Infinity });
+  const tasksQuery = useQuery({
+    queryKey: queryKeys.tasks,
+    queryFn: api.tasks,
+    staleTime: Infinity,
+  });
   const accountsQuery = useQuery({
-    queryKey: ['accounts'],
+    queryKey: queryKeys.accounts,
     queryFn: api.accounts,
     refetchInterval: 10000,
     refetchIntervalInBackground: false,
   });
   const schedulerQuery = useQuery({
-    queryKey: ['scheduler'],
+    queryKey: queryKeys.scheduler,
     queryFn: api.scheduler,
     refetchInterval: 30000,
     refetchIntervalInBackground: false,
@@ -139,137 +137,48 @@ export default function App() {
     window.history.replaceState(null, '', nextUrl);
   }, [viewMode, activeAccount?.uin, activeTab]);
 
+  const {
+    runningKey,
+    reconciling,
+    handleSaveSchedule,
+    handleRunAccount,
+    handleRunAll,
+    handleRunSingle,
+    handleReconcile,
+    handleToggleTasks,
+    handlePresence,
+    handleToggleAllow,
+    handleDelete,
+  } = useAccountActions({
+    selectedUin: activeAccount?.uin ?? selectedUin,
+    onRequestConfirm: openConfirm,
+    onScheduleSaved: () => schedulerQuery.refetch(),
+  });
 
+  const openLogin = useCallback((uin = '') => {
+    setLoginInitialUin(uin);
+    setLoginOpen(true);
+  }, []);
 
-  const refreshAccountData = async (uin: string) => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['accounts'] }),
-      queryClient.invalidateQueries({ queryKey: ['ledger', uin] }),
-      queryClient.invalidateQueries({ queryKey: ['runs', uin] }),
-      queryClient.invalidateQueries({ queryKey: ['logs'] }),
-    ]);
-  };
-
-  const guardPetUnsaved = (proceed: () => void) => {
-    const legacyDirty = Boolean((window as unknown as { __petDirty?: boolean }).__petDirty);
-    if (petDirty || legacyDirty) {
-      setConfirmState({
-        open: true,
+  const guardPetUnsaved = useCallback(
+    (proceed: () => void) => {
+      if (!petDirty) {
+        proceed();
+        return;
+      }
+      openConfirm({
         title: '有未保存的宠物策略',
         description: '当前账号有未保存的宠物托管修改，切换页面将放弃这些改动，确认继续吗？',
         confirmText: '放弃并切换',
         danger: true,
         onConfirm: () => {
-          setConfirmState((s) => ({ ...s, open: false }));
           setPetDirty(false);
-          (window as unknown as { __petDirty?: boolean }).__petDirty = false;
           proceed();
         },
       });
-      return;
-    }
-    proceed();
-  };
-
-  const handleSaveSchedule = async (start: string, end: string) => {
-    await api.setSchedule(start, end);
-    await schedulerQuery.refetch();
-    showToast(`自动运行窗口已更新为 ${start} – ${end}`, 'success');
-  };
-
-  const handleRunAll = async (force: boolean) => {
-    if (!selectedUin) return;
-    setRunningKey('__all__');
-    try {
-      const res = await api.runTasks(selectedUin, [], force);
-      showToast(res.message, 'success');
-      await refreshAccountData(selectedUin);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '执行失败', 'error');
-    } finally {
-      setRunningKey(null);
-    }
-  };
-
-  const handleRunSingle = async (taskKey: string) => {
-    if (!selectedUin) return;
-    setRunningKey(taskKey);
-    try {
-      const res = await api.runTasks(selectedUin, [taskKey], true);
-      showToast(res.message, 'success');
-      await refreshAccountData(selectedUin);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '执行失败', 'error');
-    } finally {
-      setRunningKey(null);
-    }
-  };
-
-  const handleReconcile = async () => {
-    if (!selectedUin) return;
-    setReconciling(true);
-    try {
-      const promoted = await api.reconcile(selectedUin);
-      showToast(`远端对账完成，转正 ${promoted.length} 项`, 'success');
-      await Promise.all([refreshAccountData(selectedUin), queryClient.invalidateQueries({ queryKey: ['remoteStatus', selectedUin] })]);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '对账失败', 'error');
-    } finally {
-      setReconciling(false);
-    }
-  };
-
-  const handleToggleTasks = async (uin: string, enabled: boolean) => {
-    try {
-      await api.setTasksEnabled(uin, enabled);
-      showToast(enabled ? '已开启每日任务' : '已暂停每日任务', 'success');
-      await queryClient.invalidateQueries({ queryKey: ['accounts'] });
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '切换失败', 'error');
-    }
-  };
-
-  const handlePresence = async (uin: string, action: 'online' | 'offline' | 'auto') => {
-    try {
-      const res = await api.setPresence(uin, action);
-      showToast(res.message, 'success');
-      await refreshAccountData(uin);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '切换在线状态失败', 'error');
-    }
-  };
-
-  const handleToggleAllow = async (_taskKey: string, enabled: boolean, nextAllowed: string[]) => {
-    if (!selectedUin) return;
-    try {
-      await api.setTaskAllowlist(selectedUin, nextAllowed);
-      await queryClient.invalidateQueries({ queryKey: ['allowlist', selectedUin] });
-      await queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      showToast(enabled ? '已加入每日计划' : '已从每日计划移除', 'success');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '保存失败', 'error');
-    }
-  };
-
-  const handleDelete = (uin: string) => {
-    setConfirmState({
-      open: true,
-      title: `移除账号 ${uin}`,
-      description: '移除后将停止该账号的定时任务与宠物托管，本地会话文件也将失效。',
-      confirmText: '确认移除',
-      danger: true,
-      onConfirm: async () => {
-        setConfirmState((s) => ({ ...s, open: false }));
-        try {
-          await api.deleteAccount(uin);
-          showToast(`已移除账号 ${uin}`, 'success');
-          await queryClient.invalidateQueries({ queryKey: ['accounts'] });
-        } catch (err) {
-          showToast(err instanceof Error ? err.message : '删除失败', 'error');
-        }
-      },
-    });
-  };
+    },
+    [petDirty, openConfirm],
+  );
 
   return (
     <div className="ui-shell">
@@ -281,7 +190,7 @@ export default function App() {
         viewMode={viewMode}
         selectedUin={selectedUin ?? activeAccount?.uin ?? null}
         theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+        onToggleTheme={toggleTheme}
         onOpenCommandPalette={() => setPaletteOpen(true)}
         onSelectGlobal={() => {
           if (viewMode === 'global') return;
@@ -294,10 +203,7 @@ export default function App() {
             setViewMode('account');
           });
         }}
-        onAddAccount={() => {
-          setLoginInitialUin('');
-          setLoginOpen(true);
-        }}
+        onAddAccount={() => openLogin('')}
         health={healthQuery.data}
         signHealth={signHealthQuery.data}
         mobileOpen={mobileSidebarOpen}
@@ -315,23 +221,9 @@ export default function App() {
             setSelectedUin(uin);
             setViewMode('account');
           }}
-          onRelogin={(uin) => {
-            setLoginInitialUin(uin);
-            setLoginOpen(true);
-          }}
-          onRunAccount={async (uin) => {
-            try {
-              const res = await api.runTasks(uin, [], false);
-              showToast(`${uin}: ${res.message}`, 'success');
-              await refreshAccountData(uin);
-            } catch (err) {
-              showToast(err instanceof Error ? err.message : '执行失败', 'error');
-            }
-          }}
-          onAddAccount={() => {
-            setLoginInitialUin('');
-            setLoginOpen(true);
-          }}
+          onRelogin={(uin) => openLogin(uin)}
+          onRunAccount={handleRunAccount}
+          onAddAccount={() => openLogin('')}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
         />
       ) : accountsLoading ? (
@@ -353,10 +245,7 @@ export default function App() {
           onToggleTasks={handleToggleTasks}
           onPresence={handlePresence}
           onToggleAllow={handleToggleAllow}
-          onRelogin={(uin) => {
-            setLoginInitialUin(uin);
-            setLoginOpen(true);
-          }}
+          onRelogin={(uin) => openLogin(uin)}
           onDelete={handleDelete}
           onPetDirtyChange={setPetDirty}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
@@ -366,20 +255,17 @@ export default function App() {
           <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--line-subtle)] bg-[var(--bg-surface)]">
             <Smartphone className="h-7 w-7 text-[var(--tint-blue)]" />
           </div>
-          <h2 className="text-[19px] font-semibold tracking-tight text-[var(--label-primary)]">
-            欢迎使用 AutoSinin
+          <h2 className="text-[18px] font-semibold tracking-tight text-[var(--label-primary)]">
+            开始托管你的 QQ 账号
           </h2>
           <p className="mt-1.5 max-w-sm text-[13px] text-[var(--label-secondary)]">
-            添加一个 QQ 账号即可开始自动执行每日任务、同步远端状态与宠物托管。
+            登录账号后即可自动完成每日任务与 QQ 宠物全天候托管。
           </p>
           <Button
             variant="primary"
             size="md"
             icon={<Plus className="h-4 w-4" />}
-            onClick={() => {
-              setLoginInitialUin('');
-              setLoginOpen(true);
-            }}
+            onClick={() => openLogin('')}
             className="mt-5"
           >
             添加账号
@@ -394,7 +280,7 @@ export default function App() {
         onSuccess={(uin) => {
           setSelectedUin(uin);
           setViewMode('account');
-          queryClient.invalidateQueries({ queryKey: ['accounts'] });
+          queryClient.invalidateQueries({ queryKey: queryKeys.accounts });
           showToast(`账号 ${uin} 已上线`, 'success');
         }}
       />
@@ -410,10 +296,7 @@ export default function App() {
             setViewMode('account');
           })
         }
-        onAddAccount={() => {
-          setLoginInitialUin('');
-          setLoginOpen(true);
-        }}
+        onAddAccount={() => openLogin('')}
       />
 
       <ConfirmDialog
@@ -423,12 +306,7 @@ export default function App() {
         confirmText={confirmState.confirmText}
         danger={confirmState.danger}
         onConfirm={confirmState.onConfirm}
-        onCancel={() => setConfirmState((s) => ({ ...s, open: false }))}
-      />
-
-      <ToastContainer
-        items={toasts}
-        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+        onCancel={() => setConfirmState((prev) => ({ ...prev, open: false }))}
       />
     </div>
   );

@@ -25,7 +25,7 @@ export function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>) {
   return (
     <div
-      className={`aev-seg ${fullWidth ? 'flex w-full' : ''} ${className}`}
+      className={`ui-segmented ${fullWidth ? 'flex w-full' : ''} ${className}`}
       role="tablist"
     >
       {options.map((opt) => {

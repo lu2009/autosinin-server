@@ -68,17 +68,17 @@ function ReportSummaryBlock({ report }: { report: PetDayReportDto }) {
         <div className="text-[13px] font-semibold" style={{ color: C.ink }}>
           {headline}
         </div>
-        <div className="aev-tnum shrink-0 text-[12px]" style={{ color: C.muted }}>
+        <div className="tabular-nums shrink-0 text-[12px]" style={{ color: C.muted }}>
           {report.day}
         </div>
       </div>
       <div className="mt-2.5 grid grid-cols-4 gap-2">
         {topStats.map((s) => (
           <div key={s.label} className="rounded-[10px] px-2.5 py-2" style={{ background: C.sunken }}>
-            <div className="text-[11px]" style={{ color: C.muted }}>{s.label}</div>
-            <div className="aev-tnum mt-0.5 text-[14px] font-semibold" style={{ color: s.color }}>
+            <div className="text-[12px]" style={{ color: C.muted }}>{s.label}</div>
+            <div className="tabular-nums mt-0.5 text-[14px] font-semibold" style={{ color: s.color }}>
               {s.val}
-              {s.unit && <span className="ml-0.5 text-[11px] font-normal" style={{ color: C.muted }}>{s.unit}</span>}
+              {s.unit && <span className="ml-0.5 text-[12px] font-normal" style={{ color: C.muted }}>{s.unit}</span>}
             </div>
           </div>
         ))}
@@ -86,8 +86,8 @@ function ReportSummaryBlock({ report }: { report: PetDayReportDto }) {
       <div className="mt-2 grid grid-cols-4 gap-2">
         {rewardStats.map((s) => (
           <div key={s.label} className="rounded-[10px] px-2.5 py-1.5" style={{ background: C.sunken }}>
-            <div className="text-[11px]" style={{ color: C.muted }}>{s.label}</div>
-            <div className="aev-tnum mt-0.5 text-[13px] font-semibold" style={{ color: s.color }}>
+            <div className="text-[12px]" style={{ color: C.muted }}>{s.label}</div>
+            <div className="tabular-nums mt-0.5 text-[13px] font-semibold" style={{ color: s.color }}>
               {s.val}
             </div>
           </div>
@@ -127,7 +127,7 @@ export function DiagnosticsAnalyticsSection({
       {/* 合并日报、最近 7 天趋势与折叠计数 */}
       <section className="pt-5">
         <div className="flex items-center justify-between gap-2 px-1 pb-2">
-          <div className="aev-section-label">日报与 7 天趋势</div>
+          <div className="ui-section-label">日报与 7 天趋势</div>
           {pet.yesterday && (
             <div className="flex items-center gap-1">
               {(
@@ -140,7 +140,7 @@ export function DiagnosticsAnalyticsSection({
                   key={k}
                   type="button"
                   onClick={() => setReportTab(k)}
-                  className="rounded-full px-2.5 py-0.5 text-[11.5px] font-medium transition-colors"
+                  className="rounded-full px-2.5 py-0.5 text-[12px] font-medium transition-colors"
                   style={{
                     background: reportTab === k ? `color-mix(in srgb, ${C.accent} 15%, transparent)` : C.sunken,
                     color: reportTab === k ? C.accent : C.muted,
@@ -163,7 +163,7 @@ export function DiagnosticsAnalyticsSection({
 
           {recentReports.length > 0 && (
             <div className="mt-3.5 border-t pt-3" style={{ borderColor: C.line }}>
-              <div className="pb-1 text-[11.5px] font-medium" style={{ color: C.muted }}>
+              <div className="pb-1 text-[12px] font-medium" style={{ color: C.muted }}>
                 最近 7 天
               </div>
               {recentReports.map((r) => {
@@ -175,10 +175,10 @@ export function DiagnosticsAnalyticsSection({
                 return (
                   <div key={r.day} className="border-b py-1.5 last:border-b-0" style={{ borderColor: C.line }}>
                     <div className="flex items-center gap-2 text-[12px]">
-                      <span className="aev-tnum w-[52px]" style={{ color: C.muted }}>
+                      <span className="tabular-nums w-[52px]" style={{ color: C.muted }}>
                         {r.day.slice(5)}
                       </span>
-                      <span className="aev-tnum w-[84px]" style={{ color: C.muted }}>
+                      <span className="tabular-nums w-[84px]" style={{ color: C.muted }}>
                         学{r.study} 打{r.work} 冒{r.adventure}
                       </span>
                       <div className="h-2 flex-1 overflow-hidden rounded-full" style={{ background: C.sunken }}>
@@ -187,13 +187,13 @@ export function DiagnosticsAnalyticsSection({
                           style={{ width: `${width}%`, background: r.goldDelta >= 0 ? C.success : C.danger }}
                         />
                       </div>
-                      <span className="aev-tnum w-14 text-right font-semibold" style={{ color: r.goldDelta >= 0 ? C.success : C.danger }}>
+                      <span className="tabular-nums w-14 text-right font-semibold" style={{ color: r.goldDelta >= 0 ? C.success : C.danger }}>
                         {r.goldDelta >= 0 ? '+' : '−'}
                         {Math.abs(r.goldDelta)}
                       </span>
                     </div>
                     {(busy > 0 || pts > 0 || attrs > 0 || r.pk > 0) && (
-                      <div className="mt-0.5 flex flex-wrap gap-2 pl-[52px] text-[11px]" style={{ color: C.faint }}>
+                      <div className="mt-0.5 flex flex-wrap gap-2 pl-[52px] text-[12px]" style={{ color: C.faint }}>
                         {busy > 0 && <span>忙 {durationMinutes(busy)}</span>}
                         {attrs > 0 && <span>属性 +{attrs}</span>}
                         {pts > 0 && <span>工分 +{pts}</span>}
@@ -221,8 +221,8 @@ export function DiagnosticsAnalyticsSection({
               {countersExpanded && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {shownCounters.map(([k, v]) => (
-                    <span key={k} className="aev-pill" style={{ background: C.sunken, color: C.ink }}>
-                      {COUNTER_LABELS[k] ?? k} <span className="aev-tnum">{v}</span>
+                    <span key={k} className="ui-pill" style={{ background: C.sunken, color: C.ink }}>
+                      {COUNTER_LABELS[k] ?? k} <span className="tabular-nums">{v}</span>
                     </span>
                   ))}
                 </div>
@@ -234,12 +234,12 @@ export function DiagnosticsAnalyticsSection({
 
       <section className="pt-5">
         <div className="flex items-center justify-between gap-2 px-1 pb-2">
-          <div className="aev-section-label">执行日志</div>
+          <div className="ui-section-label">执行日志</div>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setRunFilter('all')}
-              className="rounded-full px-2.5 py-0.5 text-[11.5px] font-medium transition-colors"
+              className="rounded-full px-2.5 py-0.5 text-[12px] font-medium transition-colors"
               style={{
                 background: runFilter === 'all' ? `color-mix(in srgb, ${C.accent} 15%, transparent)` : C.sunken,
                 color: runFilter === 'all' ? C.accent : C.muted,
@@ -250,7 +250,7 @@ export function DiagnosticsAnalyticsSection({
             <button
               type="button"
               onClick={() => setRunFilter('error')}
-              className="rounded-full px-2.5 py-0.5 text-[11.5px] font-medium transition-colors"
+              className="rounded-full px-2.5 py-0.5 text-[12px] font-medium transition-colors"
               style={{
                 background:
                   runFilter === 'error'
@@ -277,7 +277,7 @@ export function DiagnosticsAnalyticsSection({
                 <div className="flex items-center gap-2">
                   <span className="text-[12px] font-medium">{r.taskKey}</span>
                   <span
-                    className="aev-pill !py-0.5 text-[11px]"
+                    className="ui-pill !py-0.5 text-[12px]"
                     style={{
                       background: r.ok
                         ? `color-mix(in srgb, ${C.success} 14%, transparent)`
@@ -287,7 +287,7 @@ export function DiagnosticsAnalyticsSection({
                   >
                     {r.ok ? 'OK' : r.pending ? 'PENDING' : 'FAILED'}
                   </span>
-                  <span className="aev-tnum ml-auto text-[11.5px]" style={{ color: C.faint }}>
+                  <span className="tabular-nums ml-auto text-[12px]" style={{ color: C.faint }}>
                     {r.durationMs > 0 ? `${r.durationMs}ms · ` : ''}
                     {clock(r.createdAt)}
                   </span>
@@ -307,7 +307,7 @@ export function DiagnosticsAnalyticsSection({
             </div>
           )}
         </div>
-        <div className="mt-1.5 px-1 text-[11.5px]" style={{ color: C.faint }}>
+        <div className="mt-1.5 px-1 text-[12px]" style={{ color: C.faint }}>
           点击单条日志可展开完整详情；日常业务动态请在主页「今日动态」查看。
         </div>
       </section>

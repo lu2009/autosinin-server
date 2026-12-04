@@ -56,7 +56,7 @@ export function CommandPalette({
       aria-label="快速切换"
     >
       <div
-        className="aev-sheet w-full max-w-[460px] overflow-hidden rounded-[18px] border border-[var(--line-subtle)] bg-[var(--bg-elevated)]"
+        className="animate-sheet-in w-full max-w-[460px] overflow-hidden rounded-[18px] border border-[var(--line-subtle)] bg-[var(--bg-elevated)]"
         style={{ boxShadow: 'var(--shadow-sheet)' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -74,7 +74,7 @@ export function CommandPalette({
           </kbd>
         </div>
 
-        <div className="aev-scroll max-h-[340px] overflow-y-auto p-2">
+        <div className="ui-scroll max-h-[340px] overflow-y-auto p-2">
           <button
             type="button"
             onClick={() => {

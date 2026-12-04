@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, PetOverviewDto } from '../../api';
+import { queryKeys } from '../../lib/queryKeys';
 import { C, parseCsvLine } from './petUtils';
+import { Button } from '../ui/Button';
 import { PetSheet } from './PetPrimitives';
 
 export function FriendCacheSheet({
@@ -14,7 +16,7 @@ export function FriendCacheSheet({
   onSaved: () => void;
 }) {
   const friendsQuery = useQuery({
-    queryKey: ['pet-friends', pet.uin],
+    queryKey: queryKeys.petFriends(pet.uin),
     queryFn: () => api.petFriends(pet.uin),
     staleTime: 60_000,
     retry: false,
@@ -131,14 +133,14 @@ export function FriendCacheSheet({
 
   return (
     <PetSheet zIndexClass="z-[60]" title="好友备注 / 分组" subtitle={`${friendsQuery.data?.length ?? 0} 人 · 本地缓存`} onClose={onClose}>
-      <div className="aev-scroll flex-1 overflow-y-auto px-5 pb-10">
+      <div className="ui-scroll flex-1 overflow-y-auto px-5 pb-10">
         <div className="mt-3 flex gap-2">
-          <input className="aev-input" placeholder="搜昵称 / QQ / 备注 / 分组" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input className="ui-input" placeholder="搜昵称 / QQ / 备注 / 分组" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px]">
-          <button type="button" className="aev-btn aev-btn-secondary" onClick={save} disabled={saving}>
+          <Button variant="secondary" size="sm" loading={saving} onClick={save}>
             {saving ? '保存中…' : '保存备注/分组'}
-          </button>
+          </Button>
           <button type="button" className="text-[12px]" style={{ color: C.accent }} onClick={exportCsv}>
             导出 CSV
           </button>
@@ -169,19 +171,19 @@ export function FriendCacheSheet({
               <div key={f.uin} className="border-b px-3 py-2 last:border-b-0" style={{ borderColor: C.line }}>
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{f.nick || f.uin}</span>
-                  <span className="aev-tnum text-[12px]" style={{ color: C.muted }}>
+                  <span className="tabular-nums text-[12px]" style={{ color: C.muted }}>
                     {f.uin}
                   </span>
                 </div>
                 <div className="mt-1 flex gap-2">
                   <input
-                    className="aev-input !py-1 text-[12px]"
+                    className="ui-input !py-1 text-[12px]"
                     placeholder="备注"
                     value={d.remark}
                     onChange={(e) => setDraft((prev) => ({ ...prev, [f.uin]: { ...d, remark: e.target.value } }))}
                   />
                   <input
-                    className="aev-input !py-1 text-[12px]"
+                    className="ui-input !py-1 text-[12px]"
                     placeholder="分组"
                     value={d.group}
                     onChange={(e) => setDraft((prev) => ({ ...prev, [f.uin]: { ...d, group: e.target.value } }))}

@@ -1,0 +1,16 @@
+export const queryKeys = {
+  health: ['health'] as const,
+  signHealth: ['signHealth'] as const,
+  tasks: ['tasks'] as const,
+  accounts: ['accounts'] as const,
+  scheduler: ['scheduler'] as const,
+  logs: ['logs'] as const,
+  ledger: (uin: string) => ['ledger', uin] as const,
+  remoteStatus: (uin: string) => ['remoteStatus', uin] as const,
+  allowlist: (uin: string) => ['allowlist', uin] as const,
+  runs: (uin: string) => ['runs', uin] as const,
+  pet: (uin: string) => ['pet', uin] as const,
+  petFriends: (uin: string) => ['pet-friends', uin] as const,
+  petAdSweep: (uin: string) => ['pet-ad-sweep', uin] as const,
+  petRuns: (uin: string) => ['pet-runs', uin] as const,
+};

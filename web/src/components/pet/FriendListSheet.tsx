@@ -107,7 +107,7 @@ export function FriendListSheet({
         </Button>
       }
     >
-      <div className="aev-scroll flex-1 overflow-y-auto px-5 py-4 space-y-3">
+      <div className="ui-scroll flex-1 overflow-y-auto px-5 py-4 space-y-3">
         <SegmentedControl
           value={mode}
           onChange={(v) => setMode(v as 'wl' | 'bl')}
@@ -170,7 +170,7 @@ export function FriendListSheet({
           <div className="rounded-[12px] p-3 space-y-2" style={{ background: C.sunken }}>
             <textarea
               rows={2}
-              className="aev-input w-full text-[12px]"
+              className="ui-input w-full text-[12px]"
               placeholder="输入或粘贴 QQ 号，用逗号或换行分隔"
               value={manualText}
               onChange={(e) => setManualText(e.target.value)}
@@ -219,7 +219,7 @@ export function FriendListSheet({
                   <span className="min-w-0 flex-1 truncate font-medium text-[var(--label-primary)]">
                     {f.nick}
                   </span>
-                  <span className="aev-tnum shrink-0 text-[12px]" style={{ color: C.muted }}>
+                  <span className="tabular-nums shrink-0 text-[12px]" style={{ color: C.muted }}>
                     {f.uin}
                   </span>
                 </label>

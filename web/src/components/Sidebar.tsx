@@ -151,7 +151,7 @@ export function Sidebar({
       </div>
 
       {/* Primary Navigation */}
-      <nav className="aev-scroll flex-1 overflow-y-auto px-3 pb-3" aria-label="主导航">
+      <nav className="ui-scroll flex-1 overflow-y-auto px-3 pb-3" aria-label="主导航">
         <button
           type="button"
           onClick={() => {
@@ -285,7 +285,7 @@ export function Sidebar({
                 type="time"
                 value={start}
                 onChange={(e) => setStart(e.target.value)}
-                className="aev-input mt-1 !px-2 !py-1 !text-[12px]"
+                className="ui-input mt-1 !px-2 !py-1 !text-[12px]"
               />
             </label>
             <label className="text-[12px] text-[var(--label-secondary)]">
@@ -294,7 +294,7 @@ export function Sidebar({
                 type="time"
                 value={end}
                 onChange={(e) => setEnd(e.target.value)}
-                className="aev-input mt-1 !px-2 !py-1 !text-[12px]"
+                className="ui-input mt-1 !px-2 !py-1 !text-[12px]"
               />
             </label>
             <Button
