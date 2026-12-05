@@ -14,6 +14,7 @@
 - **自动化任务**：按计划运行 QQ 等级相关任务，支持任务开关、账号级任务白名单、手动触发和每日任务账本。
 - **QQ 宠物托管**：独立调度宠物巡检、照料和策略任务，可在控制台查看状态、计划及运行记录。
 - **Web 管理台与 PWA**：前端位于 `web/`，支持浅/深色主题、PWA 添加到主屏幕，并预留 Capacitor / Tauri 混合 App 远程连接能力；Docker 镜像会自动构建并由 Ktor 服务提供。
+- **消息提醒与微信推送**：内置 App 原生本地通知（Capacitor LocalNotifications）与服务端微信/Webhook 推送，原生支持 Server酱（直接填 SendKey）、企业微信群机器人、PushPlus 及 Bark / ntfy。
 - **持久化与诊断**：账号、会话数据和任务记录保存在数据目录；提供健康检查、服务日志和运行记录接口。
 
 ## 项目结构
@@ -96,6 +97,9 @@ AUTOSININ_SIGN_URL=http://localhost:8081 ./gradlew :server:run
 | `AUTOSININ_DAILY_WINDOW_ENABLED` | `true` | 是否使用每日随机在线窗口；关闭后自动模式不受每日窗口限制 |
 | `AUTOSININ_PET_ENABLED` | `true` | 是否开启宠物独立调度器 |
 | `AUTOSININ_TASKS` | 内置默认任务 | 全局任务白名单；具体账号白名单优先级更高 |
+| `AUTOSININ_API_TOKEN` | 空 | 管理台 `/api/*` 的 Bearer Token 鉴权密钥 |
+| `AUTOSININ_SERVERCHAN_KEY` | 空 | 全局 Server酱 SendKey（如 `SCT...` 或 `sctp...`），用于账号掉线/风控与宠物告警推送到微信 |
+| `AUTOSININ_NOTIFY_WEBHOOK_URL` | 空 | 全局自定义推送地址（优先级高于 `AUTOSININ_SERVERCHAN_KEY`，自动识别 Server酱 / 企微 / PushPlus / Bark / ntfy） |
 
 签名服务另有 `QSIGN_PORT`、`QSIGN_FEKIT_PATH`、`QSIGN_QSEC_PATH` 配置，默认端口为 `8081`。Compose 中的签名地址默认为 `http://qsign:8081`。
 
@@ -124,6 +128,7 @@ AUTOSININ_SIGN_URL=http://localhost:8081 ./gradlew :server:run
 | `GET` / `PUT` | `/api/accounts/{uin}/pet/config` | 查询或更新宠物托管配置 |
 | `POST` | `/api/accounts/{uin}/pet/run` | 手动触发一轮宠物巡检 |
 | `GET` | `/api/pet/scheduler` | 查看宠物调度器状态 |
+| `POST` | `/api/notify/test` | 发送一条微信 / Webhook 测试消息并返回回执 |
 
 账号登录、任务开关、在线模式和宠物操作还有其他接口；完整路由可查看 `server/src/main/routes/`。
 
@@ -165,9 +170,24 @@ Web 管理台已内置完整的 PWA 清单、多尺寸图标、安全区适配�
 ```
 
 - **首次连接后端**：原生壳（`capacitor:` / `tauri:` / `file:`）首次启动且未配置后端地址时，会自动弹出「连接服务器」窗口（支持 `/health` 连通测试与可选 API Token）；配置完成后可随时点击概览页顶栏的服务器图标修改，也支持通过 `?server=https://...&token=...` 自动写入。
-- **原生体验增强**：脚本会自动安装 `@capacitor/app`、`@capacitor/haptics`、`@capacitor/splash-screen` 并用 `web/assets/` 生成正式桌面图标与浅/深色启动屏；内置 Android 返回键接管、切后台自动暂停轮询与微震动反馈。
+- **原生体验增强**：脚本会自动安装 `@capacitor/app`、`@capacitor/haptics`、`@capacitor/splash-screen`、`@capacitor/local-notifications`，写入正式桌面图标与 Android 13+ `POST_NOTIFICATIONS` 权限；内置 Android 返回键接管、切后台自动暂停轮询、微震动反馈与系统本地通知。
 - **GitHub Actions 自动出包**：推送 `v*` 标签或手动触发 `.github/workflows/build-android-apk.yml` 即可在云端自动构建并发布 Android APK。
 - **Tauri 2**：如改用 Tauri 2 打包全端，直接指向 `web/dist` 即可，前端会自动识别 `tauri:` 协议并跳过 Service Worker 注册。
+
+## 消息通知与微信推送
+
+系统将通知分为**服务端微信推送**（App 杀后台也能收）与 **App 原生本地通知**（前台/后台活跃期间即时弹窗）：
+
+### 1. 微信消息推送（Server酱 / 企业微信 / PushPlus）
+
+- **全局配置（推荐，覆盖账号掉线 / 需重登 / 宠物告警）**：在 `.env` 或环境变量中配置 `AUTOSININ_SERVERCHAN_KEY=你的SendKey`（支持 Server酱 Turbo `SCT...` 与 Server酱³ `sctp...`），或通过 `AUTOSININ_NOTIFY_WEBHOOK_URL` 填入完整推送地址，重启后端生效。
+- **单账号配置**：在宠物页「托管设置 → 数据与报告」中开启「微信 / Webhook 关页通知」，直接填入 Server酱 SendKey 或完整 `.send` 地址；后端会自动识别并适配 **Server酱**、**企业微信群机器人**（`qyapi.weixin.qq.com`）、**PushPlus**（`pushplus.plus`）以及 **Bark / ntfy**。
+- **一键验证**：在宠物「诊断」抽屉顶部点击 **测试微信推送**（或调用 `POST /api/notify/test`），即可确认微信通道是否连通。
+
+### 2. App 原生本地通知
+
+- Android / iOS 打包脚本会自动安装 `@capacitor/local-notifications`，并为 Android 13+ 写入 `POST_NOTIFICATIONS` 权限；App 首次连接后端后会自动请求通知权限并创建高优先级告警渠道（`autosinin-alerts`）。
+- 账号触发需重新登录、风控受限、意外掉线或宠物产生新告警时，App 会直接弹出系统本地通知；桌面浏览器访问时自动回退到 Web Notification。
 
 ## 数据与安全
 

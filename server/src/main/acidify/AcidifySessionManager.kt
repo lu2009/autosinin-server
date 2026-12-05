@@ -127,7 +127,7 @@ class AcidifySessionManager(
                 val msg = it.message.orEmpty()
                 ServerLog.w(TAG, "uin=$uin 进窗建连失败：${it.javaClass.simpleName}: $msg")
                 if (msg.contains("需要人工")) {
-                    needVerify[uin] = msg
+                    markNeedVerify(uin, msg)
                     ServerLog.w(TAG, "uin=$uin 需要人工登录，已熔断自动建连")
                 } else {
                     connectBlockedUntil[uin] = System.currentTimeMillis() + CONNECT_RETRY_COOLDOWN_MS
@@ -226,7 +226,7 @@ class AcidifySessionManager(
             val msg = it.message.orEmpty()
             ServerLog.w(TAG, "uin=$uin android restore failed: ${it.javaClass.simpleName}: $msg")
             if (msg.contains("需要人工")) {
-                needVerify[uin] = msg
+                markNeedVerify(uin, msg)
                 ServerLog.w(TAG, "uin=$uin 需要人工登录（已停止自动重试，避免推高风控）")
             } else {
                 scheduleRecovery(uin, "startup restore failed: $msg")
@@ -468,7 +468,7 @@ class AcidifySessionManager(
                     }
                     reason.startsWith("server push:") -> {
                         ServerLog.w(TAG, "uin=$actualUin 被服务端踢下线，已熔断自动重连: $reason")
-                        needVerify[actualUin] = "被服务端踢下线（$reason），请人工重新登录"
+                        markNeedVerify(actualUin, "被服务端踢下线（$reason），请人工重新登录")
                         clients.remove(actualUin)?.close()
                     }
                     else -> {
@@ -561,7 +561,7 @@ class AcidifySessionManager(
             ServerLog.i(TAG, "uin=$uin ${reason}续期成功")
             true
         } catch (e: RenewRejected) {
-            needVerify[uin] = "需要人工重新登录：${reason}续期被拒绝（code=${e.code}）"
+            markNeedVerify(uin, "需要人工重新登录：${reason}续期被拒绝（code=${e.code}）")
             clients.remove(uin)?.close()
             ServerLog.w(TAG, "uin=$uin ${reason}续期被服务端拒绝，已熔断：${e.message}")
             false
@@ -653,7 +653,7 @@ class AcidifySessionManager(
                     }
                     val err = outcome.exceptionOrNull()
                     if (err is NeedVerification) {
-                        needVerify[uin] = err.message ?: "需要人工验证"
+                        markNeedVerify(uin, err.message ?: "需要人工验证")
                         ServerLog.w(TAG, "uin=$uin 自动恢复停止：${err.message}")
                         clients.remove(uin)?.close()
                         return@launch
@@ -691,6 +691,16 @@ class AcidifySessionManager(
         saveAndroidSession(uin, store)
         touchAccount(uin, store.nickname)
         refreshProfile(uin)
+    }
+
+    private fun markNeedVerify(uin: String, reason: String) {
+        val prev = needVerify.put(uin, reason)
+        if (prev != reason) {
+            io.github.luna.autosinin.server.pet.PetWebhookNotifier.sendGlobal(
+                title = "AutoSinin 账号异常（$uin）",
+                text = "账号 $uin 需要人工处理：$reason",
+            )
+        }
     }
 
     /** 当前需要人工验证的账号（供 UI 提示）。 */

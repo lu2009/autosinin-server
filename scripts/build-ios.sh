@@ -23,9 +23,9 @@ if [[ ! -d node_modules ]]; then
   npm ci
 fi
 
-if [[ ! -d node_modules/@capacitor/ios ]]; then
-  echo "[1/5] 安装 Capacitor iOS 依赖..."
-  npm install @capacitor/core @capacitor/cli @capacitor/ios @capacitor/app @capacitor/haptics @capacitor/splash-screen
+if [[ ! -d node_modules/@capacitor/ios || ! -d node_modules/@capacitor/local-notifications ]]; then
+  echo "[1/5] 安装 Capacitor iOS 与本地通知依赖..."
+  npm install @capacitor/core @capacitor/cli @capacitor/ios @capacitor/app @capacitor/haptics @capacitor/splash-screen @capacitor/local-notifications
 fi
 
 echo "[2/5] 构建前端产物 (dist/)..."

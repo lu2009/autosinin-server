@@ -15,9 +15,9 @@ try {
     npm ci
   }
 
-  if (-not (Test-Path "node_modules/@capacitor/android")) {
-    Write-Host "[1/5] 安装 Capacitor Android 依赖..."
-    npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/app @capacitor/haptics @capacitor/splash-screen
+  if (-not (Test-Path "node_modules/@capacitor/android") -or -not (Test-Path "node_modules/@capacitor/local-notifications")) {
+    Write-Host "[1/5] 安装 Capacitor Android 与本地通知依赖..."
+    npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/app @capacitor/haptics @capacitor/splash-screen @capacitor/local-notifications
   }
 
   Write-Host "[2/5] 构建前端产物 (dist/)..."
@@ -28,20 +28,33 @@ try {
     npx cap add android
   }
 
-  # 允许局域网 http:// 自托管后端访问
+  # 允许局域网 http:// 自托管后端访问 + Android 13+ 本地通知权限
   $Manifest = Join-Path $WebDir "android\app\src\main\AndroidManifest.xml"
   if (Test-Path $Manifest) {
     $Content = Get-Content $Manifest -Raw -Encoding UTF8
+    $Changed = $false
     if ($Content -notmatch "android:usesCleartextTraffic") {
       Write-Host "[3/5] 开启 Android 明文 HTTP 支持（兼容局域网后端）..."
       $Content = $Content -replace "<application", '<application android:usesCleartextTraffic="true"', 1
+      $Changed = $true
+    }
+    if ($Content -notmatch "android\.permission\.POST_NOTIFICATIONS") {
+      Write-Host "[3/5] 写入 Android 13+ 本地通知权限..."
+      $Perm = '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />' + "`r`n    <application"
+      $Content = $Content -replace "<application", $Perm, 1
+      $Changed = $true
+    }
+    if ($Changed) {
       Set-Content -Path $Manifest -Value $Content -Encoding UTF8
     }
   }
 
   Write-Host "[4/5] 同步前端到 Android 工程..."
-  if (Test-Path (Join-Path $WebDir "assets")) {
-    try { npx --yes @capacitor/assets generate --android | Out-Null } catch {}
+  $AndroidResSrc = Join-Path $WebDir "assets\android-res"
+  if (Test-Path $AndroidResSrc) {
+    Write-Host "[4/5] 写入正式 Android 桌面图标资源..."
+    $AndroidResDst = Join-Path $WebDir "android\app\src\main\res"
+    Copy-Item -Path (Join-Path $AndroidResSrc "*") -Destination $AndroidResDst -Recurse -Force
   }
   npx cap sync android
 

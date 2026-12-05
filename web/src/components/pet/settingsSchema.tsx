@@ -584,11 +584,11 @@ export function buildSettingsItems({
       '每小时读一次今日经验和各项任务进度，主页显示。', '不读。'),
     sw('dailyReportOn', '数据与报告', '生成每日日报 rb', '每日报告',
       '每天零点把昨天做了什么、赚了多少归档，主页能看到（保留最近 30 天）。', '不生成报告。'),
-    sw('notifyWebhookEnabled', '数据与报告', '关页通知 webhook bark ntfy tz', 'Webhook 关页通知',
-      '新提醒（被雇、疲劳、断火）将 POST JSON 到下方地址。', '仅在控制台内与浏览器开启时显示提醒。'),
-    text('notifyWebhookUrl', '数据与报告', 'Webhook 地址 url bark ntfy', 'Webhook 接收地址', {
-      hint: '支持 Bark、ntfy 或自建转发服务，POST body 为 { text }',
-      placeholder: 'https://api.day.app/your-key/',
+    sw('notifyWebhookEnabled', '数据与报告', '关页通知 微信 server酱 webhook bark ntfy tz', '微信 / Webhook 关页通知',
+      '新提醒（被雇、疲劳、断火）将通过 Server酱 / 企微 / PushPlus / Webhook 推送到手机。', '仅在 App / 浏览器开启时显示本地提醒（若服务端配了全局推送仍会生效）。'),
+    text('notifyWebhookUrl', '数据与报告', 'Webhook 地址 url 微信 server酱 sendkey bark ntfy', 'Server酱 SendKey / Webhook 地址', {
+      hint: 'Server酱可直接填 SendKey（SCT... / sctp...）或完整 .send 地址；也自动兼容企业微信机器人、PushPlus、Bark、ntfy',
+      placeholder: 'SCT123456... 或 https://sctapi.ftqq.com/SCTxxx.send',
       visible: (d) => d.notifyWebhookEnabled,
     }),
   ];

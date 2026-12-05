@@ -3,6 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { api } from '../api';
 import { queryKeys } from '../lib/queryKeys';
+import {
+  checkNotificationPermission,
+  hasNativeLocalNotifications,
+  requestNotificationPermission,
+  sendLocalNotification,
+} from '../lib/nativeBridge';
 import { greeting, type AlertActionBtn } from './pet/petUtils';
 import { AlertStrip } from './pet/PetPrimitives';
 import { PetControlCard } from './pet/PetControlCard';
@@ -46,6 +52,16 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
   const [notifyGranted, setNotifyGranted] = useState(
     () => typeof Notification !== 'undefined' && Notification.permission === 'granted',
   );
+
+  useEffect(() => {
+    let active = true;
+    void checkNotificationPermission().then((status) => {
+      if (active) setNotifyGranted(status === 'granted');
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const notifiedIdsRef = useRef<Set<string>>(new Set());
   const [alertDismissed, setAlertDismissed] = useState(false);
   const dismissedErrorKey = `pet:dismissedError:${uin}`;
@@ -114,16 +130,16 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
   const look = useMemo(() => (pet ? derivePetLook(pet, now) : null), [pet, now]);
 
   useEffect(() => {
-    if (!notifyGranted || typeof Notification === 'undefined') return;
+    if (!notifyGranted) return;
+    const isNative = hasNativeLocalNotifications();
     for (const a of pet?.alerts ?? []) {
       if (notifiedIdsRef.current.has(a.id)) continue;
       notifiedIdsRef.current.add(a.id);
-      if (document.visibilityState !== 'visible') {
-        try {
-          new Notification(a.level === 'action' ? '宠物需要你处理' : '宠物提醒', { body: a.text });
-        } catch {
-          // ignore notification error
-        }
+      if (isNative || document.visibilityState !== 'visible') {
+        void sendLocalNotification(
+          a.level === 'action' ? '宠物需要你处理' : '宠物提醒',
+          a.text,
+        );
       }
     }
   }, [pet?.alerts, notifyGranted]);
@@ -170,12 +186,10 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
   const remainMs = pending ? Math.max(0, pending.expectedEndAtMs - now) : 0;
 
   const enableNotify = async () => {
-    if (typeof Notification === 'undefined') return;
-    try {
-      const res = await Notification.requestPermission();
-      setNotifyGranted(res === 'granted');
-    } catch {
-      // ignore unsupported Notification permission in WebView
+    const granted = await requestNotificationPermission();
+    setNotifyGranted(granted);
+    if (granted) {
+      void sendLocalNotification('AutoSinin 本地通知已开启', '后续账号异常与宠物提醒将直接弹出系统通知');
     }
   };
 

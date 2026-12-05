@@ -27,7 +27,7 @@ export function PetDrawerShell({ onClose, nav, backLabel, onBack, children }: { 
   const hostValue = useMemo<PetDrawerHost>(() => ({ nav, backLabel, onBack, registerClose }), [nav, backLabel, onBack, registerClose]);
   return (
     <div className="animate-backdrop-in fixed inset-0 z-50 flex justify-end bg-[var(--bg-scrim)] md:p-3" onClick={triggerClose} role="dialog" aria-modal="true">
-      <div className="ui-sheet-panel animate-drawer-in flex h-full w-full max-w-[480px] flex-col overflow-hidden border-l border-[var(--line-subtle)] md:rounded-[22px] md:border" onClick={(e) => e.stopPropagation()}>
+      <div className="ui-sheet-panel animate-drawer-in flex h-full w-full max-w-[480px] flex-col overflow-hidden border-l border-[var(--line-subtle)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:rounded-[22px] md:border md:pt-0 md:pb-0" onClick={(e) => e.stopPropagation()}>
         <PetDrawerHostContext.Provider value={hostValue}>{children}</PetDrawerHostContext.Provider>
       </div>
     </div>

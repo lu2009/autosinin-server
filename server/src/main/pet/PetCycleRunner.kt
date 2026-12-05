@@ -433,10 +433,14 @@ class PetCycleRunner(
             append(perfDelta.stateWriteMs)
             append("ms]")
         }
-        if (cfg.notifyWebhookEnabled && cfg.notifyWebhookUrl.isNotBlank()) {
+        val webhookTarget = when {
+            cfg.notifyWebhookEnabled && cfg.notifyWebhookUrl.isNotBlank() -> cfg.notifyWebhookUrl
+            else -> PetWebhookNotifier.globalWebhookUrl()
+        }
+        if (webhookTarget.isNotBlank()) {
             state.alerts
                 .filter { "${it.id}|${it.incident}" !in initialAlertKeys }
-                .forEach { alert -> notifier(cfg.notifyWebhookUrl, alert.text) }
+                .forEach { alert -> notifier(webhookTarget, alert.text) }
         }
         val detail = buildString {
             append(if (fatal == null) "ok" else "failed: ${fatal.message?.take(120)}")

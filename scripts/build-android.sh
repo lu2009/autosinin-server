@@ -18,9 +18,9 @@ if [[ ! -d node_modules ]]; then
   npm ci
 fi
 
-if [[ ! -d node_modules/@capacitor/android ]]; then
-  echo "[1/5] 安装 Capacitor Android 依赖..."
-  npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/app @capacitor/haptics @capacitor/splash-screen
+if [[ ! -d node_modules/@capacitor/android || ! -d node_modules/@capacitor/local-notifications ]]; then
+  echo "[1/5] 安装 Capacitor Android 与本地通知依赖..."
+  npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/app @capacitor/haptics @capacitor/splash-screen @capacitor/local-notifications
 fi
 
 echo "[2/5] 构建前端产物 (dist/)..."
@@ -31,24 +31,32 @@ if [[ ! -d "$WEB_DIR/android" ]]; then
   npx cap add android
 fi
 
-# 允许局域网 http:// 自托管后端访问
+# 允许局域网 http:// 自托管后端访问 + Android 13+ 本地通知权限
 MANIFEST="$WEB_DIR/android/app/src/main/AndroidManifest.xml"
-if [[ -f "$MANIFEST" ]] && ! grep -q 'android:usesCleartextTraffic' "$MANIFEST"; then
-  echo "[3/5] 开启 Android 明文 HTTP 支持（兼容局域网后端）..."
+if [[ -f "$MANIFEST" ]]; then
   python3 - "$MANIFEST" << 'PY'
 import sys
 from pathlib import Path
 p = Path(sys.argv[1])
 s = p.read_text(encoding="utf-8")
+changed = False
 if "android:usesCleartextTraffic" not in s:
     s = s.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+    changed = True
+if "android.permission.POST_NOTIFICATIONS" not in s:
+    perm = '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+'
+    s = s.replace("<application", perm + "    <application", 1)
+    changed = True
+if changed:
     p.write_text(s, encoding="utf-8")
 PY
 fi
 
 echo "[4/5] 同步前端到 Android 工程..."
-if [[ -d "$WEB_DIR/assets" ]]; then
-  npx --yes @capacitor/assets generate --android >/dev/null 2>&1 || true
+if [[ -d "$WEB_DIR/assets/android-res" ]]; then
+  echo "[4/5] 写入正式 Android 桌面图标资源..."
+  cp -R "$WEB_DIR/assets/android-res/." "$WEB_DIR/android/app/src/main/res/"
 fi
 npx cap sync android
 

@@ -151,7 +151,7 @@ export function ServerConfigDialog({
       aria-label="连接服务器"
     >
       <div
-        className="ui-glass-dialog animate-modal-in w-full max-w-[420px] overflow-hidden rounded-t-[24px] pb-[env(safe-area-inset-bottom)] sm:rounded-[20px] sm:pb-0"
+        className="ui-glass-dialog animate-modal-in max-h-[calc(100dvh-max(24px,env(safe-area-inset-top))-12px)] w-full max-w-[420px] overflow-y-auto rounded-t-[24px] pb-[env(safe-area-inset-bottom)] sm:rounded-[20px] sm:pb-0"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-center pt-2.5 pb-1 sm:hidden" aria-hidden="true">

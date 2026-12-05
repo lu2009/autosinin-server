@@ -9,6 +9,7 @@ import io.github.luna.autosinin.server.engine.TaskEngine
 import io.github.luna.autosinin.server.engine.TaskScheduler
 import io.github.luna.autosinin.server.pet.PetRuntime
 import io.github.luna.autosinin.server.pet.PetService
+import io.github.luna.autosinin.server.pet.PetWebhookNotifier
 import io.github.luna.autosinin.server.routes.registerAccountRoutes
 import io.github.luna.autosinin.server.routes.registerPetRoutes
 import io.ktor.http.CacheControl
@@ -210,6 +211,29 @@ fun Application.configureAutoSininModule(
         get("/api/logs") {
             val limit = call.request.queryParameters["limit"]?.toIntOrNull()?.coerceIn(1, 300) ?: 100
             call.respond(ServerLog.recent(limit))
+        }
+
+        post("/api/notify/test") {
+            val req = runCatching { call.receive<NotifyTestRequest>() }.getOrElse { NotifyTestRequest() }
+            val target = req.url.trim().ifBlank { PetWebhookNotifier.globalWebhookUrl() }
+            if (target.isBlank()) {
+                return@post call.respond(
+                    HttpStatusCode.BadRequest,
+                    NotifyTestResponse(
+                        ok = false,
+                        message = "未填写推送地址，且服务端未配置 AUTOSININ_SERVERCHAN_KEY / AUTOSININ_NOTIFY_WEBHOOK_URL",
+                    ),
+                )
+            }
+            val title = req.title.trim().ifBlank { "AutoSinin 推送测试" }
+            val text = req.text.trim().ifBlank {
+                "这是一条来自 AutoSinin 的微信/Webhook 测试消息，说明推送通道已连通。"
+            }
+            val (ok, msg) = PetWebhookNotifier.sendSync(target, title, text)
+            call.respond(
+                if (ok) HttpStatusCode.OK else HttpStatusCode.BadGateway,
+                NotifyTestResponse(ok = ok, message = msg),
+            )
         }
 
         if (staticDir != null) {

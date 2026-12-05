@@ -58,4 +58,6 @@ export const accountsApi = {
   scheduler: () => request<SchedulerDto>('/api/scheduler'),
   setSchedule: (windowStart: string, windowEnd: string) =>
     postJson<SchedulerDto>('/api/scheduler/config', { windowStart, windowEnd }),
+  testNotify: (url = '', title = '', text = '') =>
+    postJson<{ ok: boolean; message: string }>('/api/notify/test', { url, title, text }),
 };

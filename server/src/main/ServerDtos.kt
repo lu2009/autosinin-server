@@ -267,6 +267,19 @@ data class AndroidVerifyRequest(val loginId: String, val code: String)
 data class RunAcceptedResponse(val accepted: Boolean, val message: String)
 
 @Serializable
+data class NotifyTestRequest(
+    val url: String = "",
+    val title: String = "",
+    val text: String = "",
+)
+
+@Serializable
+data class NotifyTestResponse(
+    val ok: Boolean,
+    val message: String,
+)
+
+@Serializable
 data class TaskAllowlistDto(
     val uin: String,
     val allowed: List<String>,

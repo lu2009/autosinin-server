@@ -3,7 +3,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Smartphone } from 'lucide-react';
 import { api } from './api';
 import { isNativeShell, readApiBaseUrl } from './api/client';
-import { exitNativeApp, listenAppActiveState, listenNativeBackButton } from './lib/nativeBridge';
+import {
+  checkNotificationPermission,
+  exitNativeApp,
+  listenAppActiveState,
+  listenNativeBackButton,
+  requestNotificationPermission,
+  sendLocalNotification,
+} from './lib/nativeBridge';
 import { queryKeys } from './lib/queryKeys';
 import { useAccountActions, type ConfirmDialogRequest } from './hooks/useAccountActions';
 import { useAppNavigation, type AppTabKey } from './hooks/useAppNavigation';
@@ -59,6 +66,11 @@ export default function App() {
     () => typeof document === 'undefined' || document.visibilityState === 'visible',
   );
   const lastBackPressRef = useRef(0);
+  const promptedNotifyRef = useRef(false);
+  const prevAccountsRef = useRef<
+    Map<string, { online: boolean; verifyReason: string; riskRestricted: boolean }>
+  >(new Map());
+  const accountsHydratedRef = useRef(false);
   const apiEnabled = !needsServerSetup;
 
   const healthQuery = useQuery({
@@ -124,6 +136,45 @@ export default function App() {
     onRequestConfirm: openConfirm,
     onScheduleSaved: () => schedulerQuery.refetch(),
   });
+
+  // Request native notification permission once after server is configured
+  useEffect(() => {
+    if (!nativeShell || !apiEnabled || promptedNotifyRef.current) return;
+    promptedNotifyRef.current = true;
+    void checkNotificationPermission().then((status) => {
+      if (status === 'prompt') {
+        void requestNotificationPermission();
+      }
+    });
+  }, [nativeShell, apiEnabled]);
+
+  // Fire local notifications when an account transitions to verify / risk / unexpected offline
+  useEffect(() => {
+    if (!accountsQuery.data || !Array.isArray(accountsQuery.data)) return;
+    const prev = prevAccountsRef.current;
+    const next = new Map<string, { online: boolean; verifyReason: string; riskRestricted: boolean }>();
+    for (const acc of accountsQuery.data) {
+      const curr = {
+        online: Boolean(acc.online),
+        verifyReason: acc.verifyReason ?? '',
+        riskRestricted: Boolean(acc.riskRestricted),
+      };
+      next.set(acc.uin, curr);
+      if (!accountsHydratedRef.current) continue;
+      const old = prev.get(acc.uin);
+      if (!old) continue;
+      const label = acc.nickname ? `${acc.nickname} (${acc.uin})` : acc.uin;
+      if (curr.verifyReason && curr.verifyReason !== old.verifyReason) {
+        void sendLocalNotification('账号需要重新登录', `${label}：${curr.verifyReason}`);
+      } else if (curr.riskRestricted && !old.riskRestricted) {
+        void sendLocalNotification('账号触发风控受限', `${label} 已触发风控，请检查任务状态`);
+      } else if (old.online && !curr.online && acc.presenceMode !== 'MANUAL_OFFLINE') {
+        void sendLocalNotification('账号已离线', `${label} 长连接已断开`);
+      }
+    }
+    prevAccountsRef.current = next;
+    accountsHydratedRef.current = true;
+  }, [accountsQuery.data]);
 
   // Pause polling in background & refresh immediately when returning to foreground
   useEffect(() => {

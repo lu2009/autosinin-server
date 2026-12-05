@@ -44,7 +44,7 @@ export function Sheet({
         aria-modal="true"
       >
         <div
-          className={`ui-sheet-panel animate-modal-in flex max-h-[88vh] w-full ${widthClass ?? 'sm:max-w-[440px]'} flex-col overflow-hidden rounded-t-[24px] border border-[var(--line-subtle)] pb-[env(safe-area-inset-bottom)] sm:rounded-[22px] sm:pb-0`}
+          className={`ui-sheet-panel animate-modal-in flex max-h-[calc(100dvh-max(24px,env(safe-area-inset-top))-12px)] w-full ${widthClass ?? 'sm:max-w-[440px]'} flex-col overflow-hidden rounded-t-[24px] border border-[var(--line-subtle)] pb-[env(safe-area-inset-bottom)] sm:max-h-[88vh] sm:rounded-[22px] sm:pb-0`}
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex justify-center pt-2.5 pb-1 sm:hidden" aria-hidden="true">
@@ -85,7 +85,7 @@ export function Sheet({
       aria-modal="true"
     >
       <div
-        className={`ui-sheet-panel animate-drawer-in flex h-full w-full ${widthClass ?? 'max-w-[520px]'} flex-col overflow-hidden border-l border-[var(--line-subtle)] md:rounded-[22px] md:border`}
+        className={`ui-sheet-panel animate-drawer-in flex h-full w-full ${widthClass ?? 'max-w-[520px]'} flex-col overflow-hidden border-l border-[var(--line-subtle)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:rounded-[22px] md:border md:pt-0 md:pb-0`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 border-b border-[var(--line-subtle)] px-5 py-4">

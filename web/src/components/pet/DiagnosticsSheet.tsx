@@ -1,12 +1,38 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Copy, X, XCircle } from 'lucide-react';
+import { AlertTriangle, Bell, Copy, Send, X, XCircle } from 'lucide-react';
 import { api, PetOverviewDto } from '../../api';
+import { useToast } from '../../hooks/useToast';
 import { queryKeys } from '../../lib/queryKeys';
 import { C, clock, friendlyError } from './petUtils';
 import { PetSheet } from './PetPrimitives';
 import { DiagnosticsOpsSection } from './DiagnosticsOpsSection';
 import { DiagnosticsAnalyticsSection } from './DiagnosticsAnalyticsSection';
+
+async function copyTextSafe(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fallback below for HTTP LAN / WebView
+  }
+  try {
+    const el = document.createElement('textarea');
+    el.value = text;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.opacity = '0';
+    document.body.appendChild(el);
+    el.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(el);
+    return ok;
+  } catch {
+    return false;
+  }
+}
 
 export function DiagnosticsSheet({
   pet,
@@ -22,6 +48,21 @@ export function DiagnosticsSheet({
   onEnableNotify: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [testingNotify, setTestingNotify] = useState(false);
+  const showToast = useToast();
+
+  const handleTestWebhook = async () => {
+    if (testingNotify) return;
+    setTestingNotify(true);
+    try {
+      const res = await api.testNotify(pet.config.notifyWebhookUrl);
+      showToast(res.message, res.ok ? 'success' : 'error');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '测试推送失败', 'error');
+    } finally {
+      setTestingNotify(false);
+    }
+  };
 
   const nowMs = Date.now();
   const issues: { title: string; detail: string; severity: 'warn' | 'fail' }[] = [
@@ -118,10 +159,12 @@ export function DiagnosticsSheet({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => {
-              void navigator.clipboard?.writeText(diagText);
-              setCopied(true);
-              window.setTimeout(() => setCopied(false), 1800);
+            onClick={async () => {
+              const ok = await copyTextSafe(diagText);
+              if (ok) {
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 1800);
+              }
             }}
             className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium"
             style={{ background: C.sunken, color: copied ? C.success : C.ink }}
@@ -133,12 +176,23 @@ export function DiagnosticsSheet({
             <button
               type="button"
               onClick={onEnableNotify}
-              className="cursor-pointer rounded-full px-2.5 py-1.5 text-[12px] font-medium"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium"
               style={{ background: C.sunken, color: C.accent }}
             >
-              开启通知
+              <Bell className="h-3.5 w-3.5" />
+              开启本地通知
             </button>
           )}
+          <button
+            type="button"
+            disabled={testingNotify}
+            onClick={() => void handleTestWebhook()}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium disabled:opacity-50"
+            style={{ background: C.sunken, color: C.ink }}
+          >
+            <Send className="h-3.5 w-3.5" />
+            {testingNotify ? '发送中…' : '测试微信推送'}
+          </button>
         </div>
       }
     >
