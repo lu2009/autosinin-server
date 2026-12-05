@@ -156,7 +156,7 @@ export function DiagnosticsSheet({
       subtitle="调度状态 · 日报趋势 · 执行日志"
       onClose={onClose}
       headerActions={
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
           <button
             type="button"
             onClick={async () => {
@@ -172,17 +172,15 @@ export function DiagnosticsSheet({
             <Copy className="h-3.5 w-3.5" />
             {copied ? '已复制' : '复制诊断'}
           </button>
-          {!notifyGranted && (
-            <button
-              type="button"
-              onClick={onEnableNotify}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium"
-              style={{ background: C.sunken, color: C.accent }}
-            >
-              <Bell className="h-3.5 w-3.5" />
-              开启本地通知
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onEnableNotify}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium"
+            style={{ background: C.sunken, color: notifyGranted ? C.ink : C.accent }}
+          >
+            <Bell className="h-3.5 w-3.5" />
+            {notifyGranted ? '测试本地通知' : '开启本地通知'}
+          </button>
           <button
             type="button"
             disabled={testingNotify}

@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { api } from '../api';
+import { useToast } from '../hooks/useToast';
 import { queryKeys } from '../lib/queryKeys';
 import {
   checkNotificationPermission,
   hasNativeLocalNotifications,
   requestNotificationPermission,
   sendLocalNotification,
+  sendLocalNotificationDetailed,
 } from '../lib/nativeBridge';
 import { greeting, type AlertActionBtn } from './pet/petUtils';
 import { AlertStrip } from './pet/PetPrimitives';
@@ -42,6 +44,7 @@ function readInitialDrawer(): ActivePetDrawer {
 }
 
 export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
+  const showToast = useToast();
   const [now, setNow] = useState(Date.now());
   const [drawer, setDrawer] = useState<ActivePetDrawer>(readInitialDrawer);
   const [scheduleEditing, setScheduleEditing] = useState(
@@ -186,11 +189,20 @@ export function PetPanel({ uin, onDirtyChange }: PetPanelProps) {
   const remainMs = pending ? Math.max(0, pending.expectedEndAtMs - now) : 0;
 
   const enableNotify = async () => {
-    const granted = await requestNotificationPermission();
-    setNotifyGranted(granted);
-    if (granted) {
-      void sendLocalNotification('AutoSinin 本地通知已开启', '后续账号异常与宠物提醒将直接弹出系统通知');
+    let granted = notifyGranted;
+    if (!granted) {
+      granted = await requestNotificationPermission();
+      setNotifyGranted(granted);
     }
+    if (!granted) {
+      showToast('未授予通知权限，请在系统设置中允许 AutoSinin 通知', 'error');
+      return;
+    }
+    const res = await sendLocalNotificationDetailed(
+      'AutoSinin 本地通知测试',
+      '本地系统通知正常，账号异常与宠物提醒将直接弹出',
+    );
+    showToast(res.reason, res.ok ? 'success' : 'error');
   };
 
   const sparkUnpoked = (pet.sparkRoster ?? []).filter(

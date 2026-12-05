@@ -16,6 +16,7 @@ interface LocalNotificationItem {
   title: string;
   body: string;
   channelId?: string;
+  schedule?: { at: Date };
 }
 
 interface CapacitorPluginsLike {
@@ -125,12 +126,17 @@ export async function requestNotificationPermission(): Promise<boolean> {
   }
 }
 
-export async function sendLocalNotification(title: string, body: string): Promise<boolean> {
+export async function sendLocalNotificationDetailed(
+  title: string,
+  body: string,
+): Promise<{ ok: boolean; reason: string }> {
   const nativePlugin = getCapacitorPlugins()?.LocalNotifications;
   if (nativePlugin?.schedule) {
     try {
       const status = await checkNotificationPermission();
-      if (status !== 'granted') return false;
+      if (status !== 'granted') {
+        return { ok: false, reason: '未授予系统通知权限，请在手机应用设置中开启通知' };
+      }
       await ensureAndroidNotificationChannel();
       const id = ((Math.floor(Date.now() / 1000) % 1_000_000) * 1000) + (localNotificationSeq++ % 1000);
       await nativePlugin.schedule({
@@ -140,23 +146,39 @@ export async function sendLocalNotification(title: string, body: string): Promis
             title,
             body,
             channelId: ANDROID_ALERT_CHANNEL_ID,
+            schedule: { at: new Date(Date.now() + 250) },
           },
         ],
       });
-      return true;
-    } catch {
-      return false;
+      return { ok: true, reason: '已发送本地测试通知（如未弹出横幅，请检查手机悬浮通知权限）' };
+    } catch (err) {
+      return {
+        ok: false,
+        reason: err instanceof Error ? `原生通知发送失败：${err.message}` : '原生通知发送失败',
+      };
     }
   }
 
-  if (typeof Notification === 'undefined') return false;
-  try {
-    if (Notification.permission !== 'granted') return false;
-    new Notification(title, { body });
-    return true;
-  } catch {
-    return false;
+  if (typeof Notification === 'undefined') {
+    return { ok: false, reason: '当前环境未加载本地通知插件，请重新打包安装 APK' };
   }
+  try {
+    if (Notification.permission !== 'granted') {
+      return { ok: false, reason: '浏览器未授予通知权限' };
+    }
+    new Notification(title, { body });
+    return { ok: true, reason: '已发送浏览器测试通知' };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: err instanceof Error ? `浏览器通知失败：${err.message}` : '浏览器通知失败',
+    };
+  }
+}
+
+export async function sendLocalNotification(title: string, body: string): Promise<boolean> {
+  const res = await sendLocalNotificationDetailed(title, body);
+  return res.ok;
 }
 
 export function hapticImpact(style: 'LIGHT' | 'MEDIUM' | 'HEAVY' = 'LIGHT'): void {

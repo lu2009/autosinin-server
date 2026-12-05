@@ -141,9 +141,15 @@ export default function App() {
   useEffect(() => {
     if (!nativeShell || !apiEnabled || promptedNotifyRef.current) return;
     promptedNotifyRef.current = true;
-    void checkNotificationPermission().then((status) => {
+    void checkNotificationPermission().then(async (status) => {
       if (status === 'prompt') {
-        void requestNotificationPermission();
+        const granted = await requestNotificationPermission();
+        if (granted) {
+          void sendLocalNotification(
+            'AutoSinin 本地通知已开启',
+            '后续账号掉线、风控与宠物异常将弹出系统提醒',
+          );
+        }
       }
     });
   }, [nativeShell, apiEnabled]);

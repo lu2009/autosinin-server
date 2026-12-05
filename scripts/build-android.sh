@@ -44,8 +44,7 @@ if "android:usesCleartextTraffic" not in s:
     s = s.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
     changed = True
 if "android.permission.POST_NOTIFICATIONS" not in s:
-    perm = '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-'
+    perm = '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
     s = s.replace("<application", perm + "    <application", 1)
     changed = True
 if changed:
